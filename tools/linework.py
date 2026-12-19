@@ -1,0 +1,233 @@
+"""Run /usr/bin/python3 tools/linework.py /path/to/extracted/ne_10m from the
+checkout. Requires GDAL and node. Preserve the atlas's selected features, ranks
+and clipping, recovering intermediate vertices from Natural Earth 1:10m.
+"""
+import base64, collections, json, math, re, subprocess, sys
+from pathlib import Path
+from osgeo import ogr
+
+ogr.UseExceptions()
+root = Path(sys.argv[1])
+dist = Path('dist')
+source = (dist/'geography.js').read_text() + '\n' + (dist/'network.js').read_text()
+data = json.loads(subprocess.check_output(['node'], input=(source +
+    '\nconsole.log(JSON.stringify({...geo,railPaths,lakePath}))').encode()))
+
+def rings(g):
+    if g.GetGeometryCount():
+        for child in g:
+            yield from rings(child)
+    else:
+        yield [(round(x*1000),round(y*1000)) for x,y,*_ in g.GetPoints()]
+
+def read(d):
+    if isinstance(d, dict):
+        return {k: read(v) for k,v in d.items()}
+    if isinstance(d, list):
+        return [read(v) for v in d]
+    return [[tuple(map(int,p.split(','))) for p in part.rstrip('Z').split()]
+            for part in d.split('M')[1:]]
+
+def lines(d):
+    if isinstance(d, dict):
+        for v in d.values():
+            yield from lines(v)
+    elif isinstance(d[0][0], tuple):
+        yield from d
+    else:
+        for v in d:
+            yield from lines(v)
+
+def expand(d, files, tolerance):
+    # Only replace a chord if both ends occur on the same original feature
+    # and the entire arc fits the generalisation corridor around it.
+    index = collections.defaultdict(list)
+    wanted = {p for line in lines(d) for p in line if 60000<p[0]<104000 and 2000<p[1]<42000}
+    for name in files:
+        db = ogr.Open(str(root/('ne_10m_'+name+'.shp')))
+        layer = db.GetLayer()
+        layer.SetSpatialFilterRect(60,2,104,42)
+        for f in layer:
+            for pts in rings(f.GetGeometryRef()):
+                for j,p in enumerate(pts):
+                    if p in wanted:
+                        index[p].append((pts,j))
+    def arc(a,b):
+        x,y = a
+        dx,dy = b[0]-x,b[1]-y
+        length = math.hypot(dx,dy)
+        for pts,i in index.get(a,()):
+            for other,j in index.get(b,()):
+                if pts is not other:
+                    continue
+                lo,hi = sorted((i,j))
+                wrap = pts[0]==pts[-1] and hi-lo>len(pts)//2
+                if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
+                    continue
+                path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
+                if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
+                    continue
+                if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
+                    continue
+                return path[1:-1] if path[0]==a else path[-2:0:-1]
+        return []
+    for line in lines(d):
+        updated = [line[0]]
+        for a,b in zip(line,line[1:]):
+            if a==b:
+                continue
+            updated.extend(arc(a,b))
+            updated.append(b)
+        line[:] = [p for j,p in enumerate(updated) if not j or p!=updated[j-1]]
+
+def bend(a,b,c,limit):
+    # Cut a short quadratic into each side of a bend. Bound displacement
+    # at the midpoint in thousandths of a degree. Never move a junction.
+    u,v = complex(*a)-complex(*b), complex(*c)-complex(*b)
+    if not abs(u) or not abs(v):
+        return [b]
+    turn = abs(u/abs(u)+v/abs(v))
+    if turn<.02 or turn>1.88:
+        return [b]
+    cut = min(.46*abs(u),.46*abs(v),4*limit/turn)
+    deviation = cut*turn/4
+    if deviation<.32:
+        return [b]
+    count = math.ceil(math.sqrt(deviation/.22))
+    def point(t):
+        offset = cut*((1-t)**2*u/abs(u)+t*t*v/abs(v))
+        return (b[0]+offset.real,b[1]+offset.imag)
+    return [point(i/count) for i in range(count+1)]
+
+def smooth(d,limit):
+    edges = collections.defaultdict(set)
+    for line in lines(d):
+        for a,b in zip(line,line[1:]):
+            edges[a].add(b)
+            edges[b].add(a)
+    for line in lines(d):
+        if len(line)<3:
+            continue
+        closed = line[0]==line[-1]
+        out = []
+        for j,p in enumerate(line[:-1] if closed else line):
+            if len(edges[p])!=2 or (not closed and j in (0,len(line)-1)):
+                out.append(p)
+            else:
+                out.extend(bend(line[j-1 if j else -2],p,line[j+1],limit))
+        if closed:
+            out.append(out[0])
+        line[:] = out
+
+# Each vertex uses four bits: pen lift, then its first visible scale.
+# Select nested simplifications on the same conic projection as the viewer.
+# Each straight replacement must lie within 0.21 CSS pixels at that scale.
+scales = [15, 30, 55, 100, 190, 340]
+counts = [0]*(len(scales)+1)
+rad = math.pi/180
+cone = (math.cos(12*rad)-math.cos(32*rad))/(20*rad)
+apex = 12+math.cos(12*rad)/(cone*rad)
+
+def project(p):
+    x,y = (round(v*10)/10000 for v in p)
+    a = (x-82.15)*cone*rad
+    r = apex-y
+    return (r*math.sin(a), apex-r*math.cos(a))
+
+seen = set()
+def levels(line, dedup):
+    flags = [2*len(scales)]*len(line)
+    flags[0] = 1
+    projected = [project(p) for p in line]
+    def reduce(i,j,tier=0):
+        if i+1>=j:
+            return
+        a,b = projected[i],projected[j]
+        x,y = b[0]-a[0],b[1]-a[1]
+        denom = x*x+y*y or 1
+        worst = 0
+        split = None
+        for k in range(i+1,j):
+            u,v = projected[k][0]-a[0],projected[k][1]-a[1]
+            t = max(0,min(1,(u*x+v*y)/denom))
+            error = (u-t*x)**2+(v-t*y)**2
+            if error>worst:
+                worst,split = error,k
+        while tier<len(scales) and worst*scales[tier]**2 <= .21**2:
+            tier += 1
+        if tier<len(scales) and split is not None:
+            flags[split] = tier*2
+            reduce(i,split,tier)
+            reduce(split,j,tier)
+
+    def block(i,j):
+        flags[i] &= 1
+        flags[j] &= 1
+        if i == j:
+            return
+        reduce(i,j)
+        for tier in range(len(counts)):
+            counts[tier] += sum((flag>>1)<=tier for flag in flags[i:j+1])
+    start = 0
+    for j in range(1,len(line)):
+        if dedup:
+            a,b = line[j-1],line[j]
+            key = (a,b) if a<b else (b,a)
+            if key in seen:
+                block(start,j-1)
+                flags[j] = 1
+                start = j
+                continue
+            seen.add(key)
+        if j-start==48:
+            block(start,j)
+            start = j
+    block(start,len(line)-1)
+    return flags
+
+def encode(d, dedup):
+    if isinstance(d,dict):
+        return {k:encode(v,dedup) for k,v in d.items()}
+    if not isinstance(d[0][0],tuple):
+        return [encode(v,dedup) for v in d]
+    buf = bytearray()
+    def put(n):
+        while n>=128:
+            buf.append((n&127)|128)
+            n >>= 7
+        buf.append(n)
+    for line in d:
+        put(len(line))
+        last = [0,0]
+        flags = levels(line,dedup)
+        if len(flags)%2:
+            flags.append(0)
+        buf.extend(a | b<<4 for a,b in zip(flags[::2],flags[1::2]))
+        for point in line:
+            for i,v in enumerate(point):
+                value = round(v*10)
+                delta = value-last[i]
+                zigzag = (delta<<1)^(delta>>31)
+                put(zigzag)
+                last[i] = value
+    return base64.b64encode(buf).decode()
+
+result = {}
+for keys,files,tol,limit in [
+    (['railPaths'],['railroads'],28,5),
+    (['rivers'],['rivers_lake_centerlines'],28,4),
+    (['lakePath'],['lakes'],16,1.6),
+    (['coast','india','states','countries'],['admin_1_states_provinces','admin_0_countries','coastline','land'],14,1.4)
+]:
+    group = {k:read(data[k]) for k in keys}
+    def count():
+        return sum(len(l) for l in lines(group))
+    old = count()
+    expand(group,files,tol)
+    detailed = count()
+    smooth(group,limit)
+    print(keys,old,detailed,count(),flush=True)
+    result.update(encode(group, "coast" in keys))
+result.update(scales=scales, counts=counts)
+print(counts)
+(dist/'geometry.js').write_text('// Natural Earth 1:10m. Generated by tools/linework.py.\nconst geometry='+json.dumps(result,separators=(',',':'))+';\n')

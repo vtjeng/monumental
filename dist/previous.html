@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Monumental India · Previous lettering</title>
+<meta name="description" content="A visitor’s atlas of fifty outstanding Hindu, Buddhist and Jain monuments in India, with numbered pins, period engravings, photographs and notes on what to see.">
+<link rel="preload" href="fonts/Source-Italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source-Semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="seal.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/OSTbold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source.woff2" as="font" type="font/woff2" crossorigin>
+<script src="sheet.js"></script><link rel="stylesheet" href="sheet.css"><link rel="stylesheet" href="atlas.css"><link rel="stylesheet" href="revised.css">
+<script defer src="monuments.js"></script><script defer src="emblems.js"></script><script defer src="photographs.js"></script><script defer src="illustrations.js"></script><script defer src="geography.js"></script><script defer src="towns.js"></script><script defer src="network.js"></script><script defer src="waterways.js"></script><script defer src="previous-map.js"></script><script defer src="previous-labels.js"></script><script defer src="reader.js"></script><script defer src="previous-controls.js"></script>
+<script defer src="swipe.js"></script><link rel="stylesheet" href="illustrations.css"></head>
+<body>
+<noscript>Enable JavaScript to explore this atlas.</noscript>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></symbol>
+</defs></svg>
+<main>
+<section id="panel" aria-label="Atlas index and visitor notes">
+  <div id="index">
+   <header>
+    <div class="folio">Index of Monuments</div>
+    <div class="shortTitle">Monumental India <span>Fifty monuments from before 1500</span></div>
+    <div class="engraving"><img width="1000" height="667" src="plates/small/242.webp" loading="lazy" alt="Nineteenth-century engraving of the Jain temple at Ranakpur"></div>
+    <div class="credit">Adinatha Temple, Ranakpur</div>
+   </header>
+   <div id="tools">
+    <div class="filters" role="group" aria-label="Filter by tradition">
+    <button data-f="all" aria-pressed="true">All</button><button data-f="H" aria-pressed="false"><span data-emblem="H"></span>Hindu</button><button data-f="B" aria-pressed="false"><span data-emblem="B"></span>Buddhist</button><button data-f="J" aria-pressed="false"><span data-emblem="J"></span>Jain</button>
+    </div>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input type="search" aria-label="Find a monument or place" placeholder="Find a monument or place" autocomplete="off" id="search"></label>
+    <div class="heading"><span>In order of rank</span><span id="count" aria-live="polite"></span></div>
+   </div>
+   <div id="list" role="list" aria-label="Ranked monuments"></div>
+   <footer><button id="about"><svg><use href="#book"/></svg>About this atlas</button></footer>
+  </div>
+  <article id="entry" aria-label="Monument details" hidden></article>
+</section>
+<section id="map" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of India">
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit India.</span><canvas id="chart" aria-hidden="true"></canvas>
+<div id="markers" role="group" aria-label="Monument pins"></div>
+<div id="titleBlock"><h1><img width="1350" height="104" src="monumental.svg" alt="Monumental India"></h1><div class="subtitle">Fifty monuments from before A.D. 1500</div><div id="ruler" aria-hidden="true"></div></div>
+<div id="key" aria-label="Map symbols">
+ <div class="keytitle">Reference</div>
+ <div><b class="capital"></b>National capital</div>
+ <div><b class="city"></b>Major city</div>
+ <div><b class="federal"></b>State or UT boundary</div>
+ <div><b class="border"></b>National boundary</div>
+ <div><b class="track"></b>Selected railway</div>
+ <div><b class="river"></b>River</div>
+</div>
+<div class="zoom">
+<button id="plus" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
+<button id="minus" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12H20"/></svg></button>
+<button id="home" title="Fit India" aria-label="Fit India"><svg><use href="#target"/></svg></button>
+</div>
+
+<div class="map-actions"><button id="expand" title="Open map in a new tab" aria-label="Open map in a new tab"><svg viewBox="0 0 24 24"><path d="M9 5H4V20H19V15M13 4H20V11M20 4L11 13"/></svg></button></div>
+<div id="tip" role="tooltip" hidden></div>
+</section>
+</main>
+<dialog id="info"><div class="inside">
+<button class="close" aria-label="Close"><svg><use href="#closeIcon"/></svg></button>
+<div class="kicker"><i></i>About this atlas<i></i></div>
+<h2>Choosing the fifty</h2>
+<p>I ranked these monuments by what a close look can reveal today. Architectural invention, the quality of the sculpture or painting, and the place of each work in religious history all carry weight. The order is a critical judgement. There are no regional or religious quotas, and ease of travel played no part.</p>
+<p>The unit is a single work. A carved cliff, a monumental image and a sacred well can each qualify. At Ajanta, each selected cave earns its own place. At a temple with later additions, the principal structure described here had to be substantially built before 1500 CE. Dates refer to that work, and are approximate unless a dedication or inscription fixes them.</p>
+<h3>Reading the map</h3>
+<p>Numbers give the overall rank. The filters show <span data-emblem="H"></span> Om for Hinduism, the <span data-emblem="B"></span> Dharma wheel for Buddhism and the <span data-emblem="J"></span> hand of nonviolence for Jainism. A fine line connects a displaced number to its site wherever neighbours crowd together. Select a pin or an index entry to read the notes. Drag to pan, scroll or pinch to zoom, and use the crosshair to restore the view. Selecting a monument leaves the map in place. Select the same pin again to close its notes. Swipe left across the notes for the next entry, or right for the previous one.</p>
+<p>City names and state and union territory boundaries are modern. The map follows <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/" target="_blank" rel="noopener">Natural Earth</a> for boundaries, rivers, lakes and many of the smaller towns, using its de facto depiction of disputed areas. The <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/railroads/" target="_blank" rel="noopener">railways</a> are a generalised selection and can include historical alignments. The equidistant conic projection uses standard parallels at 12° and 32° N. The scale bar gives approximate distances near the centre of the map.</p>
+<h3>Sources &amp; illustrations</h3>
+<p>Each entry links to further reading. Pin locations are approximate, especially within large complexes. Coordinates draw on monument records, UNESCO inventories and <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>.</p>
+<p>The lettering, ruled margins and colour washes take their cues from the 1909 <em>Imperial Gazetteer of India</em>, especially the plates for <a href="https://commons.wikimedia.org/wiki/File:Brit_IndianEmpireReligions3.jpg" target="_blank" rel="noopener">religion</a> and <a href="https://commons.wikimedia.org/wiki/File:British_Indian_Empire_1909_Imperial_Gazetteer_of_India.jpg" target="_blank" rel="noopener">political divisions</a>. Here, the pale washes distinguish neighbouring states and territories. The numbered pins indicate religious affiliation. The title uses lettering adapted from Source Serif 4. <a href="compare.html" target="_blank" rel="noopener">Compare with the updated lettering</a>.</p>
+<p>The black engravings and plans come from James Fergusson’s <a href="https://www.gutenberg.org/ebooks/61178" target="_blank" rel="noopener"><em>History of Indian and Eastern Architecture</em></a> (London, 1891), digitised by Project Gutenberg. The index illustration shows Ranakpur. The plates record earlier views of the monuments, sometimes before restoration.</p>
+<p>The other 26 entries feature photographs from Wikimedia Commons. Select an image to enlarge it. The credit links to the original file, with a separate link for the licence or public domain status. Cropped views are marked.</p>
+</div></dialog>
+<dialog id="print"><button class="close" aria-label="Close illustration"><svg><use href="#closeIcon"/></svg></button><figure></figure></dialog>
+
+</body></html>

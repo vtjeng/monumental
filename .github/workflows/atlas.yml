@@ -1,0 +1,26 @@
+name: Atlas checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  atlas:
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright/python:v1.56.0-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: for test in tests/*.cjs; do node "$test" || exit 1; done
+      - run: python -m pip install -r tools/requirements.txt
+      - run: python tools/captures.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: preview-differences
+          path: test-results/
+          if-no-files-found: ignore

@@ -1,0 +1,115 @@
+// Run from the checkout with node tests/labels.cjs. The map uses the same
+// polygon projection, plate scale, lettering, collision grid and pin layout.
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const src=['geometry','monuments','towns','waterways','terrain','map','capitals','letterpress']
+ .map(f=>fs.readFileSync('dist/'+f+'.js','utf8')).join('\n');
+// Simulate different town widths as obstacles. State capitals are vector paths
+// with exact advances and do not depend on browser fonts.
+let em=.54;
+const ctx={save(){},restore(){},resetTransform(){},measureText(s){return {width:em*parseFloat(this.font)*s.length}}};
+function fixture(){
+  const regions=new Map(outlines.map(([name,path])=>[name,segments.get(path).map(({points})=>
+   Array.from({length:points.length/2},(_,i)=>[504+(points[2*i]/1000-meridian)*.93*plateScale,468+(principal-points[2*i+1]/1000)*plateScale])
+  )]));
+  for(const s of sites)s.button={style:{}};
+  function compose(W,H,faith){
+   w=W;h=H;small=w<570||h<520;inset=small?15:33;
+   base=Math.max(5.5,Math.min((w-2*inset-16)/28.25,(h-2*inset-9)/29.55));
+   pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
+   within=faith?sites.filter(s=>s.faith===faith):sites;
+   layout();
+   return {items:composeNames(),markers,pinBase,unit:base/plateScale,relativeToPlate,maxT};
+  }
+  return {regions,plan:letteringPlan.concat(smallRegions),compose}
+ }
+const {regions,plan,compose}=new Function('document','Path2D',src+'\nreturn ('+fixture+')()')({querySelector:()=>({getContext:()=>ctx})},class Path2D{moveTo(){}lineTo(){}closePath(){}});
+
+// Transform each state boundary into the axes of each fitted rectangle.
+// Clip every segment against the box, including holes and disconnected parts.
+function crosses([x,y],[u,v],w,h){
+ let start=0,end=1;
+ for(const [a,b,r] of [[x,u,w],[y,v,h]]){
+  if(a===b){if(Math.abs(a)>r)return false;continue}
+  const t=(-r-a)/(b-a),s=(r-a)/(b-a);
+  start=Math.max(start,Math.min(t,s));end=Math.min(end,Math.max(t,s))
+ }
+ return start<=end
+}
+let frames=0;
+for(const [name,,, ...options] of plan){
+ for(const [x,y,angle,w,h,label=name.toUpperCase()] of options){
+  assert.equal(label.replaceAll('|',' ').replaceAll('&','AND'),name.toUpperCase());
+  const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+  let inside=false;
+  for(const ring of regions.get(name)){
+   const pts=ring.map(([u,v])=>[(u-x)*c+(v-y)*s,(v-y)*c-(u-x)*s]);
+   for(let i=0;i<pts.length;i++){
+    const a=pts[i],b=pts[(i+1)%pts.length];
+    if((a[1]>0)!==(b[1]>0)&&a[0]-a[1]*(b[0]-a[0])/(b[1]-a[1])>0)inside=!inside;
+    assert(!crosses(a,b,w/2,h/2),name+' crosses '+[x,y,angle,w,h])
+   }
+  }
+  assert(inside,name+' outside outline');
+  frames++
+ }
+}
+// A label and each pin move linearly in zoom / optical scale. Test the
+// intersection of their x and y overlap intervals, including fractional zoom.
+function disjoint(a,b,t,end){
+ for(const [axis,delta,r] of [['x','dx','rx'],['y','dy','ry']]){
+  const v=a[axis]-b[axis],d=b[delta]-a[delta],extent=a[r]+b[r]-.001;
+  if(!v){if(Math.abs(d)>=extent)return true;continue}
+  t=Math.max(t,d/v-extent/Math.abs(v));end=Math.min(end,d/v+extent/Math.abs(v))
+ }
+ return t>=end
+}
+let layouts=0;
+for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],[890,800],[1008,936],[1220,960],[1760,1440]]){
+ for(const faith of [null,'H','B','J']){
+  em=faith==='J'?.62:.54;
+  const {items,markers,pinBase,unit,relativeToPlate,maxT}=compose(W,H,faith);
+  // Once the detail is visible the cities must still have different
+  // ranks. Check the actual point sizes and symbols in the drawing plan.
+  if(W===1008&&!faith){
+   const city=items.find(i=>i.str==='JAIPUR'),regional=items.find(i=>i.str==='Ajmer'),town=items.find(i=>i.str==='Pali');
+   assert(city.city);
+   assert(city.fs>regional.fs&&regional.fs>town.fs);
+   assert(city.dot>regional.dot&&regional.dot>town.dot);
+   assert(items.some(i=>i.str==='Aravalli Range'&&i.points.length>5));
+   assert(items.some(i=>i.str==='Nanda Devi'&&i.peak))
+  }
+  const states=items.filter(i=>i.local);
+  const ap=states.filter(i=>i.str==='ANDHRA PRADESH');
+  assert.equal(ap.length,1);
+  assert.equal(ap[0].points.map(p=>p[0]).join(''),'ANDHRAPRADESH');
+  assert(ap[0].points.every((p,i,ps)=>!i||p[1]>ps[i-1][1]));
+  if(W>=890)assert.equal(ap[0].t,1);
+  if(W===1008)assert(states.filter(i=>i.t===1).length>=20);
+  for(const item of states){
+   const [px,py,angle,w,h]=item.frame,[X,Y]=relativeToPlate(px,py);
+   const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+   // The rectangle is convex. Check the anchor and all four corners of
+   // every capital at first appearance. They only move inward from there.
+   const x=(item.x-X)*c+(item.y-Y)*s,y=(item.y-Y)*c-(item.x-X)*s;
+   assert(Math.abs(x)<w*unit/2&&Math.abs(y)<h*unit/2);
+   for(const [,dx,dy,r,width] of item.points){
+    const C=Math.abs(Math.cos(r-angle*Math.PI/180)),S=Math.abs(Math.sin(r-angle*Math.PI/180));
+    assert(Math.abs(x*item.t+dx*c+dy*s)+(width*C+item.fs*S)/2+2.299<w*unit*item.t/2,item.str);
+    assert(Math.abs(y*item.t+dy*c-dx*s)+(width*S+item.fs*C)/2+2.299<h*unit*item.t/2,item.str)
+   }
+   for(const box of item.rects){
+    for(const m of markers){
+     const pin={x:m.a,y:m.b,dx:m.dx,dy:m.dy,rx:pinBase/2,ry:pinBase/2};
+     assert(disjoint(box,pin,item.t,maxT),item.str+' overlaps pin '+m.s.num)
+    }
+    for(const other of items){
+     if(other===item)continue;
+     const boxes=other.rects||(other.b?[other.b]:[]);
+     for(const b of boxes)assert(disjoint(box,b,Math.max(item.t,other.t),maxT),item.str+' overlaps '+other.str)
+    }
+   }
+  }
+  layouts++
+ }
+}
+console.log(frames+' frames inside state boundaries, '+layouts+' layouts checked over continuous zoom');

@@ -1,0 +1,60 @@
+"""Build close-scale detail with GDAL from the GeoNames IN.zip and Natural
+Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
+"""
+import collections, json, re, subprocess, sys, zipfile
+from pathlib import Path
+from osgeo import ogr
+ogr.UseExceptions()
+out=Path('dist')
+def known():
+    cities=(out/'map.js').read_text().split('const cities=')[1].split('];')[0]
+    code=(out/'towns.js').read_text()+'\nconst cities='+cities+'];'
+    return json.loads(subprocess.check_output(['node'],input=(code+'\nconsole.log(JSON.stringify([...cities,...extraTowns]))').encode()))
+def towns(path):
+    # Prefer populated places with recorded populations. Fill gaps from
+    # named settlements without population figures in stable ID order.
+    names=collections.defaultdict(list)
+    norm=lambda s:re.sub('[^a-z]','',s.lower())
+    existing=known()
+    for name,x,y,*_ in existing: names[norm(name)].append((x,y))
+    ranked=[]
+    with zipfile.ZipFile(path).open('IN.txt') as f:
+        for row in f:
+            cols=row.decode().split('\t')
+            if cols[7] not in ('PPL','PPLA2','PPLA3','PPLA4'):continue
+            name=cols[2]
+            if not re.fullmatch("[A-Za-z][A-Za-z '-]{2,18}",name):continue
+            x,y=float(cols[5]),float(cols[4])
+            if not (67<x<98 and 6<y<37):continue
+            ranked.append((-int(cols[14]),int(cols[0]),name,x,y))
+    grid=collections.defaultdict(list)
+    for n,x,y,*_ in existing:grid[int(x*10),int(y*10)].append((x,y))
+    selected=[]
+    ranked.sort()
+    # Preserve the lower zoom hierarchy when admitting closer neighbours.
+    for spacing in (.09,.052):
+        for _,_,name,x,y in ranked:
+            i,j=int(x*10),int(y*10)
+            if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
+                   for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
+            key=norm(name)
+            if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
+            grid[i,j].append((x,y));names[key].append((x,y))
+            selected.append([name,round(x,4),round(y,4)])
+    return selected
+def roads(path):
+    src=ogr.Open('/vsizip/'+str(Path(path).resolve())+'/ne_10m_roads.shp')
+    layer=src.GetLayer()
+    layer.SetSpatialFilterRect(66,5,99,37)
+    for f in layer:
+        g=f.GetGeometryRef().Simplify(.0006)
+        if f['type']=='Track' or g.GetPointCount()<2:continue
+        yield [0 if f['type']=='Major Highway' else 1 if f['type']=='Road' else 2,
+               [round(a,4) for xy in g.GetPoints() for a in xy[:2]]]
+target=out/'districts.tmp'
+with target.open('w') as dest:
+    dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads.\n')
+    for name,items in [('localTowns',towns(sys.argv[1])),('roadLines',list(roads(sys.argv[2])))]:
+        print(name,len(items))
+        dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,separators=(',',':')) for i in items)+'];\n')
+target.replace(out/'districts.js')

@@ -1,0 +1,203 @@
+'use strict';
+const list=$('#list'),panel=$('#panel'),index=$('#index'),entry=$('#entry'),tip=$('#tip'),search=$('#search');
+let tradition='all',lastFocus=null,scrollTopBefore=0;
+const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
+const formLabel=s=>s.num+'. '+s.name+', '+s.town+', '+faiths[s.faith];
+const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=cls;parent.append(el);return el};
+let tipOpen=0,tipClose=0,tipSource=null,pointedPin=null;
+function showTip(s,mouseTarget=null){
+ clearTimeout(tipOpen);dismissTip();
+ const m=markers.find(m=>m.s===s);if(!m||s.button.hidden)return;
+ tipSource=mouseTarget;
+ hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
+ const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
+ tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
+ const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-pinSize/2-10;
+ tip.style.left=x+'px';tip.style.top=(y<20?m.Y+pinSize/2+12:y)+'px';
+ tip.classList.add('visible')
+}
+function hideTip(){
+ pointPin(null);
+ clearTimeout(tipOpen);
+ dismissTip()
+}
+function dismissTip(){
+ clearTimeout(tipClose);
+ if(!hover)return;
+ tipSource=null;
+ tip.hidden=true;tip.classList.remove('visible');
+ hover.button.classList.remove('hot');hover.row.classList.remove('hot');hover=null
+}
+// Let a brief excursion reverse the fade without measuring or moving the tip.
+function queueTip(s,target){
+ clearTimeout(tipOpen);
+ if(hover===s){clearTimeout(tipClose);tip.classList.add('visible');return}
+ // The outgoing pin stays active across the small gap until its fade ends.
+ if(hover&&tipSource===hover.button&&target===s.button)return showTip(s,target);
+ tipOpen=setTimeout(()=>showTip(s,target),120)
+}
+function leaveTip(s){
+ clearTimeout(tipOpen);
+ if(hover!==s)return;
+ tip.classList.remove('visible');
+ tipClose=setTimeout(dismissTip,110)
+}
+// A stationary mouse crosses many rows during a wheel flick. Do not
+// measure and place a new map tooltip for each one that flies underneath.
+let listScrollTimer=0,pointedRow=null;
+list.addEventListener('scroll',()=>{
+ hideTip();
+ clearTimeout(listScrollTimer);
+ listScrollTimer=setTimeout(()=>{
+  listScrollTimer=0;
+  if(pointedRow&&!index.hidden&&pointedRow.row.matches(':hover')&&!pointers.size)showTip(pointedRow,pointedRow.row)
+ },100)
+},{passive:true});
+// A bounded Voronoi cell per visible pin. Test just the pointer position
+// so panning and zooming never have to rebuild any polygons.
+function nearestPin(x,y,radius){
+ let nearest=null,best=radius*radius;
+ for(const {s,X,Y} of markers){
+  const d=(X-x)**2+(Y-y)**2;
+  if(d<best&&!s.button.hidden){nearest=s;best=d}
+ }
+ return nearest
+}
+function pinAt(event){
+ const touch=event.pointerType==='touch'||(!event.pointerType&&matchMedia('(pointer:coarse)').matches);
+ return nearestPin(...local(event),touch?22:17)
+}
+function pointPin(s){
+ if(s===pointedPin)return;
+ if(pointedPin){
+  pointedPin.button.classList.remove('near');
+  leaveTip(pointedPin)
+ }
+ pointedPin=s;
+ canvas.classList.toggle('over-pin',!!s);
+ if(s){
+  s.button.classList.add('near');
+  queueTip(s,s.button)
+ }
+}
+frame.addEventListener('pointermove',event=>{
+ if(event.pointerType!=='mouse'||pointers.size||typeof motion!=='undefined'&&motion)return;
+ pointPin(event.target===canvas||event.target.classList.contains('pin')?pinAt(event):null)
+});
+frame.addEventListener('pointerleave',()=>pointPin(null));
+function chooseSite(s,source,keyboard){
+ if(active===s){back();return}
+ if(!active)lastFocus=source;
+ select(s,keyboard)
+}
+// Native buttons handle the visible disks and keyboard activation.
+frame.addEventListener('click',event=>{
+ if(dragged||!event.detail||event.target!==canvas&&event.target!==frame)return;
+ const s=pinAt(event);
+ if(s)chooseSite(s,s.button,false)
+});
+function initPins(){
+ const container=$('#markers');
+ for(const s of sites){
+  let el=s.button=node('button','pin',container);
+  el.dataset.f=s.faith;el.dataset.rank=s.num;el.setAttribute('aria-label',formLabel(s));el.setAttribute('aria-pressed','false');el.textContent=s.num;
+  let li=node('div','',list);li.setAttribute('role','listitem');
+  const row=s.row=node('button','row',li);
+  row.dataset.f=s.faith;row.setAttribute('aria-label',formLabel(s));row.innerHTML='<span class="number">'+s.num+'</span><span><strong>'+s.name+'</strong><em>'+s.town+' · '+s.state+'</em></span>';
+  row.addEventListener('pointerenter',evt=>{
+   if(evt.pointerType!=='mouse'||pointers.size)return;
+   pointedRow=s;
+   if(!listScrollTimer)queueTip(s,row)
+  });
+  row.addEventListener('pointerleave',evt=>{
+   if(evt.pointerType!=='mouse')return;
+   pointedRow=null;leaveTip(s)
+  });
+  for(const e of [el,row]){
+   e.addEventListener('focus',()=>{if(e.matches(':focus-visible'))showTip(s)});
+   e.addEventListener('blur',hideTip);
+   e.addEventListener('click',event=>{
+    if(e===el&&event.detail>0&&dragged)return;
+    chooseSite(s,e,event.detail===0);
+   });
+  }
+ }
+}
+function applyFilter(){
+ const normal=str=>str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+ const q=normal(search.value);
+ within=sites.filter(s=>{
+  const show=(tradition==='all'||s.faith===tradition)&&(!q||String(s.num)===q||normal([s.name,s.town,s.state,s.period,s.alias,faiths[s.faith]].join(' ')).includes(q));
+  s.row.parentElement.hidden=!show;return show;
+ });
+ $('#count').textContent=within.length===50?'1–50':within.length+' of 50';
+ if(list.querySelector('.empty'))list.querySelector('.empty').remove();
+ if(!within.length){
+  const box=node('div','empty',list);box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
+  box.querySelector('button').onclick=()=>{search.value='';document.querySelector('[data-f=all]').click();search.focus({preventScroll:true})};
+ }
+ list.scrollTop=0;syncEdges(list);draw();
+}
+// Leave the header and paging controls mounted. Only the reading surface
+// is replaced, so a delayed image can never displace the controls.
+entry.innerHTML='<nav><button id="back">'+icon('book')+'Ranked index</button><button class="close" aria-label="Close details">'+icon('closeIcon')+'</button></nav>'+
+ '<div class="page"></div><div class="paging"><button id="prev">Previous</button><span aria-live="polite" aria-atomic="true"></span><button id="next">Next</button></div>';
+const previous=$('#prev'),next=$('#next');
+$('#entry .close').onclick=$('#back').onclick=()=>back();
+function stepEntry(by){
+ const destination=within[within.indexOf(active)+by];
+ if(destination)select(destination)
+}
+previous.onclick=()=>stepEntry(-1);
+next.onclick=()=>stepEntry(1);
+function syncEdges(el){
+ const y=el.scrollTop,above=y>1,below=el.scrollHeight-el.clientHeight-y>1;
+ if(el.classList.contains('more-above')!==above)el.classList.toggle('more-above',above);
+ if(el.classList.contains('more-below')!==below)el.classList.toggle('more-below',below)
+}
+const edges=new ResizeObserver(records=>records.forEach(r=>syncEdges(r.target)));
+function watchScroll(el){
+ edges.observe(el);
+ el.addEventListener('scroll',()=>syncEdges(el),{passive:true})
+}
+watchScroll(list);
+new ResizeObserver(()=>{if(!index.hidden)placeholder()}).observe(search);
+function select(s,focus=false){
+ if(typeof stopMotion==='function')stopMotion();
+ hideTip();
+ const opening=!active;
+ if(opening)scrollTopBefore=list.scrollTop;
+ if(active){active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false')}
+ active=s;s.button.classList.add('on');s.button.setAttribute('aria-pressed','true');
+ const pos=within.indexOf(s);
+ const photos='https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(s.alias);
+ const title='<div class="kind" data-f="'+s.faith+'"><span class="number">'+s.num+'</span>'+faithMark(s.faith)+faiths[s.faith]+'<i></i></div><h2 id="monument">'+s.name+'</h2><div class="location">'+s.town+' · '+s.state+'</div>';
+ const dates='<div class="dates"><strong>'+s.date+'</strong><span>'+s.period+'</span></div>';
+ const links='<div class="links"><a href="'+s.url+'" target="_blank" rel="noopener">'+s.sourceName+'</a><a href="'+photos+'" target="_blank" rel="noopener">Photographs</a></div><span class="coords">'+s.lat.toFixed(4)+'° N &nbsp; '+s.lon.toFixed(4)+'° E</span>';
+ const old=$('#entry .page'),pane=document.createElement('div');
+ pane.className='page';pane.tabIndex=0;pane.setAttribute('aria-labelledby','monument');
+ pane.innerHTML=title+dates+'<div class="notes"><div><p>'+s.why+'</p><h3>What to look for</h3><p>'+s.look+'</p></div></div>'+links;
+ if(typeof shareEntry==="function")shareEntry(s,pane);
+ const focused=document.activeElement,wasReading=old.contains(focused);
+ edges.unobserve(old);old.replaceWith(pane);
+ addPlate(pane.querySelector('.notes'),s,{onReady:()=>{
+  if(active===s)warmPlates([within[pos-1],within[pos+1]])
+ }});
+ previous.disabled=pos===0;next.disabled=pos===within.length-1;
+ $('.paging span').textContent=(pos+1)+' of '+within.length;
+ index.hidden=true;entry.hidden=false;
+ watchScroll(pane);syncEdges(pane);
+ if(focus&&opening)$('#back').focus({preventScroll:true});
+ else if(wasReading)pane.focus({preventScroll:true});
+ else if(focused===previous&&previous.disabled&&!next.disabled)next.focus({preventScroll:true});
+ else if(focused===next&&next.disabled&&!previous.disabled)previous.focus({preventScroll:true})
+}
+function back(){
+ if(!active)return;hideTip();
+ active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false');active=null;
+ if(typeof shareEntry==="function")shareEntry(null);
+ entry.hidden=true;index.hidden=false;list.scrollTop=scrollTopBefore;
+ placeholder();syncEdges(list);
+ if(lastFocus?.getClientRects().length)lastFocus.focus({preventScroll:true});
+ else search.focus({preventScroll:true})
+}

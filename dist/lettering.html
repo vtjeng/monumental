@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lettering the states · Monumental India</title>
+<link rel="icon" href="seal.svg">
+<style>
+@font-face{font-family:Standard;src:url(fonts/OSTbold.woff2);font-weight:700}
+@font-face{font-family:Source;src:url(fonts/Source.woff2)}
+@font-face{font-family:Source;src:url(fonts/Source-Italic.woff2);font-style:italic}
+*{box-sizing:border-box}
+body{color:#162128;background:#fbf9f2;margin:0 auto;width:min(1040px,93%);font:17px/1.45 Source,Georgia,serif}
+a{color:#234a60;text-underline-offset:3px}
+header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px double #253333;margin-top:19px;padding-bottom:9px}
+header a{font-style:italic}
+header a:first-child{font:700 21px Standard,serif;letter-spacing:.085em;text-decoration:none;text-transform:uppercase;color:inherit}
+h1{text-align:center;margin:24px 0 4px;font:700 clamp(29px,4.7vw,43px)/1.15 Standard,serif}
+p{text-align:center;margin:5px auto 22px;max-width:700px;text-wrap:balance}
+#headings,.pair{display:grid;grid-template-columns:1fr 1fr;gap:4%;align-items:center}
+#headings,.caption{text-align:center;font:italic 20px Source,serif}
+#headings{padding:9px 0;border-top:1px solid #9d9b91}
+.caption{display:none}
+.pair{padding:13px 0;border-top:1px solid #9d9b91}
+figure{margin:0;min-width:0}
+canvas{display:block;width:100%;height:auto}
+footer{padding:15px 0 24px;text-align:center;color:#464e52;font-size:15px;border-top:3px double #253333}
+@media(max-width:680px){
+ header{font-size:15px}header a:first-child{font-size:17px}
+ body{font-size:16px}p{margin:10px 5px 20px}
+ #headings{display:none}.caption{display:block;margin:3px 0 8px;font-size:16px}
+ .pair{grid-template-columns:1fr;gap:12px;padding:10px 0}
+}
+</style>
+<script src="capitals.js" defer></script>
+<script src="lettering.js" defer></script>
+</head>
+<body>
+<header><a href="./">Monumental India</a><a href="./">Return to the map</a></header>
+<main>
+<h1>Lettering the states</h1>
+<p>These historic names make it possible to compare the new capitals with the same letters on the 1909 plates. Notice how much space the narrow <i>I</i> gets in <i>Provinces</i>, and how the letters turn with the curve of <i>Central India Agency</i>.</p>
+<div id="headings"><span>Imperial Gazetteer, 1909</span><span>Redrawn for Monumental India</span></div>
+<div id="proof"></div>
+</main>
+<footer>Enlarged details from the <i>Imperial Gazetteer Atlas of India</i> (Oxford, 1909), <a href="https://commons.wikimedia.org/wiki/File:Brit_IndianEmpireReligions3.jpg">plate 15</a> and <a href="https://commons.wikimedia.org/wiki/File:British_Indian_Empire_1909_Imperial_Gazetteer_of_India.jpg">plate 20</a>.</footer>
+</body></html>

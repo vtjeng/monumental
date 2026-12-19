@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+ <title>Monumental India · Lotus</title>
+ <rect width="64" height="64" rx="12" fill="#82262a"/>
+ <g fill="#fff5d9">
+  <path d="M32 7Q17 25 32 41Q47 25 32 7"/>
+  <path id="petal" d="M10 17Q23 21 23 27Q24 36 29 43Q10 40 10 17M4 34Q11 34 16 40Q22 45 31 46Q15 56 4 34"/>
+  <use href="#petal" transform="translate(64) scale(-1 1)"/>
+  <path d="M32 48Q39 53 48 53Q32 61 16 53Q25 53 32 48"/>
+ </g>
+</svg>

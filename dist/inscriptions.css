@@ -1,0 +1,45 @@
+@font-face{font-family:AtlasTitle;src:url(fonts/burg.woff2)}
+@font-face{font-family:AtlasRoman;src:url(fonts/city.woff2)}
+@font-face{font-family:AtlasSmall;src:url(fonts/town.woff2)}
+@font-face{font-family:AtlasSloped;src:url(fonts/village.woff2)}
+@font-face{font-family:AtlasTerritory;src:url(fonts/country.woff2)}
+/* Leave the index intact when the frame zooms. */
+main:has(#map.fold:not(.compact)) .shortTitle{display:none}
+main:has(#map.fold:not(.compact)) .folio{display:block}
+#markers{clip-path:inset(var(--inset))}
+.water-ink{color:#005294}.province-ink{color:#752326}#key .water-ink .river:before{border-color:#0c609a}
+#centre{white-space:nowrap;color:var(--blue);gap:5px;min-height:36px}
+@media(hover:hover){#centre:hover span:first-of-type{text-decoration:underline;text-underline-offset:3px}}
+@container (max-width:360px){
+ #centre .suffix{display:none}
+ #entry nav button{gap:4px}
+}
+
+/* Keep the two paper fades stationary. The list and the reading pane can
+   now scroll independently without a mask over the moving contents. */
+#list,.page{mask-image:none;contain:layout paint;will-change:scroll-position;background:var(--paper)}
+#panel :is(#tools,footer,nav,.paging){position:relative}
+#tools:has(+.more-above)::after,nav:has(+.more-above)::after,
+.more-below+footer::before,.more-below+.paging::before{
+ content:"";position:absolute;left:0;right:0;height:16px;z-index:1;pointer-events:none
+}
+#tools:has(+.more-above)::after,nav:has(+.more-above)::after{
+ top:100%;background:linear-gradient(var(--paper),transparent)
+}
+.more-below+footer::before,.more-below+.paging::before{
+ bottom:100%;background:linear-gradient(transparent,var(--paper))
+}
+#tools:has(+.more-above)::after,.more-below+footer::before{right:17px}
+#titleBlock h1 img[src="monumental.svg"]{width:97%}
+#panel .copyLink{display:flex;align-items:center;gap:4px;min-height:36px;margin:-7px 0;font:400 .91rem Source,serif;color:var(--blue);letter-spacing:0;white-space:nowrap}
+.copyLink:hover{text-decoration:underline;text-underline-offset:3px}
+#notice:not(:empty){position:fixed;bottom:calc(57px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:5;background:var(--ink);color:var(--paper);padding:8px 18px;border:1px solid var(--paper);pointer-events:none}
+#manual{width:min(90vw,395px);height:auto;padding:20px}
+#manual input{display:block;width:100%;padding:8px;border:1px solid var(--rule);margin-block:12px}
+#manual button{float:right;color:var(--blue);padding:6px 8px}
+@container (max-width:280px){#entry .kind{gap:5px}#panel .copyLink{font-size:.84rem}}
+/* The longer name and subtitle need two lines on phones. */
+@container (max-width:520px){
+ main:has(#map.fold.compact) #panel header .shortTitle{display:block;font-size:clamp(16px,5.2cqw,23px)}
+ #panel header .shortTitle span{font-size:.85rem}
+}
