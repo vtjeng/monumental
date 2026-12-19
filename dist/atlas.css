@@ -68,7 +68,8 @@ footer button{display:flex;align-items:center;justify-content:center;gap:9px;wid
 #map,#markers,main{overflow:clip;overflow-anchor:none}
 #chart,#markers{position:absolute;inset:0}
 #chart{width:100%;height:100%}
-#map:not([data-ready]) :is(#chart,#markers,.zoom,.map-actions){visibility:hidden}
+#map:not([data-ready]) :is(#chart,#markers,.zoom,.map-actions,#key,#titleBlock){visibility:hidden}
+#map:not([data-ready])::after{content:"Drawing map…";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:italic 18px Source,serif;color:#48545a}
 #markers{pointer-events:none}
 .pin{display:grid;place-items:center;position:absolute;top:0;left:0;pointer-events:auto;
  font:600 14px/1 Source,serif;letter-spacing:-.025em;will-change:transform;

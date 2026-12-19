@@ -22,8 +22,8 @@ for(const [i,p] of dataset.entries()){
  assert.equal(p.small,p.src.replace('plates/','plates/small/').replace(/\.jpg$/,'.webp'));
  assert(fs.statSync('dist/'+p.small).size<fs.statSync('dist/'+p.src).size,p.small);
 }
-for(const edition of ['index','earlier','previous','compare','lettering']){
- const html=read(edition+'.html');
+for(const page of fs.readdirSync('dist').filter(f=>f.endsWith('.html'))){
+ const html=read(page);
  const scripts=[...html.matchAll(/<script [^>]*src="([^"]+)"/g)].map(m=>read(m[1]));
  new Function(scripts.join('\n'));
  for(const [,file] of html.matchAll(/(?:href|src)="((?:fonts|plates)\/[^"]+)"/g))assert(fs.existsSync('dist/'+file),file);
