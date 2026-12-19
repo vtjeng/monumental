@@ -90,8 +90,7 @@ function measure(){
  mapBox=frame.getBoundingClientRect();
  furnitureCache=null;
  w=frame.clientWidth;h=frame.clientHeight;
- // Match the display. The comparison sheet is downsampled separately.
- dpr=document.documentElement.classList.contains('sheet')?2:Math.min(Math.max(devicePixelRatio||1,1),2);
+ dpr=Math.min(Math.max(devicePixelRatio||1,1),2);
  small=w<570||h<520;
  inset=small?15:33;
  blockWidth=Math.min(365,Math.max(255,Math.round(w*.322)));
@@ -134,7 +133,6 @@ function draw(ink){
  c.save();c.beginPath();c.rect(inset,inset,w-inset*2,h-inset*2);c.clip();
  leaders();printNames();c.restore();
  scaleBar();
- if(window.renderSheet)window.renderSheet(undefined,true);
  $('#plus').disabled=level>=24;$('#minus').disabled=level<=1;
 }
 // Print coordinates at the actual intersections of the projected graticule
