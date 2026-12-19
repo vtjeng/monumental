@@ -47,6 +47,21 @@ def check_sharing(p):
     p.locator('#index').wait_for()
     p.wait_for_url(url)
 
+def check_about(p):
+    p.get_by_role('button',name='About this atlas').click()
+    note=p.locator('#info .kicker + .atlas-note')
+    note.wait_for()
+    text=' '.join(note.inner_text().split())
+    assert 'AI model 6.3 Astra' in text and 'ranked' in text
+    box=note.bounding_box()
+    assert 0 <= box['x'] and box['x']+box['width'] <= p.viewport_size['width']
+    assert 0 <= box['y'] and box['y']+box['height'] <= p.viewport_size['height']
+    assert note.evaluate("""el => el.scrollWidth <= el.clientWidth &&
+        getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(el).backgroundColor !== getComputedStyle(el.closest('dialog')).backgroundColor""")
+    p.keyboard.press('Escape')
+    p.locator('#info').wait_for(state='hidden')
+
 def capture(browser,name,query,w,h,folder):
     mobile=w<500
     page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1,
@@ -66,6 +81,7 @@ def capture(browser,name,query,w,h,folder):
     frame=folder/(name+'.png')
     page.screenshot(path=frame)
     if mobile:check_sharing(page)
+    if mobile or name=='atlas':check_about(page)
     page.close()
     return Image.open(frame).convert('RGB')
 

@@ -43,3 +43,11 @@ main:has(#map.fold:not(.compact)) .folio{display:block}
  main:has(#map.fold.compact) #panel header .shortTitle{display:block;font-size:clamp(16px,5.2cqw,23px)}
  #panel header .shortTitle span{font-size:.85rem}
 }
+
+#info .kicker{margin-bottom:18px}
+.atlas-note{
+ margin:0 0 24px;padding:13px 17px;
+ background:#e4eff1;border:1px solid #91adb4;color:#193e4d;
+ font-size:1rem;line-height:1.46;text-wrap:pretty
+}
+.atlas-note strong{font-weight:600}
