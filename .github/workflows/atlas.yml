@@ -15,7 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: for test in tests/*.cjs; do node "$test" || exit 1; done
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx wrangler deploy --dry-run
       - run: python -m pip install -r tools/requirements.txt
       - run: python tools/captures.py
       - uses: actions/upload-artifact@v4

@@ -4,6 +4,7 @@ const tags=Object.fromEntries([...html.matchAll(/<meta (?:name|property)="([^"]+
 assert.match(tags['og:title'],/^Monumental India/);
 assert.equal(tags['og:title'],tags['twitter:title']);
 assert.equal(tags['og:image'],tags['twitter:image']);
+assert.equal(tags['og:url'],'https://monumental-india.vtjeng.com/');
 assert.equal(tags['og:image'],tags['og:url']+'social-card.png');
 assert.equal(tags['twitter:card'],'summary_large_image');
 for(const [f,w,h] of [['social-card.png',1200,630],['apple-touch-icon.png',180,180],['favicon.png',32,32]]){

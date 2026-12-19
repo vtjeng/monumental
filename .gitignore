@@ -6,3 +6,6 @@ __pycache__/
 .env.*
 .openai/
 test-results/
+
+/public/
+/.wrangler/
