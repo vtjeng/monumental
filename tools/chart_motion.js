@@ -8,6 +8,9 @@
   // Use the real planned words. A zero angle is intentional on the open
   // sea, while narrows and rivers follow their geographic direction.
   switchView('java',true);
+  // These tests jump between widely separated scales without a frame
+  // for idle work. Inspect the complete layout in its normal priority order.
+  sheet.layout.extend(5000);
   const words=sheet.names;
   const sample=label=>words.find(n=>n.word.label===label);
   const island=sample('Jawa'),sea=sample('Laut Jawa'),strait=sample('Selat Bali');
@@ -179,6 +182,7 @@
   let captions=0;
   for(const view of ['all','java']){
    switchView(view,true);
+   sheet.layout.extend(5000);
    const cam=sheet;
    for(const site of sites.filter(s=>s.isInset===(view==='java'))){
     for(const [s,list] of counts){

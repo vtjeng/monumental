@@ -73,8 +73,7 @@ centreButton.onclick=()=>{
 };
 
 function stepZoom(k,x,y){zoomTo((goal?.z||requestedView()?.z||level)*k,x,y)}
-const pointers=new Map();
-let dragged=false,gesture=null;
+let gesture=null;
 function baseline(){
  const [a,b]=[...pointers.values()];
  if(!a)return null;
@@ -84,7 +83,7 @@ function baseline(){
 }
 function local(evt){const box=frame.getBoundingClientRect();return [evt.clientX-box.left,evt.clientY-box.top]}
 frame.addEventListener('pointerdown',evt=>{
- if(evt.target.closest('.zoom,.map-actions')||evt.button!==0)return;
+ if(!readyToPrint||evt.target.closest('.zoom,.map-actions')||evt.button!==0)return;
  if(!pointers.size){stopMotion();dragged=false}
  pointers.set(evt.pointerId,local(evt));gesture=baseline();
  if(pointers.size>1)dragged=true;
@@ -107,21 +106,22 @@ function end(evt){if(!pointers.delete(evt.pointerId))return;gesture=baseline();i
 window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
 window.addEventListener('blur',()=>{pointers.clear();gesture=null;frame.style.cursor='grab'});
 frame.addEventListener('wheel',evt=>{
- if(evt.ctrlKey||evt.metaKey)return;
+ if(!readyToPrint||evt.ctrlKey||evt.metaKey)return;
  evt.preventDefault();
  const speed=evt.deltaMode===1?.038:.00165;
  stepZoom(Math.exp(-Math.min(1,Math.max(-1,evt.deltaY*speed))),...local(evt))
 },{passive:false});
-frame.addEventListener('dblclick',evt=>{if(!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.55,...local(evt))});
+frame.addEventListener('dblclick',evt=>{if(readyToPrint&&!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.55,...local(evt))});
 
-new ResizeObserver(()=>{
- placeholder();
- if(!readyToPrint||frame.clientWidth===w&&frame.clientHeight===h)return;
- stopMotion();measure()
-}).observe(frame);
-function saveCamera(){return {cx,cy,level}}
 const mapFonts=['13px Source','italic 14px Source','600 13px Source','700 15px Standard',...fontLoads];
-Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(()=>{
+// Leave room for reader input between decoding geography, laying out the
+// sheet and engraving the first visible words. Start both workers before
+// placing type so that the main thread needn't duplicate their linework.
+function yieldToReader(){
+ return globalThis.scheduler?.yield?.()??new Promise(done=>setTimeout(done,0))
+}
+Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>{
+ await yieldToReader();
  // A link to a particular detail can supply latitude, longitude and zoom.
  // The normal opening plate and all pin selections keep their own camera.
  const view=new URLSearchParams(location.search).get('view')?.split(',').map(Number);
@@ -134,9 +134,35 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(()=>{
    constrain()
   }
  }
- readyToPrint=true;measure();openFragment();
- frame.dataset.ready='';panel.dataset.ready='';syncEdges(list);
- window.addEventListener('hashchange',openFragment);
+ sizeMap();
+ const ink=inkWorker&&new Promise(resolve=>{
+  firstInk=resolve;
+  requestInk({x:cx,y:cy,z:level});
+  // A stalled worker must not block a usable map indefinitely.
+  setTimeout(()=>{if(firstInk)useLocalInk()},2000)
+ });
+ const key=planSheet();
+ requestDetail();
+ await yieldToReader();
+ setLettering(key);
+ await yieldToReader();
+ if(level===1){
+  let until=performance.now()+12;
+  for(const word of words){
+   if(word.t>1)break;
+   if(word.secondary||word.bitmap)continue;
+   inkWord(word);
+   if(performance.now()>until){await yieldToReader();until=performance.now()+12}
+  }
+ }
+ const image=await ink;
+ if(image)openingLines={w,h,dpr,cx,cy,level,image};
+ readyToPrint=true;
+ if(w===frame.clientWidth&&h===frame.clientHeight)draw();
+ else measure();
+ frame.dataset.ready='';
+ observeMapResize(()=>{stopMotion();measure()});
+ if(window.requestIdleCallback&&!strokes)requestIdleCallback(penPaths);
  document.documentElement.classList.remove('loading');
 });
 function panArrow(key){

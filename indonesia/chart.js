@@ -341,13 +341,21 @@ function paint(p,prepare=false){
  if(prepare)p.plan=pinPlan(p,rects);
  else{
   p.fixed=rects;
-  placePins(p);paintWords(p)
+  placePins(p);
+  // While resizing a close-up, reproject the previous lettering until
+  // its replacement is complete. The new pin offsets can differ.
+  if(p.previousNames){
+   const r=pinSize/2+1;
+   for(const {X,Y} of markers)rects.push([X-r,Y-r,X+r,Y+r])
+  }
+  paintWords(p)
  }
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
 }
 function inset(){return w<=600?6:11}
 function draw(){
  if(!sheet||!w||!h)return;
+ prepareNames();
  markers=[];sheet.showLocator=false;
  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
@@ -363,6 +371,24 @@ function queueDraw(){
  if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw()})
 }
 const cameras=new Map(),layouts=new Map();
+// Large jumps (including Yogyakarta) should move the camera immediately.
+// Prepare slightly ahead of zoom, yielding between small groups of towns.
+let nameTimer=0;
+function prepareNames(){
+ clearTimeout(nameTimer);
+ const p=sheet;
+ const complete=p.layout.extend(p.s,performance.now()+5);
+ if(complete)p.previousNames=null;
+ frame.toggleAttribute('data-painted',complete);
+ // Finish a batch before repainting. A new camera supersedes this job.
+ function batch(){
+  if(p!==sheet)return;
+  if(!p.layout.extend(complete?p.s*1.6:p.s,performance.now()+6)){
+   nameTimer=setTimeout(batch,0)
+  }else if(!complete)draw()
+ }
+ nameTimer=setTimeout(batch,0)
+}
 function saveCamera(){
  if(!sheet)return {mode};
  const {x,y,z}=sheet;
@@ -401,16 +427,20 @@ function measure(saved=saveCamera()){
  }
  // The full chart uses the same Java pin offsets as the close-up.
  // Only the visible view owns a camera, drawing surface and controls.
+ const prior=sheet;
  sheet=fitted(mode!=='all');
+ if(prior&&saved.mode===mode&&prior.s>=90)sheet.previousNames=prior.previousNames||prior.names;
  if(!sheet.detail)sheet.javaPlan=fitted(true).plan;
  const {plan,javaPlan,base,detail}=sheet;
  const key=JSON.stringify([pinSize,detail,base,javaPlan?.base,
   ...[plan,javaPlan].flatMap(a=>a?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
  if(!layouts.has(key)){
   if(layouts.size===3)layouts.delete(layouts.keys().next().value);
-  layouts.set(key,planNames(sheet))
+  layouts.set(key,planNames({...sheet,previousNames:null}))
  }
- sheet.names=layouts.get(key);
+ sheet.washes=prior?.washes;
+ sheet.layout=layouts.get(key);
+ sheet.names=sheet.layout.names;
  // Honour history entries made before the two charts were combined.
  const old=saved.panes?.[0]||saved;
  if(old.z)position(sheet,old.x,old.y,old.z);
@@ -510,13 +540,18 @@ frame.addEventListener('wheel',e=>{
  e.preventDefault();const [x,y]=local(e);
  stepZoom(Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode===1?.038:.00165)))),x,y)
 },{passive:false});
-frame.addEventListener('dblclick',e=>{if(!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
+frame.addEventListener('dblclick',e=>{if(sheet&&!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
 locator.onclick=()=>{switchView('java',true);$('#views [data-view=java]').focus({preventScroll:true})};
 frame.addEventListener('monumentchange',()=>{if(mode==='all')draw()});
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
 document.addEventListener('DOMContentLoaded',async()=>{
+ const fonts=Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  preparePeaks();
- await Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
+ await linesReady;
+ borders=borderIndex();
+ vellum=await vellum;
+ await fonts;
+ await new Promise(resolve=>setTimeout(resolve,0));
  const centre=document.createElement('button');centre.id='centre';centre.setAttribute('aria-label','Centre on map');
  centre.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
  $('#entry nav .close').before(centre);
@@ -526,19 +561,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const scale=Math.min(1500,Math.max(300,w));
   move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
  };
- const resize=new ResizeObserver(()=>{
-  if(frame.clientWidth!==w||frame.clientHeight!==h||['#views','.zoom','.map-actions'].some((sel,i)=>{
-   const r=$(sel).getBoundingClientRect(),old=controls[i];
-   return Math.abs(old[2]-old[0]-6-r.width)>.1||Math.abs(old[3]-old[1]-6-r.height)>.1
-  }))measure()
- });
- for(const el of [frame,$('#views'),$('.zoom')])resize.observe(el);
  if(returning?.view){
   cameras.set(returning.view.mode,returning.view);
   switchView(returning.view.mode)
  }else measure();
- openFragment();frame.dataset.ready='';panel.dataset.ready='';syncEdges(list);
- window.addEventListener('hashchange',openFragment);
+ frame.dataset.ready='';
  document.documentElement.classList.remove('loading');
-
+ const fixed=[$('#views'),$('.zoom'),$('.map-actions')];
+ observeMapResize(measure,fixed,()=>fixed.some((el,i)=>{
+  const r=el.getBoundingClientRect(),old=controls[i];
+  return Math.abs(old[2]-old[0]-6-r.width)>.1||Math.abs(old[3]-old[1]-6-r.height)>.1
+ }))
 })

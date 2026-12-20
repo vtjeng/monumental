@@ -10,7 +10,15 @@ function bend(x,y,px,py,nx,ny,fixed,limit){
  const cut=fixed||turn<.02||turn>1.95?0:Math.min(.46*left,.46*right,4*limit/turn);
  return {x,y,ix:x+cut*ax,iy:y+cut*ay,ox:x+cut*bx,oy:y+cut*by,cut}
 }
-function readLines(data,group){
+// At small scales a river can first be requested as a set of samples.
+// At large scales the pen needs the original path instead. Build both
+// from the same bends, once, whichever is requested first.
+class DetailLine{
+ constructor(build){this.build=build}
+ get p(){return (this.curve??=this.build()).p}
+ get samples(){return (this.curve??=this.build()).samples}
+}
+function* readLines(data,group){
  const bytes=atob(data);
  let cursor=0;
  function read(){
@@ -59,16 +67,46 @@ function readLines(data,group){
   // outgoing tangent and brush offset, including at a ring's closure.
   const first=vertex(0);
   let last=first;
-  for(let j=1;j<count;){
-   const p=new Path2D(),brush=coast?[last]:null;
-   const line={p,brush,index:lines.length,l:last.ox,r:last.ox,t:last.oy,b:last.oy};
-   p.moveTo(last.ox,last.oy);
-   // Triples of projected x, y and signed vertex index. A negative
-   // index means this point is fixed at every level.
-   const samples=group<4?[last.ox,last.oy,1]:null;
+  const stride=group===6?count:128;
+  for(let start=0;start<count-1;start+=stride){
    // A lake or broad channel must close along both real banks. Never
    // close a chunk with a fictitious chord across the water.
-   const start=j-1,stop=group===6?count:Math.min(count,j+128);
+   const stop=Math.min(count,start+stride+1);
+   const head=last,brush=coast?[head]:null;
+   // Only the coast and borders participate in name placement. For
+   // everything else, index the bounds now and trace visible lines later.
+   let l=head.ox,r=head.ox,t=head.oy,b=head.oy;
+   for(let i=start+1;i<stop;i++){
+    const x=coords[i*2],y=coords[i*2+1];
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+    if(brush)brush.push(i===end?first:vertex(i))
+   }
+   // Each outgoing tangent lies between two survey points. Only the
+   // final one can extend past the bounds of those in this piece.
+   const tail=brush?brush.at(-1):stop-1===end?first:vertex(stop-1);
+   function build(){
+    const p=new Path2D();
+    p.moveTo(head.ox,head.oy);
+    // Triples of projected x, y and signed vertex index. A negative
+    // index means this point is fixed at every level.
+    const samples=group<4?[head.ox,head.oy,1]:null;
+    for(let i=start+1;i<stop;i++){
+     const v=brush?brush[i-start]:i===stop-1?tail:vertex(i);
+     p.lineTo(v.ix,v.iy);
+     if(v.cut)p.quadraticCurveTo(v.x,v.y,v.ox,v.oy);
+     if(samples){
+      const id=brush?i-start+1:1;
+      samples.push(v.ix,v.iy,v.fixed?-id:id);
+      if(v.cut)samples.push((v.ix+2*v.x+v.ox)/4,(v.iy+2*v.y+v.oy)/4,id,v.ox,v.oy,id)
+     }
+    }
+    return {p,samples:samples?new Float64Array(samples):null}
+   }
+   const line=group<2?build():new DetailLine(build);
+   line.brush=brush;
+   line.index=lines.length;
+   line.l=Math.min(l,tail.ox);line.r=Math.max(r,tail.ox);
+   line.t=Math.min(t,tail.oy);line.b=Math.max(b,tail.oy);
    if(starts){
     const at=Math.abs(startScale);
     // Give the longest rivers room to appear even on the fitted Java chart.
@@ -81,25 +119,11 @@ function readLines(data,group){
     for(let i=start;i<stop;i++)points.push(vertex(i===end?0:i,true));
     return points
    };
-   for(;j<stop;j++){
-    const v=j===end?first:vertex(j);
-    p.lineTo(v.ix,v.iy);
-    if(v.cut)p.quadraticCurveTo(v.x,v.y,v.ox,v.oy);
-    line.l=Math.min(line.l,v.x,v.ox);line.r=Math.max(line.r,v.x,v.ox);
-    line.t=Math.min(line.t,v.y,v.oy);line.b=Math.max(line.b,v.y,v.oy);
-    if(samples){
-     const id=brush?brush.length+1:1;
-     samples.push(v.ix,v.iy,v.fixed?-id:id);
-     if(v.cut){
-      samples.push((v.ix+2*v.x+v.ox)/4,(v.iy+2*v.y+v.oy)/4,id,v.ox,v.oy,id)
-     }
-    }
-    if(brush)brush.push(v);
-    last=v
-   }
    if(brush)line.marks=shoreMarks(brush);
-   if(samples){line.samples=new Float64Array(samples);line.levels=new Map()}
-   lines.push(line)
+   if(group<4)line.levels=new Map();
+   lines.push(line);
+   last=tail;
+   yield
   }
   ring++
  }
@@ -141,4 +165,20 @@ function atScale(line,unit){
  return reduced
 }
 const paths=coasts.map(()=>[]);
-coasts.forEach(readLines);
+// Allow the reader to respond even partway through a long coastline.
+// Keep survey order across groups since a river can change pens.
+async function prepareLines(){
+ const budget=typeof document==='undefined'?Infinity:8;
+ let deadline=performance.now()+budget;
+ for(const [group,data] of coasts.entries()){
+  const decoder=readLines(data,group);
+  while(!decoder.next().done){
+   if(performance.now()<deadline)continue;
+   // A normal-priority task also gives timers and painting a turn
+   // between slices, even with a long run of consecutive continuations.
+   await (globalThis.scheduler?.postTask?.(()=>{})??new Promise(resolve=>setTimeout(resolve,0)));
+   deadline=performance.now()+budget
+  }
+ }
+}
+const linesReady=prepareLines();

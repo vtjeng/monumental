@@ -1,6 +1,36 @@
 'use strict';
-// The chart prepares an entire set of names and pin positions for each
-// frame size. Move the rule live, then lay out the new sheet once.
+// Move the grid with the pointer. Keep the current sheet in proportion
+// until the last resize, then lay out names and pins at the new dimensions.
+function observeMapResize(measure,extras=[],changed=()=>false){
+ const grip=$('#splitter'),sheetLayer=$('.map-sheet');
+ let timer;
+ function finish(){
+  clearTimeout(timer);timer=0;
+  sheetLayer.removeAttribute('style');
+  if(w!==frame.clientWidth||h!==frame.clientHeight||changed())measure()
+ }
+ function preview(){
+  clearTimeout(timer);timer=0;
+  const width=frame.clientWidth,height=frame.clientHeight;
+  if(w===width&&h===height){
+   sheetLayer.removeAttribute('style');
+   if(!changed())return
+  }else{
+   hideTip();
+   const fit=Math.min(width/w,height/h);
+   const dx=(width-w*fit)/2,dy=(height-h*fit)/2;
+   sheetLayer.style.cssText='width:'+w+'px;height:'+h+'px;transform:translate('+dx+'px,'+dy+'px) scale('+fit+')'
+  }
+  if(!grip.classList.contains('moving'))timer=setTimeout(finish,100)
+ }
+ const observer=new ResizeObserver(preview);
+ for(const el of [frame,...extras])observer.observe(el);
+ grip.addEventListener('splitend',preview);
+ // A map gesture immediately after a resize must use the new projection.
+ for(const type of ['pointerdown','wheel','keydown']){
+  frame.addEventListener(type,()=>{if(timer)finish()},{capture:true,passive:true})
+ }
+}
 (()=>{
  const root=panel.parentElement,grip=document.createElement('div');
  grip.id='splitter';grip.tabIndex=0;
@@ -26,20 +56,24 @@
  function apply(value){
   if(value==null)root.style.removeProperty('--split');
   else root.style.setProperty('--split',Math.round(stacked?total-value:value)+'px');
-  describe(size())
+  describe(value??size())
  }
- function commit(value){
+ function anchor(){
+  // Keep the same row at the top when wrapping changes the list height.
+  const top=list.getBoundingClientRect().top;
+  const first=!index.hidden&&list.scrollTop>0&&within.find(s=>s.row.getBoundingClientRect().bottom>top);
+  const offset=first&&first.row.getBoundingClientRect().top-top;
+  return ()=>{if(first)list.scrollTop+=first.row.getBoundingClientRect().top-list.getBoundingClientRect().top-offset}
+ }
+ function commit(value,restoreRow=anchor()){
   const ratio=value==null?null:clamp(value)/total;
   sizes[key]=ratio;
   try{
    if(ratio==null)sessionStorage.removeItem(key);
    else sessionStorage.setItem(key,ratio)
   }catch{}
-  // Keep the same row at the top when wrapping changes the list height.
-  const first=!index.hidden&&list.scrollTop>0&&within.find(s=>s.row.getBoundingClientRect().bottom>list.getBoundingClientRect().top);
-  const offset=first&&first.row.getBoundingClientRect().top-list.getBoundingClientRect().top;
   apply(ratio==null?null:ratio*total);
-  if(first)list.scrollTop+=first.row.getBoundingClientRect().top-list.getBoundingClientRect().top-offset
+  restoreRow()
  }
  function layout(){
   cancel();tap=null;
@@ -59,37 +93,41 @@
   const ratio=sizes[key];
   apply(ratio==null?null:clamp(total*ratio))
  }
- function cancel(){
-  if(!drag)return;
-  const {id}=drag;drag=null;
+ function end(save){
+  const {id,next,original,restoreRow}=drag;drag=null;
   grip.classList.remove('moving');
-  grip.style.removeProperty('--shift');
   if(grip.hasPointerCapture(id))grip.releasePointerCapture(id);
-  describe(size())
+  if(next==null)return;
+  if(save)commit(next,restoreRow);
+  else{
+   root.style.setProperty('--split',original);
+   describe(size());restoreRow()
+  }
+  grip.dispatchEvent(new Event('splitend'))
  }
+ function cancel(){if(drag)end(false)}
  const coordinate=e=>stacked?-e.clientY:e.clientX;
  grip.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||drag)return;
   e.preventDefault();hideTip();grip.focus({preventScroll:true});
   grip.setPointerCapture(e.pointerId);
-  drag={id:e.pointerId,start:coordinate(e),size:size()}
+  drag={id:e.pointerId,start:coordinate(e),size:size(),restoreRow:anchor(),
+        original:root.style.getPropertyValue('--split')}
  });
  function slide(e){
   if(!drag||e.pointerId!==drag.id)return;
   const delta=coordinate(e)-drag.start;
   if(drag.next==null&&Math.abs(delta)<3)return;
   drag.next=clamp(drag.size+delta);
-  const shift=(drag.next-drag.size)*(stacked?-1:1);
-  grip.style.setProperty('--shift',shift+'px');
   grip.classList.add('moving');
-  describe(drag.next)
+  apply(drag.next)
  }
  grip.addEventListener('pointermove',slide);
  grip.addEventListener('pointerup',e=>{
   if(!drag||e.pointerId!==drag.id)return;
   slide(e);
-  const {next}=drag;cancel();
-  if(next!=null){tap=null;commit(next);return}
+  const {next}=drag;end(true);
+  if(next!=null){tap=null;return}
   if(tap&&e.timeStamp-tap.time<400&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<18){
    tap=null;commit(null)
   }else tap={time:e.timeStamp,x:e.clientX,y:e.clientY}

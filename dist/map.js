@@ -4,6 +4,9 @@ const frame = $('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:fal
 let w,h,dpr,scale,base,cx=82.15,cy=21.45,level=1,pinSize,small,active=null,within=sites;
 let markers=[],redrawId,hover=null,inset,fold,blockWidth;
 let rulerWidth=0;
+const pointers=new Map();
+let dragged=false;
+function saveCamera(){return {cx,cy,level}}
 const titleBlock=$('#titleBlock'),ruler=$('#ruler');
 // Plan the plate once in the coordinates of the opening view.
 const principal=21.45;
@@ -39,7 +42,7 @@ const cities=[
 ];
 // Present pins, names and linework for one camera together. Keep at most
 // one frame in flight and the latest destination, even on fast trackpads.
-let inkWorker=null,inkReady=false,inFlight=null,pendingView=null;
+let inkWorker=null,inkReady=false,inFlight=null,pendingView=null,firstInk=null;
 function requestedView(){
  return pendingView||(inFlight&&!inFlight.cancelled?inFlight:null)
 }
@@ -55,6 +58,9 @@ function sendView(view){
  if(!inkReady){presentView(view);return}
  if(inFlight){pendingView=view;return}
  inFlight=view;
+ requestInk(view)
+}
+function requestInk(view){
  const k=base*view.z;
  inkWorker.postMessage({W:canvas.width,H:canvas.height,dpr,k,z:view.z,x:w/2-view.x*k*.93,y:h/2+view.y*k})
 }
@@ -62,6 +68,7 @@ function useLocalInk(){
  const view=requestedView();
  inkWorker?.terminate();inkWorker=null;inkReady=false;
  inFlight=pendingView=null;
+ if(firstInk){firstInk(null);firstInk=null}
  if(view)presentView(view)
 }
 if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
@@ -70,6 +77,7 @@ if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
   inkWorker.onmessage=({data})=>{
    if(data==='ready'){inkReady=true;return}
    if(data==='fallback'){useLocalInk();return}
+   if(firstInk){firstInk(data);firstInk=null;return}
    const finished=inFlight;
    inFlight=null;
    if(pendingView){
@@ -84,9 +92,7 @@ if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
  }catch{useLocalInk()}
 }
 function queueDraw(){if(!redrawId)redrawId=requestAnimationFrame(()=>{redrawId=0;draw()})}
-function measure(){
- if(!readyToPrint)return;
- degrees.clear();
+function sizeMap(){
  furnitureCache=null;
  w=frame.clientWidth;h=frame.clientHeight;
  dpr=Math.min(Math.max(devicePixelRatio||1,1),2);
@@ -98,10 +104,11 @@ function measure(){
  canvas.width=Math.round(dpr*w);canvas.height=Math.round(dpr*h);
  base=Math.max(5.5,Math.min((w-2*inset-16)/28.25,(h-2*inset-9)/29.55));
  if(level===1)cx=centreLon();
- draw();
 }
-function draw(ink){
- if(!readyToPrint||!base)return;
+function measure(){
+ sizeMap();draw()
+}
+function planSheet(){
  scale=base*level;
  ratio=inkRatio(level);
  tx=w/2*(1-level)+(centreLon()-cx)*scale*.93;ty=h/2*(1-level)+(cy-principal)*scale;
@@ -114,13 +121,20 @@ function draw(ink){
  pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
  pinSize=pinBase*ratio;
  const key=[w,h,within.map(s=>s.num).join('.')].join('/');
- if(layoutKey!==key){
-  layout();
-  fitRuler();
-  words=composeNames(true);
-  warmLettering(words);
-  layoutKey=key
- }
+ if(layoutKey===key)return;
+ layout();
+ fitRuler();
+ return key
+}
+function setLettering(key){
+ words=composeNames(true);
+ warmLettering(words);
+ layoutKey=key
+}
+function draw(ink){
+ if(!readyToPrint||!base)return;
+ const key=planSheet();
+ if(key)setLettering(key);
  movePins();
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#fbf9f2';c.fillRect(0,0,w,h);
  c.save();c.beginPath();c.rect(inset,inset,w-2*inset,h-2*inset);c.clip();
@@ -133,6 +147,7 @@ function draw(ink){
  leaders();printNames();c.restore();
  scaleBar();
  zoomStatus(level,24);
+ frame.toggleAttribute('data-painted',level>1.9?matches(detail)&&covers(detail)&&!words.pending:matches(overview)&&!overview.preview);
 }
 // Print coordinates at the actual intersections of the projected graticule
 // with the four sides of the neatline, keeping them aligned while panning.
@@ -363,7 +378,7 @@ function leaders(){
 
 // Cache only the colour wash. Carry a margin for panning and prepare the
 // next area during the gesture, so stopping never triggers a restyle.
-let overview=null,detail=null,press=null,wet=null;
+let overview=null,detail=null,press=null,wet=null,openingLines=null;
 function plateSpec(home=false,target=null){
  const z=home?1:target?.z??level,u=home?centreLon():target?.x??cx,v=home?principal:target?.y??cy;
  const px=Math.ceil(home?Math.max(12,base*16-w/2+10):Math.min(232,.23*w));
@@ -373,12 +388,12 @@ function plateSpec(home=false,target=null){
  const W=Math.round(width*density),H=Math.round(height*density);
  return {w,h,px,py,cx:u,cy:v,W,H,width,height,level:z,scale:base*z,small,dpr}
 }
-function printHere(spec){
+function printHere(spec,preview=false){
  const canvas=document.createElement('canvas');
  canvas.width=spec.W;canvas.height=spec.H;
  // Finish the vector work once, so replaying it never blocks animation.
  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
- landInk(ctx,spec);return canvas
+ landInk(ctx,spec,preview);return canvas
 }
 function matches(p){return p&&p.w===w&&p.h===h&&p.dpr===dpr}
 function locate(p){
@@ -386,9 +401,12 @@ function locate(p){
  return [X-p.width*k/2,Y-p.height*k/2,p.width*k,p.height*k]
 }
 function covers(p,margin=0){
- if(!matches(p))return false;
+ if(!p)return false;
  const [x,y,a,b]=locate(p);
  return x<=inset-margin&&y<=inset-margin&&x+a>=w-inset+margin&&y+b>=h-inset+margin
+}
+function replaceOverview(spec,image,preview=false){
+ overview?.image.close?.();overview={...spec,image,preview}
 }
 function replaceDetail(spec,image){
  detail?.image.close?.();detail={...spec,image}
@@ -396,8 +414,16 @@ function replaceDetail(spec,image){
 // Print ahead of the current view. A single job is in flight at a time,
 // so repeated input never queues up a backlog of obsolete views.
 function requestDetail(){
- if(!press||wet||level<=1.2)return;
- const good=covers(detail,Math.min(70,Math.min(w,h)*.075));
+ if(!press||wet)return;
+ // The opening wash and close-ups share a worker. During a resize the
+ // current image stays registered to the land until its replacement arrives.
+ if(level<=1.9&&(!matches(overview)||overview.preview)){
+  wet=plateSpec(true);
+  press.postMessage(wet);
+  return
+ }
+ if(level<=1.2)return;
+ const good=matches(detail)&&covers(detail,Math.min(70,Math.min(w,h)*.075));
  if(good&&scale<=detail.scale*1.45&&scale>=detail.scale*.8)return;
  let target=null;
  if(goal&&goal.z>level){
@@ -414,17 +440,24 @@ if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
   press=new Worker('engrave.js');
   press.onmessage=e=>{
    const spec=wet;wet=null;
-   if(level<=1.2||!covers(spec)){
+   if(spec.level===1){
+    if(matches(spec)){
+     replaceOverview(spec,e.data.image);
+     if(!motion&&!requestedView())queueDraw()
+    }else e.data.image.close();
+    requestDetail();return
+   }
+   if(level<=1.2||!matches(spec)||!covers(spec)){
     e.data.image.close();requestDetail();return
    }
-   const blurry=level>2.7&&(!covers(detail)||scale>detail.scale*2.5);
+   const blurry=level>1.9&&(!matches(detail)||!covers(detail)||scale>detail.scale*2.5);
    replaceDetail(spec,e.data.image);
    // Keep a settled view intact. Correct only a gesture that skipped so
    // many scales at once that no local print was ready for its last frame.
    if(blurry&&!motion&&!requestedView())queueDraw();
-   if(!motion&&scale>spec.scale*1.45)requestDetail()
+   if(!motion&&(level<=1.9||scale>spec.scale*1.45))requestDetail()
   };
-  press.onerror=e=>{e.preventDefault();press.terminate();press=null;wet=null;queueDraw()}
+  press.onerror=press.onmessageerror=e=>{e.preventDefault();press.terminate();press=null;wet=null;queueDraw()}
  }catch{press=null}
 }
 // Project once. Draw only roads that intersect the current sheet and
@@ -455,16 +488,24 @@ function drawRoads(){
  c.restore()
 }
 function drawLand(ink){
- if(!matches(overview)){
+ // The flat colours, outlines and labels are interactive immediately.
+ // Generate the variable tints and hachures only once, in the worker.
+ const needsPlate=press?!matches(overview)&&!covers(overview):!matches(overview)||overview.preview;
+ if(needsPlate){
   const spec=plateSpec(true);
-  overview={...spec,image:printHere(spec)};
-  detail?.image.close?.();detail=null
+  replaceOverview(spec,printHere(spec,!!press),!!press)
  }
- if(!press&&level>1.9&&(!covers(detail)||scale>detail.scale*2)){
+ if(!press&&level>1.9&&(!matches(detail)||!covers(detail)||scale>detail.scale*2)){
   const spec=plateSpec();replaceDetail(spec,printHere(spec))
  }
  const plate=level>1.9&&covers(detail)?detail:overview;
  c.drawImage(plate.image,...locate(plate));
+ // Keep the opening pen pass for the return of the background wash.
+ // A change of camera or frame releases that single bitmap.
+ if(openingLines){
+  if(matches(openingLines)&&cx===openingLines.cx&&cy===openingLines.cy&&level===openingLines.level)ink=openingLines.image;
+  else{openingLines.image.close();openingLines=null}
+ }
  linework(c,...screen(0,0),scale,ink,level);
  requestDetail()
 }

@@ -35,7 +35,8 @@ function platePath(data,fill=true){
    if(j)path.lineTo(points[j*2],points[j*2+1]);
    else path.moveTo(points[0],points[1])
   }
-  if(fill&&!penOnly&&points[0]===points[n*2-2]&&points[1]===points[n*2-1])path.closePath();
+  // Closed rings already repeat their first vertex. The fill and clip
+  // operations also close open contours without scanning the path here.
   if(needsLines)parts.push({points,flags})
  }
  segments.set(path,parts);
@@ -101,18 +102,20 @@ function prepareWashes(){
   ])
  }
 }
-function landInk(c,{w,h,px,py,cx,cy,W,H,width,height,scale}){
- prepareWashes();
+function landInk(c,{w,h,px,py,cx,cy,W,H,width,height,scale},preview=false){
+ if(!preview)prepareWashes();
  c.setTransform(W/width,0,0,H/height,0,0);c.translate(px,py);
  c.fillStyle='#edf2ee';c.fillRect(-px,-py,w+px*2,h+py*2);
  c.save();
  c.translate(w/2-cx*scale*.93,h/2+cy*scale);c.scale(scale*.00093,-scale*.001);
- seaTint(c);
+ if(!preview)seaTint(c);
  c.fillStyle='#faf8f0';c.fill(land,'evenodd');
  c.fillStyle='#f3dfc4';c.fill(frontier,'evenodd');
  for(let [n,p] of outlines){c.fillStyle=shade[n];c.fill(p,'evenodd')}
- c.save();c.clip(frontier,'evenodd');landTint(c);c.restore();
- if(typeof reliefInk==='function')reliefInk(c,cx,cy,scale,width,height);
+ if(!preview){
+  c.save();c.clip(frontier,'evenodd');landTint(c);c.restore();
+  if(typeof reliefInk==='function')reliefInk(c,cx,cy,scale,width,height);
+ }
  c.fillStyle='#a4cbd1';c.fill(lakes,'evenodd');
  c.restore()
 }
@@ -133,11 +136,29 @@ function detailOpacity(z,start,duration=start){
  const t=Math.max(0,Math.min(1,(z-start)/duration));
  return t*t*(3-2*t)
 }
-function penPaths(){
+// Resizes need a local pen pass even when a worker draws the opening sheet.
+// Build it in short idle slices. A draw with no deadline finishes the same
+// iterator synchronously, including any partially processed river or border.
+let penJob;
+function penPaths(deadline){
+ if(strokes)return strokes;
+ penJob??=preparePenPaths();
+ const end=deadline&&performance.now()+3;
+ while(!deadline||deadline.timeRemaining()>1&&performance.now()<end){
+  const next=penJob.next();
+  if(next.done){
+   penJob=null;
+   strokes=next.value;
+   return strokes
+  }
+ }
+ requestIdleCallback(penPaths)
+}
+function* preparePenPaths(){
  const result=[];
  const pathsAt=geometry.counts.map(n=>new Float32Array(2*n));
  const used=new Uint32Array(penScales.length);
- function pen(paths,r,g,b,alpha,width,revealAt=0,network=''){
+ function* pen(paths,r,g,b,alpha,width,revealAt=0,network=''){
   for(const path of paths){
    let course=0;
    for(const {points,flags} of segments.get(path)){
@@ -161,7 +182,8 @@ function penPaths(){
        bottom=Math.min(bottom,y);top=Math.max(top,y)
       }
       const colour=littleEndian?r|(g<<8)|(b<<16):(r<<24)|(g<<16)|(b<<8);
-      result.push({offsets,limit:used.slice(),left,right,bottom,top,colour,alpha,width,startZoom,network})
+      result.push({offsets,limit:used.slice(),left,right,bottom,top,colour,alpha,width,startZoom,network});
+      if(result.length%64===0)yield
      }
      start=j
     }
@@ -170,13 +192,13 @@ function penPaths(){
   }
  }
  // The coastline takes precedence over any coincident administrative edge.
- pen([land],21,40,49,255,1);
- pen([frontier],146,41,21,255,1.15);
- pen(outlines.map(o=>o[1]),128,59,38,227,.85);
- pen([adjacent],54,56,52,255,.78);
- for(const [i,p] of water.entries())pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
- pen([lakes],34,79,105,225,.61);
- for(const [i,p] of rails.entries())pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],[0,1.25,2.25,3.65][i],'rail');
+ yield* pen([land],21,40,49,255,1);
+ yield* pen([frontier],146,41,21,255,1.15);
+ yield* pen(outlines.map(o=>o[1]),128,59,38,227,.85);
+ yield* pen([adjacent],54,56,52,255,.78);
+ for(const [i,p] of water.entries())yield* pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
+ yield* pen([lakes],34,79,105,225,.61);
+ for(const [i,p] of rails.entries())yield* pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],[0,1.25,2.25,3.65][i],'rail');
  result.pathsAt=pathsAt;
  return result
 }

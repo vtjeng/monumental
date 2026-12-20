@@ -94,8 +94,13 @@ if(typeof localTowns!=='undefined'){
   if(near&&Math.abs(place[1]-near[0])<.02&&Math.abs(place[2]-near[1])<.02)pilgrimageTowns.add(place)
  }
 }
+// A new placement can reuse the previous sheet's engraved words. Keep at
+// most one generation, with a separate bound for village labels below.
+const previousType=new Map();
 function composeNames(inBatches=false){
  const placed=[],grid=new Map(),metrics=new Map();
+ previousType.clear();
+ for(const word of words)if(word.bitmap&&!word.minor)previousType.set(word.str,word);
  villageInk.clear();
  const overviewTowns=new Set(cities.slice(22,32).map(t=>t[0]));
  const step=small?3:6;
@@ -376,13 +381,13 @@ function composeNames(inBatches=false){
    for(const dx of [0,.4,-.4,1,-1,1.65,-1.65,2.25,3]){
     const X=px+base*dx;
     for(const dy of [0,.55,-.55,1.1,-1.1,1.65,-1.65]){
+     const value=Math.abs(dx)+Math.abs(dy)*1.4+(1-scaleX)*3;
+     if(value>=score)continue;
      const Y=py+base*dy;
      if(X-width<inset+3||X+width>w-inset-3||Y+leading*.5+fs/2>h-inset)continue;
      if(lo<75&&X+width>planPoint(73.6,la)[0])continue;
      const boxes=pts.map(([,x,y,r,a])=>box(X,Y,x,y,a+2,fs*.8+2));
      if(boxes.some(b=>startFor(b,1,1)>1))continue;
-     const value=Math.abs(dx)+Math.abs(dy)*1.4+(1-scaleX)*3;
-     if(value>=score)continue;
      score=value;best={x:X,y:Y,str:lines.join(' '),fs,sx,sy,font,points:pts,rects:boxes,fill:inks.water,halo:0}
     }
    }
@@ -566,7 +571,7 @@ function composeNames(inBatches=false){
     const t=startFor(b,first,limit);
     if(t>=limit)continue;
     limit=t;
-    pick={x,y,str,W,font,fs,dx:side*(W/2+2.9),dy:vertical*(fs/2+2.65),sx:1,sy:1,dot,fill,halo:village?1:1.35,t,b,minor:true,village};
+    pick={x,y,str,W,font,fs,dx:side*(W/2+2.9),dy:vertical*(fs/2+2.65),sx:1,sy:1,dot,fill,halo:village?1:1.35,t,b,minor:true,village,anchor:localTowns[i]};
     if(t===first)break
    }
    if(pick)add(pick,[pick.b],pick.t);
@@ -593,8 +598,17 @@ function composeNames(inBatches=false){
   if(inBatches){
    // Print the first sheet promptly. Only the fine lettering can change
    // after this point. A resize or filter change cancels the old job.
-   job.next();
-   const sheet=placed.slice().sort((a,b)=>a.t-b.t);
+   // Reproject the villages that were on the page during a close-up
+   // resize. Keep this temporary lettering out of the new priority order.
+   const prior=level>1.9?words.filter(item=>item.minor&&item.bitmap&&item.t<=level/ratio):[];
+   if(!prior.length)job.next();
+   const sheet=placed.slice();
+   for(const item of prior){
+    const [,lon,lat]=item.anchor,[x,y]=planPoint(lon,lat);
+    const t=startFor({...item.b,x,y},item.t);
+    if(t<level/ratio)sheet.push({...item,x,y,t})
+   }
+   sheet.sort((a,b)=>a.t-b.t);
    sheet.pending=true;
    function batch(){
     if(words!==sheet)return;
@@ -646,6 +660,13 @@ function inkWord(item){
   villageInk.add(item)
  }
  const {points,font,fs,local,sx,sy,str}=item;
+ const old=previousType.get(str);
+ if(old&&old.local===local&&old.font===font&&old.fs===fs&&old.sx===sx&&old.sy===sy&&
+    old.fill===item.fill&&old.halo===item.halo&&
+    JSON.stringify(old.points)===JSON.stringify(points)&&JSON.stringify(old.lines)===JSON.stringify(item.lines)){
+  item.bitmap=old.bitmap;item.W0=old.W0;item.H0=old.H0;
+  return
+ }
  let W,H;
  if(points){
   W=Math.max(...points.map(p=>Math.abs(p[1])))*2+fs*2.8;

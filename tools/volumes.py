@@ -5,6 +5,7 @@ from pathlib import Path
 import argparse, os, subprocess, threading
 from playwright.sync_api import sync_playwright
 from PIL import Image
+from responsive import check_responsive
 
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -22,15 +23,16 @@ def refresh(browser, url):
     page=browser.new_page(viewport={'width':1360,'height':860},device_scale_factor=2)
     for volume in ['india','indonesia']:
         show(page,url+volume+'/')
-        page.wait_for_selector('#map[data-ready]')
-        page.add_style_tag(content='#map>*:not(canvas){visibility:hidden!important}')
+        page.wait_for_selector('#map[data-painted]')
+        page.add_style_tag(content='#map>:not(.map-sheet),.map-sheet>:not(canvas){visibility:hidden!important}')
         if volume=='indonesia':
             page.evaluate("""() => {
                 // Fit the unnumbered crop at its own scale, with the compass
                 // centred on the same geographic origin as the spokes.
                 const p={...sheet,mx:483,my:253,x:111,y:-2.7,s:18,base:18,z:2,plan:null,javaPlan:null};
                 const [x,y]=project(p,...p.poles[0]);
-                p.names=planNames(p).filter(n=>!n.dot||n.start>p.s||
+                const layout=planNames(p);layout.extend(p.s);
+                p.names=layout.names.filter(n=>!n.dot||n.start>p.s||
                     borderClearance(block(n.lon,n.lat,n.dx,n.dy),n.word,p.s,p.s+1).first>p.s);
                 p.fixed=[[x-40,y-68,x+40,y+40]];
                 c.clearRect(0,0,w,h);paintWater(p);
@@ -54,6 +56,7 @@ def refresh(browser, url):
             ]:
                 mx,my=page.evaluate("""([x,y,s,width,height])=>{
                     const {mx,my}=sheet;
+                    sheet.layout.extend(s);
                     const p={...sheet,x,y,s,z:s/sheet.base,fixed:[]};
                     paintWater(p);
                     paintWords({...p,left:mx-width/2,right:mx+width/2,
@@ -282,6 +285,7 @@ def interactions(browser,url):
 def check_lettering(page):
     # Repaint into the real canvas and check the transformed ink against
     # the visible buttons. Exclude the two pixels of padding on each side.
+    page.wait_for_selector('#map[data-painted]')
     conflicts=page.evaluate("""()=>{
         const frameBox=frame.getBoundingClientRect(),boxes=[],bad=[];
         for(const el of frame.querySelectorAll('#views,.zoom,.map-actions,#locator:not([hidden]),.pin:not([hidden])')){
@@ -403,6 +407,7 @@ def check(browser,url):
     for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
+        p.wait_for_function('w===frame.clientWidth && h===frame.clientHeight')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
         ranks=set()
         for view,count in [('all',9),('java',41)]:
@@ -533,5 +538,6 @@ if __name__=='__main__':
             check(browser,url)
             interactions(browser,url)
             check_gestures(browser,url)
+            check_responsive(browser,url)
             browser.close()
         server.shutdown()

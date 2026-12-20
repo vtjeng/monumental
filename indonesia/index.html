@@ -38,19 +38,19 @@
 <script defer src="monuments.js"></script>
 <script defer src="photographs.js"></script>
 <script defer src="illustrations.js"></script>
-<script defer src="coasts.js"></script>
-<script defer src="river-links.js"></script>
-<script defer src="river-banks.js"></script>
-<script defer src="manuscript.js"></script>
-<script defer src="linework.js"></script>
-<script defer src="detail.js"></script>
-<script defer src="lettering.js"></script>
 <script defer src="chart.js"></script>
 <script defer src="reader.js"></script>
 <script defer src="share.js"></script>
 <script defer src="splitter.js"></script>
 <script defer src="controls.js"></script>
 <script defer src="swipe.js"></script>
+<script defer src="manuscript.js"></script>
+<script defer src="coasts.js"></script>
+<script defer src="river-links.js"></script>
+<script defer src="river-banks.js"></script>
+<script defer src="linework.js"></script>
+<script defer src="detail.js"></script>
+<script defer src="lettering.js"></script>
 <link rel="stylesheet" href="chart.css"><link rel="stylesheet" href="illustrations.css"></head>
 <body>
 <div id="retry" role="alert">The atlas hasn’t loaded. <button type="button" onclick="location.reload()">Try again</button> · <a href="../">All volumes</a></div>
@@ -83,13 +83,17 @@
   <article id="entry" aria-label="Monument details" hidden></article>
 </section>
 <section id="map" class="current" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of Indonesia">
-<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit the archipelago.</span><canvas id="chart" aria-hidden="true"></canvas>
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit the archipelago.</span>
+<span class="map-loading" role="status">Drawing Indonesia…</span>
+<div class="map-sheet">
+<canvas id="chart" aria-hidden="true"></canvas>
 <div id="markers" role="group" aria-label="Monument pins"></div>
 <h1>Monumental Indonesia</h1>
 <button id="locator" hidden>Java &amp; Bali · <span></span> →</button>
+</div>
 <nav id="views" aria-label="Map views"><button data-view="all" aria-pressed="true">Atlas</button><button data-view="java" aria-pressed="false">Java &amp; Bali</button><button data-view="yogya" aria-pressed="false">Yogyakarta</button></nav>
 <div class="zoom">
-<output id="zoomLevel" aria-label="Zoom" aria-live="off"></output>
+<output id="zoomLevel" aria-label="Zoom" aria-live="off">1×</output>
 <button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
 <button id="minus" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12H20"/></svg></button>
 <button id="home" aria-label="Fit Indonesia"><svg><use href="#target"/></svg></button>

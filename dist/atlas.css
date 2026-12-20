@@ -66,10 +66,17 @@ footer button{display:flex;align-items:center;justify-content:center;gap:9px;wid
 .empty button{color:var(--blue);text-decoration:underline}
 #map{min-width:0;min-height:0;position:relative;isolation:isolate;cursor:grab;touch-action:none;user-select:none;background:var(--paper)}
 #map,#markers,main{overflow:clip;overflow-anchor:none}
-#chart,#markers{position:absolute;inset:0}
+.map-sheet,#chart,#markers{position:absolute;inset:0}
 #chart{width:100%;height:100%}
 #map:not([data-ready]) :is(#chart,#markers,.zoom,.map-actions,#key,#titleBlock){visibility:hidden}
-#map:not([data-ready])::after{content:"Drawing map…";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:italic 18px Source,serif;color:#48545a}
+#map[data-ready] .map-loading,main:has(#map:not([data-ready])) #centre{display:none}
+.map-loading{position:absolute;inset:0;display:flex;gap:.6em;align-items:center;justify-content:center;font:italic 18px Source,Georgia,serif;color:var(--dim)}
+@media(prefers-reduced-motion:no-preference){
+ .map-loading::before{content:"";width:.8em;height:.8em;border:1.5px solid;border-right-color:transparent;border-radius:50%;animation:turn 1s linear infinite}
+ @keyframes turn{to{transform:rotate(1turn)}}
+}
+.map-sheet{transform-origin:0 0}
+.map-sheet[style]{will-change:transform}
 #markers{pointer-events:none}
 .pin{display:grid;place-items:center;position:absolute;top:0;left:0;pointer-events:auto;
  font:600 14px/1 Source,serif;letter-spacing:-.025em;will-change:transform;
@@ -220,7 +227,7 @@ main:has(#map.fold) .shortTitle{display:flex;gap:12px;align-items:center;justify
  position:absolute;z-index:4;display:grid;place-items:center;
  cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none;
  -webkit-tap-highlight-color:transparent;outline:none;
- inset:0 -7px 0 auto;width:12px;transform:translateX(var(--shift,0px));
+ inset:0 -7px 0 auto;width:12px;
  background:linear-gradient(to right,transparent 5px,var(--rule) 5px 6px,transparent 6px)
 }
 #splitter::before,#splitter::after{content:"";position:absolute}
@@ -238,7 +245,7 @@ main:has(#map.fold) .shortTitle{display:flex;gap:12px;align-items:center;justify
  #panel{border-top-color:transparent}
  #splitter{
   inset:-6px 0 auto;width:auto;height:12px;cursor:row-resize;
-  transform:translateY(var(--shift,0px));background:linear-gradient(transparent 5px,var(--rule) 5px 6px,transparent 6px)
+  background:linear-gradient(transparent 5px,var(--rule) 5px 6px,transparent 6px)
  }
  #splitter::before{width:88px;height:36px}
  #splitter::after{transform:rotate(90deg)}

@@ -6,7 +6,7 @@ Each volume pairs fifty monuments with a map inspired by a different cartographi
 
 [![Two map details from the atlas](series/social-card.png)](https://monumental.vtjeng.com/)
 
-Drag the grip between the index and map sideways on a wide screen or vertically on a phone. With the grip focused, use the arrow keys to resize. Double-click, double-tap or press Enter to restore the original split. The tab remembers a separate proportion for each layout across both volumes.
+You can search the index and read entries while the map loads. Drag the grip between the index and map sideways on a wide screen or vertically on a phone. Press Escape during a drag to undo it. With the grip focused, use the arrow keys to resize. Double-click, double-tap or press Enter to restore the original split. The tab remembers a separate proportion for each layout across both volumes.
 
 ## Run the collection
 
@@ -31,6 +31,7 @@ Run `npm test` for the data and layout checks. After installing the Python requi
 - **Size names by importance to the atlas.** Use colour to distinguish feature types. Sanchi gets the lettering and placement priority of a larger town because it draws pilgrims.
 - **Fit names to geography.** Keep state names inside their borders. Try positions clear of coasts and boundaries. Set open-water names along lines of latitude. Align river and strait names with their channels.
 - **Leave room for peaks.** Exaggerate relative heights up to a maximum symbol size. Reserve space for every silhouette, even those that appear later, before placing captions.
+- **Keep the index usable while the map draws.** Try searching, opening an entry and dragging the divider with the map data still loading. Resize the map, pins and legend together during a drag. Redraw at the new size when the drag ends.
 - **Keep the reader’s place.** Use one map with remembered views. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
 - **Zoom slowly in both directions.** Anchor pins, names, compass lines and speckles to the map. Return to the same view and check positions and opacity. Compare a crowded coast and a sparse interior at the same scale.
 - **Inspect borders at maximum zoom.** Use finer source detail to preserve bends, junctions and genuinely straight boundaries. Check wide and tall views for survey edges that look like borders.

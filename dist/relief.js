@@ -28,7 +28,8 @@ function cutRelief(){
    p.moveTo(X-h*u-v*width,Y-h*v+u*width);
    p.quadraticCurveTo(X-v*(width+bend),Y+u*(width+bend),X+h*u,Y+h*v);
    p.quadraticCurveTo(X+v*(width-bend),Y-u*(width-bend),X-h*u+v*width,Y-h*v);
-   p.closePath()
+   // fill() closes each mark. Explicitly closing every contour makes
+   // some browsers scan all earlier marks in the tile each time.
   }
  }
  return [...tiles.values()]
