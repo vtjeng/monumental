@@ -73,45 +73,21 @@ centreButton.onclick=()=>{
 };
 
 function stepZoom(k,x,y){zoomTo((goal?.z||requestedView()?.z||level)*k,x,y)}
-let gesture=null;
-function baseline(){
- const [a,b]=[...pointers.values()];
- if(!a)return null;
- const [x,y]=b?[(a[0]+b[0])/2,(a[1]+b[1])/2]:a;
- const view=requestedView();
- return {x,y,dist:b?Math.hypot(a[0]-b[0],a[1]-b[1]):0,cx:view?.x??cx,cy:view?.y??cy,level:view?.z??level}
-}
-function local(evt){const box=frame.getBoundingClientRect();return [evt.clientX-box.left,evt.clientY-box.top]}
-frame.addEventListener('pointerdown',evt=>{
- if(!readyToPrint||evt.target.closest('.zoom')||evt.button!==0)return;
- if(!pointers.size){stopMotion();dragged=false}
- pointers.set(evt.pointerId,local(evt));gesture=baseline();
- if(pointers.size>1)dragged=true;
+bindMapGestures({
+ ready:()=>readyToPrint,exclude:'.zoom',moveTarget:frame,threshold:6,cursor:'grab',
+ camera(){
+  const view=requestedView();
+  return {cx:view?.x??cx,cy:view?.y??cy,z:view?.z??level}
+ },
+ pan(g,{x,y,dist}){
+  if(!readyToPrint||!base)return;
+  const z=Math.min(24,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
+  const view=limitCamera(g.cx+((g.x-w/2)/g.z-(x-w/2)/z)/(.93*base),
+    g.cy-((g.y-h/2)/g.z-(y-h/2)/z)/base,z);
+  if(inkReady)sendView(view);
+  else{cx=view.x;cy=view.y;level=z;queueDraw()}
+ }
 });
-frame.addEventListener('pointermove',evt=>{
- if(!pointers.has(evt.pointerId)||!gesture)return;
- pointers.set(evt.pointerId,local(evt));
- const {x,y,dist}=baseline(),g=gesture;
- if(!dragged&&Math.hypot(g.x-x,g.y-y)<6)return;
- dragged=true;frame.style.cursor='grabbing';
- if(!frame.hasPointerCapture(evt.pointerId))frame.setPointerCapture(evt.pointerId);
- if(!readyToPrint||!base)return;
- const z=Math.min(24,Math.max(1,g.dist>0?g.level*dist/g.dist:g.level));
- const view=limitCamera(g.cx+((g.x-w/2)/g.level-(x-w/2)/z)/(.93*base),
-   g.cy-((g.y-h/2)/g.level-(y-h/2)/z)/base,z);
- if(inkReady)sendView(view);
- else{cx=view.x;cy=view.y;level=z;queueDraw()}
-});
-function end(evt){if(!pointers.delete(evt.pointerId))return;gesture=baseline();if(!gesture)frame.style.cursor='grab'}
-window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
-window.addEventListener('blur',()=>{pointers.clear();gesture=null;frame.style.cursor='grab'});
-frame.addEventListener('wheel',evt=>{
- if(!readyToPrint||evt.ctrlKey||evt.metaKey)return;
- evt.preventDefault();
- const speed=evt.deltaMode===1?.038:.00165;
- stepZoom(Math.exp(-Math.min(1,Math.max(-1,evt.deltaY*speed))),...local(evt))
-},{passive:false});
-frame.addEventListener('dblclick',evt=>{if(readyToPrint&&!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.55,...local(evt))});
 
 const mapFonts=['13px Source','italic 14px Source','600 13px Source','700 15px Standard',...fontLoads];
 // Leave room for reader input between decoding geography, laying out the

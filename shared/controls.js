@@ -8,8 +8,8 @@ document.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
  if(e.key==='Escape'){if(active)back();else if(search.value){search.value='';applyFilter()}return}
  if(e.target!==frame||!frame.hasAttribute('data-ready'))return;
- if(e.key==='+'||e.key==='=')stepZoom(1.55);
- else if(e.key==='-')stepZoom(1/1.55);
+ if(e.key==='+'||e.key==='=')stepZoom(zoomStep);
+ else if(e.key==='-')stepZoom(1/zoomStep);
  else if(e.key==='0')restore();
  else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
   panArrow(e.key);
@@ -48,8 +48,8 @@ window.addEventListener('pagehide',()=>{
  history.replaceState({atlasIndex},'')
 });
 
-$('#plus').onclick=()=>stepZoom(1.55);
-$('#minus').onclick=()=>stepZoom(1/1.55);
+$('#plus').onclick=()=>stepZoom(zoomStep);
+$('#minus').onclick=()=>stepZoom(1/zoomStep);
 $('#home').onclick=()=>restore();
 function zoomStatus(z,max,target=''){
  const status=$('#zoomLevel'),label=(z>=10?Math.round(z):+z.toFixed(1))+'×';

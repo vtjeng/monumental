@@ -94,6 +94,26 @@ def delayed_map(page, url, resource, session):
     assert page.locator('.paging span').inner_text()==f'2 of {count}'
     assert page.locator('#monument').inner_text()==name and page.url==selected
 
+def check_zoom_input(page):
+    # Intercept the requested zoom before each renderer schedules its frames.
+    calls=page.evaluate("""()=>{
+        const original=stepZoom,calls=[],box=frame.getBoundingClientRect();
+        stepZoom=(...args)=>calls.push(args);
+        try{
+            const point={clientX:box.left+10,clientY:box.top+10,bubbles:true};
+            for(const options of [{ctrlKey:true},{metaKey:true},{},{deltaMode:1}]){
+                canvas.dispatchEvent(new WheelEvent('wheel',{...point,deltaY:-2,...options}))
+            }
+            for(const target of [canvas,$('#plus')])target.dispatchEvent(new MouseEvent('dblclick',point));
+            const {X,Y}=markers[0];
+            canvas.dispatchEvent(new MouseEvent('dblclick',{...point,clientX:box.left+X,clientY:box.top+Y}));
+            return calls
+        }finally{stepZoom=original}
+    }""")
+    # MouseEvent rounds client coordinates at a fractional divider position.
+    assert len(calls)==3 and all(abs(v-10)<1 for _,x,y in calls for v in (x,y)),calls
+    assert 1<calls[0][0]<calls[1][0] and calls[2][0]==1.55,calls
+
 def live_resize(page, session):
     page.locator('#map').press('+')
     page.wait_for_function('(saveCamera().z ?? saveCamera().level)>1.5')
@@ -273,6 +293,7 @@ def check_responsive(browser,url):
             try:
                 session=page.context.new_cdp_session(page) if mobile else None
                 delayed_map(page,url+volume+'/',resource,session)
+                if not mobile:check_zoom_input(page)
                 live_resize(page,session)
                 if volume=='indonesia':
                     detail_resize(page)

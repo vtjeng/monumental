@@ -4,8 +4,7 @@
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=19;
-let dragged=false,sheet=null,gesture,scheduled=0;
-const pointers=new Map();
+let sheet=null,scheduled=0;
 const chartLimit=5000,home={x:118.1,y:-2.7,z:1};
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
@@ -550,7 +549,6 @@ function switchView(view,animate=true){
  }
  motion=requestAnimationFrame(advance)
 }
-function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
 function position(p,x,y,z){
  // A snapshot in screen coordinates cannot follow a new gesture.
  if(p.previewInk){
@@ -608,40 +606,14 @@ function panArrow(key){
  const p=sheet;
  move(p,p.x+({ArrowRight:1,ArrowLeft:-1}[key]||0)*w*.12/p.s,p.y+({ArrowUp:1,ArrowDown:-1}[key]||0)*h*.12/p.s,p.z)
 }
-function baseline(){
- const [a,b]=[...pointers.values()];
- if(!a)return;
- const p=sheet;
- return {x:b?(a[0]+b[0])/2:a[0],y:b?(a[1]+b[1])/2:a[1],dist:b?Math.hypot(b[0]-a[0],b[1]-a[1]):0,cx:p.x,cy:p.y,z:p.z,s:p.s}
-}
-frame.addEventListener('pointerdown',e=>{
- if(!sheet||e.target.closest('.zoom,#views,#locator')||e.button!==0)return;
- const xy=local(e);
- if(!pointers.size){
-  stopMotion();dragged=false
+bindMapGestures({
+ ready:()=>sheet,exclude:'.zoom,#views,#locator',moveTarget:window,threshold:5,cursor:'',
+ camera:()=>({cx:sheet.x,cy:sheet.y,z:sheet.z,s:sheet.s}),
+ pan(g,{x,y,dist}){
+  const p=sheet,z=Math.min(chartLimit/p.base,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
+  move(p,g.cx+(g.x-p.mx)/g.s-(x-p.mx)/(z*p.base),g.cy-(g.y-p.my)/g.s+(y-p.my)/(z*p.base),z)
  }
- pointers.set(e.pointerId,xy);gesture=baseline();
- if(pointers.size>1)dragged=true
 });
-window.addEventListener('pointermove',e=>{
- if(!pointers.has(e.pointerId))return;
- const xy=local(e);pointers.set(e.pointerId,xy);
- const g=gesture,p=sheet,{x,y,dist}=baseline();
- if(!dragged&&Math.hypot(g.x-x,g.y-y)<5)return;
- dragged=true;frame.style.cursor="grabbing";
- if(!frame.hasPointerCapture(e.pointerId))frame.setPointerCapture(e.pointerId);
- const z=Math.min(chartLimit/p.base,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
- move(p,g.cx+(g.x-p.mx)/g.s-(x-p.mx)/(z*p.base),g.cy-(g.y-p.my)/g.s+(y-p.my)/(z*p.base),z)
-});
-function release(e){if(pointers.delete(e.pointerId))gesture=baseline();if(!gesture)frame.style.cursor=''}
-window.addEventListener('pointerup',release);window.addEventListener('pointercancel',release);
-window.addEventListener('blur',()=>{pointers.clear();gesture=null;frame.style.cursor=''});
-frame.addEventListener('wheel',e=>{
- if(e.ctrlKey||e.metaKey||!sheet)return;
- e.preventDefault();const [x,y]=local(e);
- stepZoom(Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode===1?.038:.00165)))),x,y)
-},{passive:false});
-frame.addEventListener('dblclick',e=>{if(sheet&&!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
 locator.onclick=()=>{switchView('java');$('#views [data-view=java]').focus({preventScroll:true})};
 frame.addEventListener('monumentchange',draw);
 shortcuts.forEach(b=>b.onclick=()=>switchView(b.dataset.view));

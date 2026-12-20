@@ -4,8 +4,6 @@ const frame = $('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:fal
 let w,h,dpr,scale,base,cx=82.15,cy=21.45,level=1,pinSize,small,active=null,within=sites;
 let markers=[],redrawId,hover=null,inset,fold,blockWidth;
 let rulerWidth=0;
-const pointers=new Map();
-let dragged=false;
 function saveCamera(){return {cx,cy,level}}
 const titleBlock=$('#titleBlock'),ruler=$('#ruler');
 // Plan the plate once in the coordinates of the opening view.
