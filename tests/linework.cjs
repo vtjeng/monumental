@@ -43,6 +43,25 @@ function check(){
  }
  const blocks=penPaths();
  const rivers=blocks.filter(b=>b.network==='river');
+ // Count the arms meeting at the exact projected dot on every simplified
+ // drawing. A tiny separation in the source can span several pixels at 24×.
+ for(const [name,lon,lat] of [
+  ['Bhima–Krishna',77.2854,16.4104],['Sutlej–Chenab',71.0161,29.3679],['Panjnad–Indus',70.6372,29.0424]
+ ]){
+  const [x,y]=conic(lon,lat).map(v=>Math.fround(1000*v));
+  for(const [i,p] of blocks.pathsAt.entries()){
+   let arms=0;
+   for(const line of rivers){
+    if(x<line.left||x>line.right||y<line.bottom||y>line.top)continue;
+    const a=line.offsets[i],b=line.limit[i];
+    for(let j=a;j<b;j+=2)if(p[j]===x&&p[j+1]===y){
+     assert.equal(line.startZoom,0,name+' delayed arm');
+     arms+=j===a||j===b-2?1:2
+    }
+   }
+   assert.equal(arms,3,name+' junction missing at detail level '+i)
+  }
+ }
  const details=[...new Set(blocks.map(layer=>layer.startZoom))].sort((a,b)=>a-b);
  assert.deepEqual([...new Set(blocks.filter(b=>b.network==='rail').map(b=>b.startZoom))],[0,1.25,2.25,3.65]);
  assert(rivers.every(b=>b.width===.58||b.startZoom===0),'principal rivers missing from fitted plate');

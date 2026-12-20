@@ -4,7 +4,7 @@
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=19;
-let dragged=false,mode='all',panes=[],current=0,gesture,scheduled=0;
+let dragged=false,mode='all',sheet=null,gesture,scheduled=0;
 const pointers=new Map();
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
@@ -50,8 +50,7 @@ function project(p,x,y){return [p.mx+(x-p.x)*p.s,p.my+(p.y-y)*p.s]}
 function visible(p,x,y,pad=0){return x>p.left+pad&&x<p.right-pad&&y>p.top+pad&&y<p.bottom-pad}
 function paintLand(p){
  const {s,mx,my}=p;
- // Crossfade adjacent pen widths. Each pane keeps its own two scales so
- // panning the inset never evicts the coastlines of the main sheet.
+ // Crossfade adjacent pen widths, keeping both impressions during a zoom.
  const unit=Math.max(16,2**Math.floor(Math.log2(s)));
  if(p.washes?.[0].unit!==unit){
   p.washes=[unit,2*unit].map(u=>p.washes?.find(a=>a.unit===u)||{unit:u,shapes:paths.map(()=>[])})
@@ -137,24 +136,14 @@ function paintWater(p,rects=[],prepare=false){
  c.restore();
  if(!prepare)paintLand(p);
  if(!prepare)paintRelief(p);
- const frameOpacity=p.insetPlan?1-reveal(s,p.insetPlan.base*.78,.28):1-reveal(p.z,1,.22);
+ const frameOpacity=p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):1-reveal(p.z,1,.22);
  if(rose&&frameOpacity>0){
   c.save();c.globalAlpha=frameOpacity;
-  if(single||h>=410){
-   const radius=Math.min(42,p.base*1.79);
-   compass(x,y,radius);
-   rects.push([x-radius,y-1.65*radius,x+radius,y+radius,frameOpacity])
-  }
+  const radius=Math.min(42,p.base*1.79);
+  compass(x,y,radius);
+  rects.push([x-radius,y-1.86*radius,x+radius,y+radius,frameOpacity]);
   const [l,t]=project(p,104.9,-5.7),[r,b]=project(p,116.2,-9.15);
-  c.strokeStyle=red;c.lineWidth=.9;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);c.setLineDash([]);
-  if(!single&&w>620&&h>540){
-   const word=lettering('Java & Bali  ·  see below',note(14)),cx=(r+l)/2,cy=b+12;
-   const alpha=frameOpacity*clearance(p,cx,cy,word.a,word.b,8,rects);
-   if(alpha>0){
-    rects.push([cx-word.a,cy-word.b,cx+word.a,cy+word.b,alpha]);
-    c.globalAlpha=alpha;inscribe(word,cx,cy,red)
-   }
-  }
+  c.strokeStyle=rulingInk(c,red,l,t);c.lineWidth=1;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);
   c.restore()
  }
 }
@@ -249,12 +238,12 @@ function placePin(p,s,dx,dy,alpha){
  s.button.hidden=false;
  s.button.style.transform='translate('+(X-r)+'px,'+(Y-r)+'px)'
 }
-let controls=[],single=false;
+let controls=[];
 const locator=$('#locator');
 function placePins(p){
  projectPins(p,p.plan);
- if(!p.insetPlan)return;
- const plan=p.insetPlan,ratio=p.s/plan.base;
+ if(!p.javaPlan)return;
+ const plan=p.javaPlan,ratio=p.s/plan.base;
  const group=within.filter(s=>s.isInset);
  const selected=active?.isInset?active:group.length===1?group[0]:null;
  if(selected){
@@ -294,21 +283,21 @@ function paint(p,prepare=false){
  const rects=controls.slice();
  paintWater(p,rects,prepare);
 
- if(mode==='all'&&(!single||!detail)&&(detail||h>=410)){
+ if(!detail&&h>=410){
   const size=Math.round(Math.min(38,Math.max(25,w*.036)));
-  const title=lettering(detail?'Java & Bali':'Monumental Indonesia',hand(detail?size*.9:size));
-  const subtitle=detail?null:lettering('Fifty structures from before 1800',note(Math.max(13,size*.44)));
-  const half=Math.max(title.a,subtitle?.a||0)+6;
-  const start=detail?top+3:controls[0][3]+3;
-  const end=start+title.b*2+(subtitle?subtitle.b*2:0);
+  const title=lettering('Monumental Indonesia',hand(size));
+  const subtitle=lettering('Fifty structures from before 1800',note(Math.max(13,size*.44)));
+  const half=Math.max(title.a,subtitle.a)+6;
+  const start=controls[0][3]+3;
+  const end=start+title.b*2+subtitle.b*2;
   const tx=w/2;
   rects.push([tx-half,start,tx+half,end]);
   c.save();c.translate(tx,(start+end)/2);c.scale(half*1.45,(end-start)*.88);
   const fade=c.createRadialGradient(0,0,.48,0,0,1);
   fade.addColorStop(0,paper);fade.addColorStop(1,'#fffefa00');
   c.fillStyle=fade;c.fillRect(-1,-1,2,2);c.restore();
-  inscribe(title,tx,start+title.b,detail?red:ink,3);
-  if(subtitle)inscribe(subtitle,tx,end-subtitle.b,red)
+  inscribe(title,tx,start+title.b,ink,3);
+  inscribe(subtitle,tx,end-subtitle.b,red)
  }
  const km=[1,2,5,10,20,50,100,200,500,1000].filter(v=>v/111*p.s<Math.min(120,w*.18)).pop();
  if(km&&(p.detail||mode!=='all'||w>530)){
@@ -328,42 +317,27 @@ function paint(p,prepare=false){
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
 }
 function inset(){return w<=600?6:11}
-function draw(only){
- if(!w||!h)return;
- // A gesture on one sheet leaves every pixel and marker of the other alone.
- if(panes.length===2&&panes.includes(only)){
-  markers=markers.filter(m=>m.s.isInset!==only.detail);
-  c.save();c.beginPath();c.rect(only.left-1,only.top-1,only.right-only.left+2,only.bottom-only.top+2);c.clip();
-  c.fillStyle=paper;c.fillRect(0,0,w,h);paint(only);glaze();c.restore()
- }else{
-  markers=[];panes[0].showLocator=false;
-  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
-  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
-  for(const p of panes)paint(p);
-  locator.hidden=!panes[0].showLocator;
-  glaze()
- }
- updateZoom();
+function draw(){
+ if(!sheet||!w||!h)return;
+ markers=[];sheet.showLocator=false;
+ c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
+ const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
+ paint(sheet);
+ locator.hidden=!sheet.showLocator;
+ glaze();
+ zoomStatus(sheet.z,5000/sheet.base,sheet.detail?'Java and Bali':'Archipelago');
  const visiblePins=new Set(markers.map(m=>m.s));
- for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true;
+ for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true
 }
-let queuedPane;
-function queueDraw(p){
+function queueDraw(){
  hideTip();
- if(scheduled){if(queuedPane!==p)queuedPane=null;return}
- queuedPane=p;
- scheduled=requestAnimationFrame(()=>{scheduled=0;draw(queuedPane)})
+ if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw()})
 }
 const cameras=new Map(),layouts=new Map();
 function saveCamera(){
- const views=panes.map(({x,y,z})=>({x,y,z})),main=panes[0];
- if(main?.insetView)views.push(main.insetView);
- return {mode,current:main?.resumeInset?1:current,panes:views}
-}
-function updateZoom(){
- const p=panes[current];
- zoomStatus(p.z,5000/p.base,p.detail?'Java and Bali':'Archipelago');
- $('#zoomLevel').dataset.pane=panes.length===2?(current?'lower':'upper'):''
+ if(!sheet)return {mode};
+ const {x,y,z}=sheet;
+ return {mode,x,y,z}
 }
 function measure(saved=saveCamera()){
  stopMotion();hideTip();
@@ -377,18 +351,16 @@ function measure(saved=saveCamera()){
  });
  const dpr=Math.min(2.5,window.devicePixelRatio||1);
  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);c.setTransform(dpr,0,0,dpr,0,0);
- single=w<620||h<460;
- pinSize=single?Math.round(Math.min(24,Math.max(17,Math.min(w/17,h/16)))):Math.max(16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
+ pinSize=w<620||h<460?Math.round(Math.min(24,Math.max(17,Math.min(w/17,h/16)))):Math.max(16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
  frame.classList.toggle('short',h<410);
  frame.style.setProperty('--diameter',pinSize+'px');
- let margin=inset(),cut=Math.round(h*.56);
- function pane(detail,top,bottom){
-  const split=mode==='all'&&!single,extra=split?(detail?30:78):38;
+ const margin=inset(),top=margin,bottom=h-margin,extra=38;
+ function fitted(detail){
   const base=detail?Math.min((w-2*margin-66)/11.3,(bottom-top-extra-18)/3.45):Math.min((w-2*margin-30)/48.5,(bottom-top-extra-16)/18.5);
   const p={top,bottom,left:margin,right:w-margin,mx:detail?w/2-20:w/2,my:(top+bottom+extra-9)/2,
     base:Math.max(2,base),x:detail?110.55:118.1,y:detail?-7.47:-2.7,z:1,detail};
   // Leave room below Java for its button even on short landscape screens.
-  if(single&&!detail)p.my=Math.min(p.my,bottom-59-6.45*p.base);
+  if(!detail)p.my=Math.min(p.my,bottom-59-6.45*p.base);
   p.s=p.base;
   // Locate both origins once on the fitted sheet, before restoring a camera.
   const ground=(x,y)=>[p.x+(x-p.mx)/p.base,p.y+(p.my-y)/p.base];
@@ -398,47 +370,32 @@ function measure(saved=saveCamera()){
   ];
   paint(p,true);return p
  }
- if(mode==='all'&&single){
-  const main=pane(false,margin,h-margin);
-  main.insetPlan=pane(true,margin,h-margin).plan;
-  // Keep the hidden sheet's camera across repeated narrow resizes.
-  // Resume its controls only if the reader left the upper sheet alone.
-  main.insetView=saved.panes?.[1];
-  main.resumeInset=!!main.insetView&&saved.current===1;
-  panes=[main]
- }else panes=mode==='all'?[pane(false,margin,cut-2),pane(true,cut+2,h-margin)]:[pane(true,margin,h-margin)];
- for(const p of panes){
-  // Java and Yogyakarta share a fitted layout, even when their cameras differ.
-  const key=JSON.stringify([pinSize,p.detail,p.base,p.insetPlan?.base,
-    ...[p.plan,p.insetPlan].flatMap(plan=>plan?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
-  if(!layouts.has(key)){
-   if(layouts.size===3)layouts.delete(layouts.keys().next().value);
-   layouts.set(key,planNames(p))
-  }
-  p.names=layouts.get(key)
+ // The full chart uses the same Java pin offsets as the close-up.
+ // Only the visible view owns a camera, drawing surface and controls.
+ sheet=fitted(mode!=='all');
+ if(!sheet.detail)sheet.javaPlan=fitted(true).plan;
+ const {plan,javaPlan,base,detail}=sheet;
+ const key=JSON.stringify([pinSize,detail,base,javaPlan?.base,
+  ...[plan,javaPlan].flatMap(a=>a?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
+ if(!layouts.has(key)){
+  if(layouts.size===3)layouts.delete(layouts.keys().next().value);
+  layouts.set(key,planNames(sheet))
  }
- current=Math.min(saved.current??0,panes.length-1);
- if(saved.panes?.length){
-  panes.forEach((p,i)=>{
-   const old=saved.panes[i];
-   if(old){
-    position(p,old.x,old.y,old.z);
-   }
-  })
- }else if(mode==='yogya'){
-  const p=panes[0];p.x=110.354;p.y=-7.765;p.z=Math.min(w/.53,h/.48)/p.base;p.s=p.z*p.base
- }
+ sheet.names=layouts.get(key);
+ // Honour history entries made before the two charts were combined.
+ const old=saved.panes?.[0]||saved;
+ if(old.z)position(sheet,old.x,old.y,old.z);
+ else if(mode==='yogya')position(sheet,110.354,-7.765,Math.min(w/.53,h/.48)/base);
  draw()
 }
 function switchView(view,reset=false){
- if(view!==mode&&panes.length)cameras.set(mode,saveCamera());
+ if(view!==mode&&sheet)cameras.set(mode,saveCamera());
  mode=view;hideTip();
  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)));
  measure(reset?{}:cameras.get(mode)||{})
 }
 function restore(){switchView('all',true)}
 function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
-function paneAt(y){return panes.length>1&&y>panes[0].bottom?1:0}
 function position(p,x,y,z){
  p.z=Math.min(5000/p.base,Math.max(1,z));p.s=p.z*p.base;
  const limit=(a,l,r)=>Math.max(l,Math.min(r,a));
@@ -448,8 +405,7 @@ function position(p,x,y,z){
  p.x=limit(x,midX-dx,midX+dx);p.y=limit(y,midY-dy,midY+dy)
 }
 function move(p,x,y,z){
- p.resumeInset=false;
- position(p,x,y,z);queueDraw(p)
+ position(p,x,y,z);queueDraw()
 }
 // Ease discrete wheel and keyboard steps in log scale. Interpolating
 // projected translations keeps the place beneath the pointer fixed.
@@ -470,11 +426,10 @@ function tick(time){
  const f=done?1:Math.abs(z-p.z)<1e-9?ease:(next-p.z)/(z-p.z)*z/next;
  position(p,p.x+(x-p.x)*f,p.y+(y-p.y)*f,next);
  if(done)stopMotion();else motion=requestAnimationFrame(tick);
- draw(p)
+ draw()
 }
 function stepZoom(factor,x,y){
- const p=panes[current];
- p.resumeInset=false;
+ const p=sheet;
  x??=p.mx;y??=p.my;
  if(goal&&goal.p!==p)stopMotion();
  const start=goal||p;
@@ -485,26 +440,25 @@ function stepZoom(factor,x,y){
  position(goal,start.x+(x-p.mx)*k,start.y-(y-p.my)*k,z);
  hideTip();
  if(reduceMotion.matches){
-  position(p,goal.x,goal.y,z);stopMotion();queueDraw(p)
+  position(p,goal.x,goal.y,z);stopMotion();queueDraw()
  }else if(!motion)motion=requestAnimationFrame(tick)
 }
 function panArrow(key){
  stopMotion();
- const p=panes[current];
+ const p=sheet;
  move(p,p.x+({ArrowRight:1,ArrowLeft:-1}[key]||0)*w*.12/p.s,p.y+({ArrowUp:1,ArrowDown:-1}[key]||0)*h*.12/p.s,p.z)
 }
 function baseline(){
  const [a,b]=[...pointers.values()];
  if(!a)return;
- const p=panes[current];
+ const p=sheet;
  return {x:b?(a[0]+b[0])/2:a[0],y:b?(a[1]+b[1])/2:a[1],dist:b?Math.hypot(b[0]-a[0],b[1]-a[1]):0,cx:p.x,cy:p.y,z:p.z,s:p.s}
 }
 frame.addEventListener('pointerdown',e=>{
- if(!panes.length||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
+ if(!sheet||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
  const xy=local(e);
  if(!pointers.size){
-  stopMotion();current=paneAt(xy[1]);panes[current].resumeInset=false;
-  updateZoom();dragged=false
+  stopMotion();dragged=false
  }
  pointers.set(e.pointerId,xy);gesture=baseline();
  if(pointers.size>1)dragged=true
@@ -512,7 +466,7 @@ frame.addEventListener('pointerdown',e=>{
 window.addEventListener('pointermove',e=>{
  if(!pointers.has(e.pointerId))return;
  const xy=local(e);pointers.set(e.pointerId,xy);
- const g=gesture,p=panes[current],{x,y,dist}=baseline();
+ const g=gesture,p=sheet,{x,y,dist}=baseline();
  if(!dragged&&Math.hypot(g.x-x,g.y-y)<5)return;
  dragged=true;frame.style.cursor="grabbing";
  if(!frame.hasPointerCapture(e.pointerId))frame.setPointerCapture(e.pointerId);
@@ -523,17 +477,13 @@ function release(e){if(pointers.delete(e.pointerId))gesture=baseline();if(!gestu
 window.addEventListener('pointerup',release);window.addEventListener('pointercancel',release);
 window.addEventListener('blur',()=>{pointers.clear();gesture=null;frame.style.cursor=''});
 frame.addEventListener('wheel',e=>{
- if(e.ctrlKey||e.metaKey||!panes.length)return;
- e.preventDefault();const [x,y]=local(e);current=paneAt(y);
+ if(e.ctrlKey||e.metaKey||!sheet)return;
+ e.preventDefault();const [x,y]=local(e);
  stepZoom(Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode===1?.038:.00165)))),x,y)
 },{passive:false});
 frame.addEventListener('dblclick',e=>{if(!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
-frame.addEventListener('keydown',e=>{
- if(e.target!==frame||e.key!==' '||e.altKey||e.ctrlKey||e.metaKey||panes.length!==2)return;
- e.preventDefault();current=1-current;updateZoom()
-});
 locator.onclick=()=>{switchView('java',true);$('#views [data-view=java]').focus({preventScroll:true})};
-frame.addEventListener('monumentchange',()=>{if(single&&mode==='all')draw()});
+frame.addEventListener('monumentchange',()=>{if(mode==='all')draw()});
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
 document.addEventListener('DOMContentLoaded',async()=>{
  preparePeaks();
@@ -543,8 +493,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
  $('#entry nav .close').before(centre);
  centre.onclick=()=>{
   switchView(active.isInset?'java':'all');
-  current=0;
-  const p=panes[0],{dx,dy}=p.plan.pins.find(m=>m.s===active);
+  const p=sheet,{dx,dy}=p.plan.pins.find(m=>m.s===active);
   const scale=Math.min(1500,Math.max(300,w));
   move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
  };

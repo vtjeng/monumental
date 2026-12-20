@@ -5,40 +5,10 @@
  const original={inscribe,paintLand,glaze,profile,stroke:c.stroke};
  const results={};
  try{
-  // Repainting one camera must leave both the other chart and its
-  // clickable numbers untouched.
-  if(panes.length===2){
-   const [upper,lower]=panes;
-   const pixels=()=>c.getImageData(0,Math.ceil(lower.top)+3,w,Math.floor(lower.bottom-lower.top)-6).data;
-   const before=pixels(),pins=markers.filter(m=>m.s.isInset);
-   position(upper,upper.x,upper.y,1.5);draw(upper);
-   const after=pixels();
-   check(before.every((v,i)=>v===after[i]),'upper zoom repainted Java');
-   check(pins.length===41&&pins.every(m=>markers.includes(m)),'lost inset marker');
-   // Narrowing the map temporarily hides Java. Reopening the split
-   // should recover both cameras and respect a change of active sheet.
-   position(lower,111,-7.6,3);current=1;
-   const width=frame.style.width;
-   try{
-    for(const pan of [false,true]){
-     frame.style.width='600px';measure();
-     check(panes.length===1&&current===0,'hidden inset retained the controls');
-     if(pan)panArrow('ArrowRight');
-     frame.style.width='580px';measure();
-     frame.style.width=width;measure();
-     const [main,detail]=panes;
-     check(main.z===upper.z&&detail.x===lower.x&&detail.y===lower.y&&detail.z===lower.z,
-           'resize lost a camera');
-     check(current===(pan?0:1),'wrong sheet after restoring the inset')
-    }
-   }finally{
-    frame.style.width=width;switchView('all',true)
-   }
-  }
   // Use the real planned words. A zero angle is intentional on the open
   // sea, while narrows and rivers follow their geographic direction.
   switchView('java',true);
-  const sheet=panes[0],words=sheet.names;
+  const words=sheet.names;
   const sample=label=>words.find(n=>n.word.label===label);
   const island=sample('Jawa'),sea=sample('Laut Jawa'),strait=sample('Selat Bali');
   const city=sample('Jakarta'),river=words.find(n=>n.color===inks.river&&n.end===5000);
@@ -74,6 +44,29 @@
    }
   }finally{segment=pen}
   switchView('all',true);
+  // Sample the actual pen at full zoom for a low cone, a large volcano
+  // and a summit above the elevation cap.
+  for(const [name,metres] of [['Colo',404],['Agung',2997],['Puncak Jaya',4884]]){
+   const {lon,lat}=peaks.find(p=>p.name===name);
+   const shape=peakShape(metres);
+   let matched=false;
+   profile=(x,y,half,height)=>{
+    if(x===sheet.mx&&y===sheet.my)matched=half===shape.half&&height===shape.height
+   };
+   paintRelief({...sheet,s:5000,x:lon,y:lat});
+   check(matched,'incorrect silhouette for '+name)
+  }
+  check(peakShape(404).height<peakShape(2997).height&&peakShape(2997).height<peakShape(4000).height&&
+        peakShape(4000).height===peakShape(4884).height,'missing elevation scale or cap');
+  // A caption must clear every summit throughout its fade, including
+  // lower peaks that occur later in the gazetteer.
+  const relief=reservations();
+  for(const {name,lon,lat,half,height,start} of peaks)if(name){
+   relief.reserve(block(lon,lat,0,-height*.25,half+1,height*.5+1),start)
+  }
+  for(const {word,lon,lat,dx,dy,start,color} of sheet.names)if(color===inks.peak){
+   check(relief.clearFrom(block(lon,lat,dx,dy,word.a,word.b),start)===start,word.label+' overlaps a summit')
+  }
   const rivers=new Map(),ink=[[],[]],hills=[];
   for(const i of [2,4])for(const a of paths[i]){
    for(const unit of [32,64,128,256])rivers.set(atScale(a,unit).p,i===2?0:1)
@@ -86,7 +79,7 @@
    widths[layer].push(c.lineWidth);
   };
   profile=()=>hills.push(c.globalAlpha);
-  const p=panes[0];
+  const p=sheet;
   for(const s of [15,30,60,90,150,205,310,500,900,1400]){
    const camera={...p,s,x:110.4,y:-7.5};
    paintLand(camera);paintRelief(camera)
@@ -107,7 +100,7 @@
   paintLand=glaze=profile=()=>{};
   let seen;
   inscribe=(word,x,y,color,halo,item)=>{
-   if(item&&paneAt(y)===0)seen.set(item,{alpha:c.globalAlpha,x,y})
+   if(item)seen.set(item,{alpha:c.globalAlpha,x,y})
   };
   function frameAt(p,x,y,z){
    seen=new Map();
@@ -118,7 +111,7 @@
   let faded=0,observations=0,largest=0;
   for(const view of ['java','yogya']){
    seen=new Map();switchView(view,true);
-   const cam=panes[0],zoom=cam.z,frames=[];
+   const cam=sheet,zoom=cam.z,frames=[];
    for(let i=0;i<=160;i++){
     const z=view==='java'?4.5:zoom*1.005**i;
     const x=110.354+(view==='java'?(i-80)*2/(cam.base*z):0);
@@ -162,7 +155,7 @@
   let wobble=0,prior;
   switchView('all',true);
   for(let i=0;i<=20;i++){
-   const here=frameAt(panes[0],111.5,-5,1.02+.005*(i%2));
+   const here=frameAt(sheet,111.5,-5,1.02+.005*(i%2));
    if(prior)for(const key of new Set([...here.keys(),...prior.keys()])){
     if(key.dot)wobble=Math.max(wobble,Math.abs((here.get(key)?.alpha||0)-(prior.get(key)?.alpha||0)))
    }
@@ -174,7 +167,7 @@
   let captions=0;
   for(const view of ['all','java']){
    switchView(view,true);
-   const cam=panes[0];
+   const cam=sheet;
    for(const site of sites.filter(s=>s.isInset===(view==='java'))){
     for(const [s,list] of counts){
      const names=frameAt(cam,site.lon,site.lat,s/cam.base);

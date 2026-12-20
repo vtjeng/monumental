@@ -1,5 +1,5 @@
 'use strict';
-// The sheet stays under both charts. Build its grain once, in layers from
+// Keep the paper still. Build its grain once, in layers from
 // broad changes of colour to tiny pores, so ink doesn't shimmer during pans.
 function pigment(seed){
  let state=seed;
@@ -12,7 +12,7 @@ function parchment(){
  sheet.width=width;sheet.height=height;
  const layer=document.createElement('canvas'),brush=layer.getContext('2d');
  ctx.fillStyle='#808080';ctx.fillRect(0,0,width,height);
- for(const [size,opacity] of [[8,.48],[23,.26],[56,.22],[133,.18],[310,.15],[630,.14],[1350,.15]]){
+ for(const [size,opacity] of [[8,.34],[23,.19],[56,.175],[133,.15],[310,.15],[630,.14],[1350,.15]]){
   layer.width=size;layer.height=Math.round(size*height/width);
   const data=brush.createImageData(size,layer.height);
   for(let i=0;i<data.data.length;i+=4){
@@ -27,13 +27,13 @@ function parchment(){
   const grain=(pixels[i]-128)/16;
   const margin=Math.min(x,width-x,y,height-y);
   const wear=Math.max(0,1-margin/90+grain*.25);
-  const stain=Math.max(0,grain-1.24)*20+wear*wear*14;
-  const hue=grain*6+stain*.75+(random()-.5)*9;
+  const stain=Math.max(0,grain-1.32)*12+wear*wear*9;
+  const hue=grain*5.3+stain*.7+(random()-.5)*9;
   pixels[i]=242-hue;pixels[i+1]=218-hue*1.19;pixels[i+2]=182-hue*1.26
  }
  ctx.putImageData(image,0,0);
  for(let i=0;i<4800;i++){
-  ctx.globalAlpha=random()*.21;
+  ctx.globalAlpha=random()*.16;
   ctx.fillStyle=i%3?'#502513':'#fff6d1';
   ctx.beginPath();ctx.ellipse(random()*width,random()*height,.25+random()**5*1.8,.4+random(),random()*3,0,7);ctx.fill()
  }
@@ -183,35 +183,107 @@ function stipple(ctx,marks,s){
  }
  ctx.fillStyle='#633416a6';ctx.fill()
 }
-function compass(x,y,r){
- c.save();c.translate(x,y);c.scale(r/40,r/40);c.rotate(-.046);
- const random=pigment(31);
- c.lineJoin='round';c.strokeStyle='#342217';c.lineWidth=.95;
- for(let i=0;i<8;i++){
-  const l=38+random()*4;
-  for(const side of [-1,1]){
-   c.beginPath();c.moveTo(0,-l);c.lineTo(side*(6+random()),-16);c.lineTo(0,0);c.closePath();
-   c.fillStyle=i%2?(side<0?'#af4329':'#df8f54'):(side<0?'#302d25':'#74613e');
-   c.fill();c.stroke()
+// Set out the eight bearings first. The pen follows the ruler, then the
+// brush works in from each tip. Pressure, overshoot and pigment belong
+// to this one drawing. Cache it so a pan can never change the marks.
+let rosePrint;
+function drawRose(withWash=true){
+ const plate=document.createElement('canvas'),pen=plate.getContext('2d');
+ plate.width=360;plate.height=492;
+ pen.setTransform(4,0,0,4,180,312);
+ const random=pigment(1819),vary=n=>(random()-.5)*n;
+ const pivot=[0,0];
+ const point=(i,r)=>[Math.sin(i*Math.PI/4)*r,-Math.cos(i*Math.PI/4)*r];
+ const tips=Array.from({length:8},(_,i)=>point(i,40+vary(2.6)));
+ const notches=tips.map((_,i)=>point(i+.5,20+vary(1.7)));
+ function rule([x,y],[u,v],width){
+  const length=Math.hypot(u-x,v-y),nx=(y-v)/length,ny=(u-x)/length;
+  const n=Math.ceil(length/1.2),load=.9+vary(.32);
+  let last=[x,y];
+  for(let j=1;j<=n;j++){
+   const t=j/n,wander=j===n?0:vary(.26);
+   const next=[x+(u-x)*t+nx*wander,y+(v-y)*t+ny*wander];
+   pen.lineCap='round';pen.strokeStyle='#302417';
+   pen.lineWidth=width*(load+vary(.47));pen.globalAlpha=.74+vary(.42);
+   pen.beginPath();pen.moveTo(...last);pen.lineTo(...next);pen.stroke();
+   last=next
   }
-  if(!i){
-   const finial=new Path2D('M-2 -38L0 -48Q-9 -60 0 -65Q8 -60 1 -48L2 -38Z M-2 -44C-6 -59 -18 -47 -10 -44C-13 -50 -7 -51 -2 -44 M2 -44C6 -59 18 -47 10 -44C13 -50 7 -51 2 -44 M-5 -43H5');
-   c.fillStyle='#352c21';c.fill(finial);c.stroke(finial)
-  }
-  c.rotate(Math.PI/4)
+  pen.globalAlpha=1
  }
- c.beginPath();c.arc(0,0,3,0,7);c.fillStyle='#edba6d';c.fill();c.stroke();c.restore()
+ // The colour pass has its own seed. Removing it for the study in
+ // pen.html leaves exactly the same pen drawing underneath.
+ const water=pigment(1820),slip=n=>(water()-.5)*n;
+ function washFace(a,b,d,colour){
+  if(!withWash)return;
+  pen.save();
+  // The split wash leaves a little vellum at one edge and occasionally
+  // strays outside the rule. Darker brush tracks converge on the point.
+  pen.translate(slip(1.35),slip(1.35));
+  pen.beginPath();pen.moveTo(...a);pen.lineTo(...b);pen.lineTo(...d);pen.closePath();
+  pen.fillStyle=colour;pen.fill();pen.clip();
+  pen.strokeStyle=colour;pen.lineCap='round';
+  for(let i=0;i<9;i++){
+   const t=water();
+   pen.lineWidth=.25+water()*1.4;
+   pen.beginPath();pen.moveTo(a[0]+slip(1.5),a[1]+slip(1.5));
+   pen.lineTo(b[0]*t+d[0]*(1-t),b[1]*t+d[1]*(1-t));pen.stroke()
+  }
+  pen.restore()
+ }
+ // On the western rose the red and black points have broad shoulders.
+ // A narrow green or ochre wash lies between each shoulder and notch.
+ for(let i=0;i<8;i++){
+  const tip=tips[i],cardinal=i%2===0;
+  const body=cardinal?'#b7311ed6':'#372e29ce';
+  const fringe=cardinal?'#62703699':'#b1744094';
+  for(const side of [-1,1]){
+   const shoulder=point(i+side*.155,26+vary(1.65));
+   const notch=notches[side<0?(i+7)%8:i];
+   rule(tip,shoulder,.81);rule(shoulder,notch,.65);
+   rule(shoulder,pivot,.37);rule(notch,pivot,.48);
+   washFace(tip,shoulder,pivot,body);
+   washFace(notch,shoulder,pivot,fringe)
+  }
+  rule(tip,pivot,.52)
+ }
+ // Lift the pen above north. A lozenge, a split stem and two pairs of
+ // curls drawn separately leave a gap between the flourish and the star.
+ pen.fillStyle=pen.strokeStyle='#30241c';pen.lineJoin='round';pen.lineWidth=1.12;
+ pen.fill(new Path2D('M-.6 -70 L3.1 -66.4 Q0 -62 -.1 -58 Q-1 -63 -4 -66 Z M-1 -49 L-3 -47 L-.8 -45.5 L1 -47 Z'));
+ pen.stroke(new Path2D('M-.6 -65 L-1 -47 M-2 -52 Q-10 -54 -2 -56 Q9 -56 2 -52 M-2 -50 C-1 -64 -13 -62 -11 -58 Q-10 -56 -9 -59 M1 -50 C0 -64 12 -63 10 -58 Q9 -57 8 -59 M-2 -54 C-1 -45 -7 -48 -5 -50 M1 -54 C0 -46 5 -48 3 -50'));
+ pen.beginPath();pen.arc(.1,-.15,.82,0,2*Math.PI);pen.fill();
+ // Size the dry spots in the coordinates of the rose, like the ruling ink.
+ const image=pen.getImageData(0,0,plate.width,plate.height);
+ for(let j=0,i=3;j<plate.height;j++)for(let k=0;k<plate.width;k++,i+=4){
+  if(!image.data[i])continue;
+  const tooth=inkGrain(k>>1,j>>1);
+  image.data[i]*=(.98-.42*tooth**10)*(.83+.17*inkGrain(k,j))
+ }
+ pen.putImageData(image,0,0);
+ return plate
 }
-function profile(x,y,size,seed){
+function compass(x,y,r){
+ rosePrint??=drawRose();
+ c.save();c.translate(x,y);c.scale(r/40,r/40);
+ c.imageSmoothingQuality='high';c.drawImage(rosePrint,-45,-78,90,123);c.restore()
+}
+function profile(x,y,half,height,seed){
  const random=pigment(seed);
- c.save();c.translate(x,y);c.scale(size/10*(.85+random()*.45),size/10*(.68+random()*.58));c.rotate((random()-.5)*.22);
- c.beginPath();c.moveTo(-10,3);c.lineTo(-6,-1);c.lineTo(-4,-1.6);
- c.lineTo(-.8,-6);c.lineTo(2,-5);c.lineTo(5,-1.3);c.lineTo(9,2);
- c.quadraticCurveTo(3,3.4,0,2.4);c.lineTo(-5,3.4);c.closePath();
- c.fillStyle='#393428';c.fill();c.strokeStyle='#211c16';c.lineWidth=.85;c.stroke();c.clip();
+ c.save();c.translate(x,y);c.scale(half/12,height/12);
+ const summit=2.5*random()-1.6,lip=.5+random()*1.7;
+ c.beginPath();c.moveTo(-12,3);
+ c.lineTo(-7,-random()*2);c.lineTo(-5,-1.2-random()*2);
+ c.lineTo(summit-lip,-8.6);c.lineTo(summit,-8.1-random()*.9);
+ c.lineTo(summit+lip,-8.5);c.lineTo(5+random(),-2-random());
+ c.lineTo(8,0);c.lineTo(12,2.3);
+ c.quadraticCurveTo(4,3.8,.5,2.7);c.lineTo(-5,3.4);c.closePath();
+ c.fillStyle='#403326';c.fill();c.strokeStyle='#221b16';c.lineWidth=.82;c.stroke();c.clip();
+ c.fillStyle='#90704870';c.beginPath();c.moveTo(summit,-9);c.lineTo(3,3);c.lineTo(12,3);c.lineTo(3,-9);c.fill();
  for(let i=0;i<10;i++){
-  const u=random()*16-8;
-  segment(u,3,u*.35-2,-6,'#f5ca8640',.3+random()*.5)
+  const u=random()*21-10.5;
+  c.beginPath();c.moveTo(u,3.4);
+  c.quadraticCurveTo(u*.32+summit+random()-1,-2,summit+u*.12,-8.5);
+  c.strokeStyle=i%3?'#f5ca865e':'#251b14a8';c.lineWidth=.25+random()*.48;c.stroke()
  }
  c.restore()
 }

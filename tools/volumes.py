@@ -28,11 +28,11 @@ def refresh(browser, url):
             page.evaluate("""() => {
                 // Fit the unnumbered crop at its own scale, with the compass
                 // centred on the same geographic origin as the spokes.
-                const p={...panes[0],x:111,y:-2.7,s:18,base:18,z:2,plan:null};
+                const p={...sheet,mx:483,my:253,x:111,y:-2.7,s:18,base:18,z:2,plan:null,javaPlan:null};
                 const [x,y]=project(p,...p.poles[0]);
                 p.names=planNames(p).filter(n=>!n.dot||n.start>p.s||
                     borderClearance(block(n.lon,n.lat,n.dx,n.dy),n.word,p.s,p.s+1).first>p.s);
-                p.fixed=[[x-40,y-59,x+40,y+40]];
+                p.fixed=[[x-40,y-68,x+40,y+40]];
                 c.clearRect(0,0,w,h);paintWater(p);
                 // Apply the usual label clearance at the edges of the crop.
                 paintWords({...p,left:200,right:720,top:161,bottom:446});
@@ -46,6 +46,24 @@ def refresh(browser, url):
         raw=page.screenshot(clip=dict(x=rect['x']+x,y=y,width=520,height=285))
         from io import BytesIO
         Image.open(BytesIO(raw)).save(path,quality=91)
+        if volume=='indonesia':
+            # Keep the modern half of the comparisons in step with the map.
+            for name,lon,lat,scale,width,height in [
+                ('pacitan',111.1,-8.240,1390,450,274),
+                ('bali-lombok',115.59,-8.48,191,516,270)
+            ]:
+                mx,my=page.evaluate("""([x,y,s,width,height])=>{
+                    const {mx,my}=sheet;
+                    const p={...sheet,x,y,s,z:s/sheet.base,fixed:[]};
+                    paintWater(p);
+                    paintWords({...p,left:mx-width/2,right:mx+width/2,
+                                     top:my-height/2,bottom:my+height/2});
+                    glaze();
+                    return [mx,my]
+                }""",[lon,lat,scale,width,height])
+                clip=dict(x=round(rect['x']+mx-width/2),y=round(rect['y']+my-height/2),
+                          width=width,height=height)
+                page.screenshot(clip=clip,path='indonesia/plates/'+name+'.jpg',quality=93)
     page.close()
     stage()
     page=browser.new_page(viewport={'width':1200,'height':630})
@@ -109,7 +127,6 @@ def check_splitter(p,touch=None):
     assert p.evaluate('list.scrollTop>0')
     if not touch:
         # Stacked and side-by-side splits have independent proportions.
-        # The Java inset disappears on a phone and must keep its own camera.
         desktop=p.viewport_size
         p.set_viewport_size(dict(width=390,height=730))
         p.wait_for_selector('#splitter[aria-orientation="horizontal"]')
@@ -162,20 +179,18 @@ def interactions(browser,url):
         p.wait_for_url(path)
         p.locator('#map').focus()
         p.keyboard.press('+')
-        zoom='level' if volume=='india' else 'panes[current].z'
+        zoom='level' if volume=='india' else 'sheet.z'
         p.wait_for_function(zoom+'>1.5')
         p.set_viewport_size(dict(width=390,height=730))
         p.wait_for_function('h===frame.clientHeight && h<400')
         assert abs(p.evaluate(zoom)-1.55)<.001
         if volume=='indonesia':
-            p.keyboard.press('Space')
-            assert abs(p.evaluate(zoom)-1.55)<.001
             p.keyboard.press('+')
             p.keyboard.press('ArrowRight')
-            snapshot=p.evaluate('panes.map(({x,y,z})=>[x,y,z])')
+            snapshot=p.evaluate('saveCamera()')
             p.locator('[data-view=java]').click()
             p.locator('[data-view=all]').click()
-            assert p.evaluate('panes.map(({x,y,z})=>[x,y,z])')==snapshot
+            assert p.evaluate('saveCamera()')==snapshot
         p.locator('#map').press('0')
         p.wait_for_function(zoom+'===1')
         if volume=='indonesia':
@@ -190,7 +205,7 @@ def interactions(browser,url):
             p.locator('#locator').wait_for()
             p.locator('.row').first.tap()
             assert p.locator('.pin[data-rank="1"]').is_visible()
-            assert p.evaluate('mode==="all" && panes[0].z===1')
+            assert p.evaluate('mode==="all" && sheet.z===1')
             p.locator('#back').tap()
             assert p.locator('.pin:visible').count()==9
         session=p.context.new_cdp_session(p)
@@ -202,7 +217,7 @@ def interactions(browser,url):
         touch('Move',100,270)
         touch('End')
         p.wait_for_function(zoom+'>2')
-        center='cx' if volume=='india' else 'panes[current].x'
+        center='cx' if volume=='india' else 'sheet.x'
         old=p.evaluate(center)
         touch('Start',170)
         touch('Move',190)
@@ -227,11 +242,26 @@ def interactions(browser,url):
         p.locator('#plus').click()
         p.wait_for_function(zoom+'>1.5')
         if volume=='indonesia':
-            p.locator('#map').press('Space')
-            p.keyboard.press('+')
-            p.wait_for_function('current===1 && panes[1].z>1.5')
+            # Below the old dividing line, a wheel gesture still moves
+            # the archipelago. Keep both views through a phone round trip.
+            box=p.locator('#map').bounding_box()
+            start=p.evaluate('saveCamera()')
+            p.mouse.move(box['x']+box['width']*.6,box['y']+box['height']*.73)
+            p.mouse.wheel(0,-160)
+            p.wait_for_function('z=>sheet.z>z && !scheduled && !motion',arg=start['z'])
+            atlas=p.evaluate('saveCamera()')
+            assert atlas['mode']=='all' and atlas['y']<start['y']
+            p.locator('[data-view=java]').click()
+            p.locator('#map').press('+')
+            p.wait_for_function('sheet.z>1.5')
             p.keyboard.press('ArrowRight')
+            java=p.evaluate('saveCamera()')
         check_splitter(p)
+        if volume=='indonesia':
+            p.locator('[data-view=all]').click()
+            assert p.evaluate('saveCamera()')==atlas
+            p.locator('[data-view=java]').click()
+            assert p.evaluate('saveCamera()')==java
         p.locator('#search').fill('a')
         p.locator('.filters button').nth(1).click()
         p.locator('#list').evaluate('list=>list.scrollTop=200')
@@ -261,7 +291,7 @@ def check_lettering(page):
         }
         const original=inscribe;
         inscribe=(word,x,y,...args)=>{
-            const a=word.a-2,b=word.b-2,p=panes[paneAt(y)];
+            const a=word.a-2,b=word.b-2,p=sheet;
             if(x-a<p.left||x+a>p.right||y-b<p.top||y+b>p.bottom)bad.push(word.label+' clipped');
             for(const [l,t,r,d,label] of boxes){
                 if(x+a>l&&x-a<r&&y+b>t&&y-b<d)bad.push(word.label+' overlaps '+label)
@@ -285,7 +315,7 @@ def check_gestures(browser,url):
         p.wait_for_function("!scheduled && !motion")
         # Compare the visible DOM centres to projected ground coordinates.
         return p.evaluate("""()=>{
-            const cam=panes[0],box=frame.getBoundingClientRect(),offsets={};
+            const cam=sheet,box=frame.getBoundingClientRect(),offsets={};
             for(const {s} of markers){
                 const r=s.button.getBoundingClientRect(),[x,y]=project(cam,s.lon,s.lat);
                 offsets[s.num]=[r.left+r.width/2-box.left-x,r.top+r.height/2-box.top-y]
@@ -298,20 +328,21 @@ def check_gestures(browser,url):
     box=p.locator('.pin.on').bounding_box()
     p.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
     def wheel(delta):
-        old=p.evaluate('panes[0].z')
+        old=p.evaluate('sheet.z')
         p.mouse.wheel(0,delta)
-        p.wait_for_function('old=>panes[0].z!==old',arg=old)
+        p.wait_for_function('old=>sheet.z!==old',arg=old)
         return sample()
     import math
     # Chromium can scale wheel deltas by the emulated device pixel ratio.
     first=wheel(-550)
     speed=math.log(first['z'])/550
-    last=wheel(-round(math.log(3.836/first['z'])/speed))
+    threshold=p.evaluate('sheet.javaPlan.base/sheet.base')
+    last=wheel(-round(math.log(threshold*.997/first['z'])/speed))
     step=round(.006/speed)
     jumps=[]
     for delta in [-step,step]*4:
         now=wheel(delta)
-        assert min(last['z'],now['z'])<3.848<max(last['z'],now['z'])
+        assert min(last['z'],now['z'])<threshold<max(last['z'],now['z'])
         jumps.append(drift(last['offsets']['1'],now['offsets']['1']))
         last=now
     p.locator('#back').click()
@@ -373,11 +404,12 @@ def check(browser,url):
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
-        compact=p.evaluate('panes.length===1')
         ranks=set()
-        for count in ([9,41] if compact else [50]):
-            if count==41:
+        for view,count in [('all',9),('java',41)]:
+            if view=='java':
                 p.locator('#locator').press('Enter')
+            assert p.locator('#views [aria-pressed=true]').get_attribute('data-view')==view
+            assert p.evaluate('sheet.bottom-sheet.top > h*.85')
             buttons=p.locator('.pin:visible')
             assert buttons.count()==count,(width,height,count)
             check_lettering(p)
@@ -387,8 +419,7 @@ def check(browser,url):
             })""")
             ranks.update(buttons.evaluate_all("pins=>pins.map(b=>+b.dataset.rank)"))
         assert ranks==set(range(1,51))
-        if compact:
-            p.locator('[data-view=all]').click()
+        p.locator('[data-view=all]').click()
         if width==1360:
             print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
         if width in (390,1360):
@@ -399,14 +430,14 @@ def check(browser,url):
         p.locator('#info a[href="pen.html"]').click()
     proof=popup.value
     proof.wait_for_load_state()
-    assert proof.evaluate('document.images.length===4 && [...document.images].every(i=>i.naturalWidth)')
+    assert proof.evaluate('document.images.length===5 && [...document.images].every(i=>i.naturalWidth)')
     for width in [960,320]:
         proof.set_viewport_size(dict(width=width,height=720))
         proof.evaluate('document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))')
         assert proof.evaluate('document.body.scrollWidth<=innerWidth')
         # Compare the canvas pixels directly so scrolling to a control
         # cannot change the position at which the browser takes the sample.
-        canvas=proof.locator('canvas')
+        canvas=proof.locator('#stroke canvas')
         def impression():
             return canvas.evaluate('el=>el.toDataURL()')
         initial=impression()
@@ -415,12 +446,23 @@ def check(browser,url):
             assert impression()!=initial
             proof.get_by_role('button',name='Reset pen').click()
             assert impression()==initial
+        # A fresh wash must register on exactly the same pen drawing.
+        rose=proof.locator('#roseProof')
+        def plate():
+            return rose.evaluate('el=>el.toDataURL()')
+        wash=plate()
+        steps=proof.locator('.steps button')
+        steps.nth(0).click()
+        bearings=plate()
+        steps.nth(1).press('Enter')
+        assert len({wash,bearings,plate()})==3
+        steps.nth(2).click()
+        assert plate()==wash and impression()==initial
+        assert proof.locator('.steps [aria-pressed=true]').inner_text()=='Wash'
     proof.close()
     p.keyboard.press('Escape')
-    p.locator('#map').press('Space')
-    assert p.evaluate('current===1')
-    p.locator('#map').press('Space')
-    assert p.evaluate('current===0')
+    p.locator('#locator').click()
+    assert p.evaluate('mode==="java" && sheet.z===1')
     pin=p.locator('.pin[data-rank="1"]')
     before=pin.bounding_box()
     pin.click()

@@ -187,7 +187,7 @@ function planNames(p){
   reserve(choice,start,end);
   names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,end,site})
  }
- for(const plan of [p.plan,p.insetPlan]){
+ for(const plan of [p.plan,p.javaPlan]){
   if(!plan)continue;
   for(const {s,dx,dy} of plan.pins){
    const r=pinSize/2+1;
@@ -209,7 +209,7 @@ function planNames(p){
 
   const threshold=(!kind||kind===1)?0:10;
   // A regional caption retires before it would fill the local chart.
-  const end=p.detail?520:p.insetPlan?.base||180;
+  const end=p.detail?520:p.javaPlan?.base||180;
   const at=Math.max(base,threshold);
   if(at>=end)continue;
   const range=kind>=3 ? .22 : sea ? 1.6 : .75;
@@ -223,13 +223,16 @@ function planNames(p){
   const word=nameInk(name,note(15),angle);
   place(word,[block(lon,lat,0,0,word.a,word.b)],Math.max(at,base),inks.sea,{region:true})
  }
- for(const [name,lon,lat,start] of peaks){
-  if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
-  const at=Math.max(base,start);
-  reserve(block(lon,lat,0,0,13,7),at,name?5000:183);
+ // A neighbour that emerges later must not grow through a caption.
+ const summits=p.detail?peaks.filter(({lon,lat})=>lon>=102&&lon<=119&&lat<=0&&lat>=-14):peaks;
+ for(const {name,lon,lat,start,half,height} of summits){
+  reserve(block(lon,lat,0,-height*.25,half+1,height*.5+1),Math.max(base,start),name?5000:183)
+ }
+ for(const {name,lon,lat,start,height} of summits){
   if(!name)continue;
+  const at=Math.max(base,start);
   const word=nameInk(name,note(14));
-  place(word,[-17,16].map(dy=>block(lon,lat,0,dy,word.a,word.b)),Math.max(at*1.3,240),inks.peak)
+  place(word,[-height*.75-word.b-2,height*.25+word.b+3].map(dy=>block(lon,lat,0,dy,word.a,word.b)),Math.max(at*1.3,240),inks.peak)
  }
  // Earlier places have first choice of side. Keep small villages lighter
  // and admit them only as the area around them opens up.
@@ -253,7 +256,7 @@ function planNames(p){
  });
  // Give the number a caption when there is space to read it. Reserve
  // the same place through a filter change so the villages do not move.
- for(const plan of [p.plan,p.insetPlan]){
+ for(const plan of [p.plan,p.javaPlan]){
   if(!plan)continue;
   for(const {s,dx,dy} of plan.pins){
    const word=nameInk(s.name==='Borobudur'?'Borobudur Temple':s.name,hand(20)),a=word.a,h=word.b;
@@ -299,31 +302,48 @@ function paintWords(p){
  c.restore()
 }
 
-// Low ridges on the overview give way to named peaks on local sheets.
+// Exaggerate elevation in the rise of the silhouette, with less change
+// in its footprint. Cap the tallest peaks so they still fit the lettering.
 const peaks=[];
+function peakShape(metres){
+ const t=Math.min(1,metres/4000);
+ return {half:9+7*t,height:6+17*t}
+}
 function preparePeaks(){
+ // A distant ridge is an illustration. Borrow the silhouette of a nearby
+ // summit when possible, without assigning an elevation to the ridge.
  for(const line of ranges)for(let i=0;i<line.length;i+=2){
-  peaks.push(['',line[i],line[i+1],12+(i%7)*3])
- }
- // Nearby summits need enough room for two silhouettes before the
- // smaller one enters. Base this on separation, independent of the camera.
- detailPeaks.forEach(([name,x,y],i)=>{
-  let start=64+Math.sqrt(i)*11;
-  for(let j=0;j<i;j++){
-   const [,a,b]=detailPeaks[j];
-   start=Math.max(start,Math.min(27/Math.abs(x-a),13/Math.abs(y-b)))
+  const lon=line[i],lat=line[i+1];
+  let distance=.22,metres=1000;
+  for(const [,x,y,h] of detailPeaks){
+   const d=Math.hypot(lon-x,lat-y);
+   if(d<distance){distance=d;metres=h}
   }
-  peaks.push([name,x,y,start])
- })
+  peaks.push({name:'',lon,lat,start:12+(i%7)*3,...peakShape(metres)})
+ }
+ const named=[];
+ for(const [name,lon,lat,metres] of detailPeaks){
+  const {half,height}=peakShape(metres);
+  let start=64+Math.sqrt(named.length)*11;
+  for(const a of named){
+   const rise=lat>a.lat?a.height:height;
+   const foot=lat>a.lat?height:a.height;
+   start=Math.max(start,Math.min((half+a.half+2)/Math.abs(lon-a.lon),
+                                (.75*rise+.25*foot+2)/Math.abs(lat-a.lat)))
+  }
+  named.push({name,lon,lat,start,half,height})
+ }
+ peaks.push(...named)
 }
 function paintRelief(p){
  c.save();
- for(const [name,lon,lat,start] of peaks){
+ const size=Math.min(1,(4+p.s*.041)/13);
+ for(const {name,lon,lat,start,half,height} of peaks){
   if(p.s<=start)continue;
   const [x,y]=project(p,lon,lat);
-  if(!visible(p,x,y,-18))continue;
+  if(!visible(p,x,y,-24))continue;
   c.globalAlpha=reveal(p.s,start,.5)*(name?1:1-reveal(p.s,96,.9));
-  if(c.globalAlpha)profile(x,y,Math.min(13,4+p.s*.041),Math.round(lon*100000))
+  if(c.globalAlpha)profile(x,y,half*size,height*size,Math.round(lon*100000))
  }
  c.restore()
 }
