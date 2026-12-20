@@ -38,3 +38,9 @@ main:has(#map.short) .shortTitle span{display:none}
 #map .pin:not(.on,.near,.hot,:focus-visible){background:#ffedcb;border-radius:47% 52% 50% 46%;box-shadow:0 0 0 1px #fff4d3b3}
 #map :is(#views,.zoom,.map-actions){background:#faeccf;border-color:#58412c}
 #views button[aria-pressed=true]{background:#453728;color:#fff0d0}
+#locator{position:absolute;left:0;top:0;width:150px;height:36px;border:1px solid #835022;color:#752b19;background:#faeccf;font:600 15px Source,serif;white-space:nowrap;box-shadow:inset 0 0 0 2px #faeccf,inset 0 0 0 3px #a2794b}
+#map:not([data-ready]) #locator{visibility:hidden}
+@media(hover:hover){#locator:hover{background:#ffe0af}}
+@media(max-width:619px) and (min-height:541px){
+ main{grid-template-rows:clamp(284px,46dvh,448px) 1fr}
+}

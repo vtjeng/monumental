@@ -86,7 +86,7 @@ function paintLand(p){
  }
  c.restore()
 }
-function paintWater(p,rects=[]){
+function paintWater(p,rects=[],prepare=false){
  const {left,right,top,bottom,s}=p;
  const [x,y]=!p.detail&&mode==='all'&&p.z===1?project(p,99,-8.8):[p.left+(right-left)*.15,top+(bottom-top)*.73];
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
@@ -96,23 +96,23 @@ function paintWater(p,rects=[]){
    segment(a-vx,b-vy,a+vx,b+vy,i%4?'#81501f51':'#b83b1e66',i%4?.66:.85)
   }
  }
- paintLand(p);
+ if(!prepare)paintLand(p);
  for(const line of ranges)for(let i=0;i<line.length;i+=2){
   const [a,b]=project(p,line[i],line[i+1]);
   if(visible(p,a,b,3)){
-   profile(a,b,Math.min(17,3.5+s*.092),Math.round(line[i]*100000));
+   if(!prepare)profile(a,b,Math.min(17,3.5+s*.092),Math.round(line[i]*100000));
    if(s>40)rects.push([a-8,b-5,a+8,b+4])
   }
  }
- if(!p.detail&&mode==='all'&&p.z===1){
+ if(!p.detail&&mode==='all'&&(p.z===1||p.s<p.insetPlan?.base)){
   const [rx,ry]=project(p,99,-8.8);
-  if(h>=410){
+  if(p.z===1&&(single||h>=410)){
    const radius=Math.min(42,p.s*1.79);
    compass(rx,ry,radius);rects.push([rx-radius,ry-1.65*radius,rx+radius,ry+radius])
   }
   const [l,t]=project(p,104.9,-5.7),[r,b]=project(p,116.2,-9.15);
   c.strokeStyle=red;c.lineWidth=.9;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);c.setLineDash([]);
-  if(w>620&&h>540)fitWord(p,rects,lettering('Java & Bali  ·  see below',note(14)),(r+l)/2,b+12,red)
+  if(!single&&w>620&&h>540)fitWord(p,rects,lettering('Java & Bali  ·  see below',note(14)),(r+l)/2,b+12,red)
  }
 }
 const labels=[
@@ -150,7 +150,8 @@ function paintWords(p,rects){
   fitWord(p,rects,word,x,y,sea?'#473321':other?'#654a30':red)
  }
  const count=p.s>270?cities.length:Math.min(190,Math.floor(p.s*.97));
- for(const [name,lon,lat] of cities.slice(0,count)){
+ for(const town of cities.slice(0,count)){
+  const [name,lon,lat]=town;
   const [x,y]=project(p,lon,lat);
   const important=p.s>110&&['Yogyakarta','Prambanan','Borobudur','Surabaya','Jakarta','Denpasar','Magelang'].includes(name);
   if(!visible(p,x,y,11)||(!important&&collides(rects,x,y,3,3)))continue;
@@ -158,59 +159,142 @@ function paintWords(p,rects){
   const word=lettering(name,note(size)),dx=word.a+4,dy=word.b+4;
   const options=[[x,y-dy],[x,y+dy],[x+dx,y],[x-dx,y]];
   if(important)for(const off of [-21,21,-33,33])options.push([x,y+off],[x+dx,y+off],[x-dx,y+off]);
-  for(const [l,t] of options){
+  // A town keeps its first clear side. If it meets a pin or an edge,
+  // omit the name until that space clears instead of flipping it across the dot.
+  const side=p.sides.get(town);
+  for(const [i,[l,t]] of options.entries()){
+   if(side!==undefined&&side!==i)continue;
    if(!fitWord(p,rects,word,l,t,ink))continue;
+   p.sides.set(town,i);
    rects.push([x-3,y-3,x+3,y+3]);
    c.fillStyle=ink;c.beginPath();c.arc(x,y,2,0,7);c.fill();break
   }
  }
 }
-function placePins(p,rects){
+// Assign each rank a place once on the fitted chart. Every later camera
+// uses the same offsets, including when a neighbour leaves the viewport.
+function pinPlan(p,rects){
  const d=pinSize,span=d+3,r=d/2+1;
- const pins=sites.filter(s=>mode!=='all'||s.isInset===p.detail).map(s=>{
-  const [x,y]=project(p,s.lon,s.lat);return {s,x,y}
- }).filter(m=>visible(p,m.x,m.y));
- // Allocate ranks before filtering so narrowing the list preserves locations.
  const used=[];
- for(const {s,x,y} of pins){
+ for(const s of sites){
+  if(s.isInset!==p.detail)continue;
+  const [x,y]=project(p,s.lon,s.lat);
   let placed=false,X,Y;
+  function free(gap){
+   return visible(p,X,Y,r+2)&&!collides(rects,X,Y,r+1,r+1)&&
+    !used.some(m=>(m.X-X)**2+(m.Y-Y)**2<(gap-.1)**2)
+  }
   for(let ring=0;ring<16&&!placed;ring++){
    const n=Math.max(1,ring*6);
    for(let i=0;i<n;i++){
     const a=i/n*2*Math.PI-Math.PI/2;
     X=x+ring*span*Math.cos(a);Y=y+ring*span*Math.sin(a);
-    if(!visible(p,X,Y,r+3)||collides(rects,X,Y,r+1,r+1))continue;
-    if(used.some(m=>(m.X-X)**2+(m.Y-Y)**2<(span-.1)**2))continue;
-    placed=true;break
+    if(free(span)){placed=true;break}
    }
   }
   if(!placed){
-   let best=Infinity;
-   for(let a=p.left+r+2;a<p.right-r;a+=3)for(let b=p.top+r+2;b<p.bottom-r;b+=3){
-    const dist=(x-a)**2+(y-b)**2;
-    if(dist>=best||collides(rects,a,b,r,r)||used.some(m=>(m.X-a)**2+(m.Y-b)**2<(d+1)**2))continue;
-    best=dist;X=a;Y=b
+   let best=Infinity,nearest;
+   for(X=p.left+r+2.5;X<p.right-r;X+=3)for(Y=p.top+r+2.5;Y<p.bottom-r;Y+=3){
+    const dist=(x-X)**2+(y-Y)**2;
+    if(dist<best&&free(d+1)){best=dist;nearest=[X,Y]}
    }
-   if(!Number.isFinite(best))continue
+   if(!nearest)continue;
+   [X,Y]=nearest
   }
-  used.push({X,Y});
-  if(!within.includes(s))continue;
-  if(Math.hypot(X-x,Y-y)>r){
-   segment(x,y,X,Y,'#383228ac',.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill()
-  }
-  markers.push({s,X,Y});s.button.hidden=false;
-  s.button.style.transform='translate('+Math.round(X-d/2)+'px,'+Math.round(Y-d/2)+'px)'
+  used.push({s,x,y,X,Y})
  }
- for(const {X,Y} of used)rects.push([X-r,Y-r,X+r,Y+r])
+ // Eliminate crossed leaders by exchanging endpoints when it shortens
+ // the pair. In this order, spreading the anchors initially opens gaps.
+ for(let pass=0;pass<used.length;pass++){
+  let changed=false;
+  for(const a of used)for(const b of used){
+   if((a.X-b.X)*(a.x-b.x)+(a.Y-b.Y)*(a.y-b.y)>=0)continue;
+   [a.X,b.X]=[b.X,a.X];[a.Y,b.Y]=[b.Y,a.Y];changed=true
+  }
+  if(!changed)break
+ }
+ const levels=[used.map(m=>[m.X-m.x,m.Y-m.y])];
+ // At successive scales let each number return gradually to its own
+ // site, resolving overlaps before interpolating between the two layouts.
+ for(let z=1.2;z<1.2*5000/p.base;z*=1.2){
+  const offsets=levels.at(-1).map(([x,y])=>[x*.8,y*.8]);
+  for(let pass=0;pass<20;pass++){
+   let moved=false;
+   for(let i=0;i<used.length;i++)for(let j=0;j<i;j++){
+    const a=offsets[i],b=offsets[j];
+    const x=(used[i].x-used[j].x)*z+a[0]-b[0];
+    const y=(used[i].y-used[j].y)*z+a[1]-b[1];
+    const distance=Math.hypot(x,y);
+    if(distance>=span-.05||!distance)continue;
+    const f=(span-distance)*.51/distance;
+    a[0]+=x*f;a[1]+=y*f;b[0]-=x*f;b[1]-=y*f;moved=true
+   }
+   if(!moved)break
+  }
+  levels.push(offsets)
+ }
+ return {base:p.base,used,levels}
 }
-let controls=[];
-function paint(p){
+function projectPins(p,rects,plan){
+ const {base,used,levels}=plan;
+ const step=Math.max(0,Math.log(p.s/base)/Math.log(1.2));
+ const before=Math.min(Math.floor(step),levels.length-1),after=Math.min(before+1,levels.length-1);
+ const mix=step-before;
+ for(const [i,{s}] of used.entries()){
+  const [x,y]=project(p,s.lon,s.lat);
+  const [a,b]=levels[before][i],[u,v]=levels[after][i];
+  placePin(p,rects,s,x,y,x+a+(u-a)*mix,y+b+(v-b)*mix)
+ }
+}
+function placePin(p,rects,s,x,y,X,Y){
+ const r=pinSize/2;
+ if(!visible(p,X,Y,r+1)||collides(p.fixed,X,Y,r,r))return;
+ rects.push([X-r-1,Y-r-1,X+r+1,Y+r+1]);
+ if(!within.includes(s))return;
+ if(Math.hypot(X-x,Y-y)>r){
+  segment(x,y,X,Y,'#383228ac',.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill()
+ }
+ markers.push({s,X,Y});s.button.hidden=false;
+ s.button.style.transform='translate('+Math.round(X-r)+'px,'+Math.round(Y-r)+'px)'
+}
+let controls=[],single=false;
+const locator=$('#locator');
+function locateJava(p,rects){
+ const group=within.filter(s=>s.isInset);
+ const selected=active?.isInset?active:group.length===1?group[0]:null;
+ if(selected){
+  const [x,y]=project(p,selected.lon,selected.lat);
+  placePin(p,rects,selected,x,y,x,y)
+ }
+ if(group.length<2)return;
+ const [x,y]=project(p,110.55,-9.15);
+ const width=150,height=36;
+ const X=Math.max(p.left+width/2+3,Math.min(p.right-width/2-48,x)),Y=y+34;
+ if(Y+height/2>p.bottom-3||Y-height/2<p.top+48||x<p.left||x>p.right)return;
+ p.showLocator=true;
+ locator.style.transform='translate('+Math.round(X-width/2)+'px,'+Math.round(Y-height/2)+'px)';
+ const count=locator.querySelector('span');
+ if(count.textContent!==String(group.length)){
+  count.textContent=group.length;
+  locator.setAttribute('aria-label','Show '+group.length+' monuments in Java and Bali')
+ }
+ segment(x,y,X,Y-height/2,red,1);
+ rects.push([X-width/2-2,Y-height/2-2,X+width/2+2,Y+height/2+2])
+}
+function placePins(p,rects){
+ projectPins(p,rects,p.plan);
+ if(!p.insetPlan)return;
+ if(p.s>=p.insetPlan.base)projectPins(p,rects,p.insetPlan);
+ else locateJava(p,rects)
+}
+function paint(p,prepare=false){
  const {top,bottom,left,right,detail}=p;
  const width=right-left,height=bottom-top;
  c.save();c.beginPath();c.rect(left,top,width,height);c.clip();
  const rects=controls.slice();
- paintWater(p,rects);
- if(mode==='all'&&(detail||h>=410)){
+ paintWater(p,rects,prepare);
+ const fixedStart=rects.length;
+ if(mode==='all'&&(!single||!detail)&&(detail||h>=410)){
   const size=Math.round(Math.min(38,Math.max(25,w*.036)));
   const title=lettering(detail?'Java & Bali':'Monumental Indonesia',hand(detail?size*.9:size));
   const subtitle=detail?null:lettering('Fifty structures from before 1800',note(Math.max(13,size*.44)));
@@ -236,16 +320,22 @@ function paint(p){
   for(let i=0;i<=4;i++)segment(l+len*i/4,b-4,l+len*i/4,b+1,ink,1);
   inscribe(scale,middle,b-12)
  }
- placePins(p,rects);paintWords(p,rects);
+ if(prepare)p.plan=pinPlan(p,rects);
+ else{
+  p.fixed=controls.concat(rects.slice(fixedStart));
+  placePins(p,rects);paintWords(p,rects)
+ }
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
 }
 function inset(){return w<=600?6:11}
 function draw(){
  if(!w||!h)return;
- markers=[];
+ markers=[];panes[0].showLocator=false;
  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
- panes.forEach(paint);glaze();
+ for(const p of panes)paint(p);
+ locator.hidden=!panes[0].showLocator;
+ glaze();
  updateZoom();
  const visiblePins=new Set(markers.map(m=>m.s));
  for(const s of sites)s.button.hidden=!visiblePins.has(s);
@@ -260,7 +350,7 @@ function saveCamera(){
 function updateZoom(){
  const p=panes[current];
  zoomStatus(p.z,5000/p.base,p.detail?'Java and Bali':'Archipelago');
- $('#zoomLevel').dataset.pane=mode==='all'?(current?'lower':'upper'):''
+ $('#zoomLevel').dataset.pane=panes.length===2?(current?'lower':'upper'):''
 }
 function measure(saved={panes,current}){
  hideTip();
@@ -274,23 +364,34 @@ function measure(saved={panes,current}){
  });
  const dpr=Math.min(2.5,window.devicePixelRatio||1);
  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);c.setTransform(dpr,0,0,dpr,0,0);
- pinSize=Math.max(h<350?14:16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
+ single=w<620||h<460;
+ pinSize=single?Math.round(Math.min(24,Math.max(17,Math.min(w/17,h/16)))):Math.max(16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
  frame.classList.toggle('short',h<410);
  frame.style.setProperty('--diameter',pinSize+'px');
  let margin=inset(),cut=Math.round(h*.56);
  function pane(detail,top,bottom){
-  const split=mode==='all',extra=!detail&&split?(h<410?38:78):detail&&split?30:38;
+  const split=mode==='all'&&!single,extra=split?(detail?30:78):38;
   const base=detail?Math.min((w-2*margin-66)/11.3,(bottom-top-extra-18)/3.45):Math.min((w-2*margin-30)/48.5,(bottom-top-extra-16)/18.5);
   const p={top,bottom,left:margin,right:w-margin,mx:detail?w/2-20:w/2,my:(top+bottom+extra-9)/2,
     base:Math.max(2,base),x:detail?110.55:118.1,y:detail?-7.47:-2.7,z:1,detail};
-  p.s=p.base;return p
+  // Leave room below Java for its button even on short landscape screens.
+  if(single&&!detail)p.my=Math.min(p.my,bottom-57-6.45*p.base);
+  p.s=p.base;p.sides=new Map();
+  paint(p,true);return p
  }
- panes=mode==='all'?[pane(false,margin,cut-2),pane(true,cut+2,h-margin)]:[pane(true,margin,h-margin)];
- current=saved.current??0;
+ if(mode==='all'&&single){
+  const main=pane(false,margin,h-margin);
+  main.insetPlan=pane(true,margin,h-margin).plan;
+  panes=[main]
+ }else panes=mode==='all'?[pane(false,margin,cut-2),pane(true,cut+2,h-margin)]:[pane(true,margin,h-margin)];
+ current=Math.min(saved.current??0,panes.length-1);
  if(saved.panes?.length){
   panes.forEach((p,i)=>{
    const old=saved.panes[i];
-   position(p,old.x,old.y,old.z)
+   if(old){
+    position(p,old.x,old.y,old.z);
+    if(old.sides&&old.base===p.base)p.sides=old.sides
+   }
   })
  }else if(mode==='yogya'){
   const p=panes[0];p.x=110.354;p.y=-7.765;p.z=Math.min(w/.53,h/.48)/p.base;p.s=p.z*p.base
@@ -298,7 +399,7 @@ function measure(saved={panes,current}){
  draw()
 }
 function switchView(view,reset=false){
- if(!reset&&panes.length)cameras.set(mode,{panes,current});
+ if(view!==mode&&panes.length)cameras.set(mode,{panes,current});
  mode=view;hideTip();
  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)));
  measure(reset?{}:cameras.get(mode)||{})
@@ -335,7 +436,7 @@ function baseline(){
  return {x:b?(a[0]+b[0])/2:a[0],y:b?(a[1]+b[1])/2:a[1],dist:b?Math.hypot(b[0]-a[0],b[1]-a[1]):0,cx:p.x,cy:p.y,z:p.z,s:p.s}
 }
 frame.addEventListener('pointerdown',e=>{
- if(!panes.length||e.target.closest('.zoom,.map-actions,#views')||e.button!==0)return;
+ if(!panes.length||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
  const xy=local(e);
  if(!pointers.size){current=paneAt(xy[1]);updateZoom();dragged=false}
  pointers.set(e.pointerId,xy);gesture=baseline();
@@ -364,6 +465,8 @@ frame.addEventListener('keydown',e=>{
  if(e.target!==frame||e.key!==' '||e.altKey||e.ctrlKey||e.metaKey||panes.length!==2)return;
  e.preventDefault();current=1-current;updateZoom()
 });
+locator.onclick=()=>{switchView('java',true);$('#views [data-view=java]').focus({preventScroll:true})};
+frame.addEventListener('monumentchange',()=>{if(single&&mode==='all')draw()});
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
 document.addEventListener('DOMContentLoaded',async()=>{
  await Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
