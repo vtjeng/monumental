@@ -3,50 +3,80 @@
  <defs>
   <path id="letter" d="M21 26h17.6l13.6 33L65.5 26H79v2.6c-4.3.2-5.6 1.4-5.6 5.6v31.3c0 4.1 1.3 5.5 5.6 5.9V74H58v-2.6c5-.4 6.1-1.8 6.1-5.9V39.2L50 74h-2.5L32 37v27.6c0 4.7 1.7 6.2 6.8 6.8V74H21v-2.6c5.1-.6 6.8-2.1 6.8-6.8V34.4c0-3.9-1.5-5.5-6.8-5.8Z"/>
   <path id="north" d="M50 11Q51 19 58 20Q51 21 50 30Q49 21 42 20Q49 19 50 11Z"/>
-  <!-- The carved letter and ornaments leave unprinted paper. -->
-  <mask id="matrix" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
-   <circle fill="white" cx="50" cy="50" r="45.8"/>
-   <g fill="none" stroke="black">
-    <circle cx="50" cy="50" r="41" stroke-width="1"/>
-    <circle cx="50" cy="50" r="44" stroke-width="1.95"/>
-   </g>
-   <use xlink:href="#letter"/>
-   <use xlink:href="#north"/>
-   <path d="m50 78 4 4-4 4-4-4ZM32 80.5q8 0 12 1.5-4 .7-12-1.5m36 0q-8 0-12 1.5 4 .7 12-1.5"/>
-   <path fill="white" opacity=".68" d="M23 26h3l-1.2.6zM31.2 44l1.1 2h-.7zM29 74l2-1 2 1zM64 61l.8 1-.8 1.5zM72 74l1-.6 2 .6zM66 26h5l-2 .7-2-.2z"/>
-  </mask>
-  <linearGradient id="ink" x2=".95" y2=".72">
-   <stop stop-color="#70251c"/>
-   <stop offset=".3" stop-color="#89271c"/>
-   <stop offset=".65" stop-color="#aa341f"/>
-   <stop offset="1" stop-color="#781c13"/>
+  <!-- Wax pushed out by the die pools more deeply at the foot and left. -->
+  <path id="wax" d="M45 4C53.5 2 57 3 62 5.6C66 8 74 5.5 80 11C84.5 15 82 21 89 25
+   C96 30 95 34 95 42C95 47 99.5 51 97 58C96 63 93 64 90 70
+   C87.5 74 89 79 83 83C77 87 76 85 72 89.5C65 98.5 62 95 52 95.5
+   C44 95 38 100 32 96C27 93 28 89 23 87C16 84 9 87 6 81
+   C3 75 9 68 6 63C.5 54 1 49 4.6 42C8 36 4.5 31 10 25
+   C14 21 17 22 21 16C26 8 29 7 35 7C39 7 40 5 45 4Z"/>
+  <linearGradient id="lip" x1=".23" y1="0" x2=".68" y2="1">
+   <stop stop-color="#d25439"/><stop offset=".23" stop-color="#aa2c1a"/>
+   <stop offset=".52" stop-color="#862118"/><stop offset=".86" stop-color="#b53622"/>
+   <stop offset="1" stop-color="#792016"/>
   </linearGradient>
-  <!-- The perimeter catches less ink. Inside, broad pressure variation
-       and fine fibres change coverage without displacing the die. -->
-  <filter id="rim" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
-   <feTurbulence type="fractalNoise" baseFrequency=".42 .48" numOctaves="4" seed="45"/>
-   <feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5 -1.54"/>
-   <feComposite in="SourceGraphic" operator="in"/>
-  </filter>
-  <filter id="dry" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-   <feTurbulence type="fractalNoise" baseFrequency=".6 .8" numOctaves="3" seed="42" result="fibre"/>
-   <feTurbulence type="fractalNoise" baseFrequency=".033 .051" numOctaves="3" seed="14"/>
-   <feComposite in2="fibre" operator="arithmetic" k2=".35" k3=".65"/>
-   <feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4 -.77"/>
-   <feComposite in="SourceGraphic" operator="in"/>
-  </filter>
-  <style>@media(max-width:30px){#letter{stroke:black;stroke-width:1.4}}</style>
- </defs>
- <!-- Back the letter with paper so it also reads on a dark browser tab. -->
- <circle cx="50" cy="50" r="45.3" fill="#faf7ed"/>
- <g transform="rotate(-2 50 50)" filter="url(#dry)">
-  <circle cx="50" cy="50" r="46.9" stroke="#822516" stroke-width="3" fill="none" filter="url(#rim)"/>
-  <g mask="url(#matrix)">
-   <rect width="100" height="100" fill="url(#ink)"/>
-   <g stroke="#611e14" stroke-width="1.3" opacity=".31" fill="none">
-    <circle cx="50" cy="50" r="41.8"/>
-    <use xlink:href="#letter"/><use xlink:href="#north"/>
+  <linearGradient id="cut" x2=".55" y2="1">
+   <stop stop-color="#510e0b"/><stop offset=".42" stop-color="#78140d"/>
+   <stop offset=".65" stop-color="#d64d34"/><stop offset="1" stop-color="#f18557"/>
+  </linearGradient>
+  <radialGradient id="face" cx=".56" cy=".56" r=".56" fx=".71" fy=".78">
+   <stop stop-color="#b83a25"/><stop offset=".72" stop-color="#982519"/>
+   <stop offset=".92" stop-color="#871c12"/><stop offset="1" stop-color="#67130e"/>
+  </radialGradient>
+  <linearGradient id="reflection" x2=".35" y2="1">
+   <stop stop-color="#ffd495" stop-opacity=".85"/><stop offset=".5" stop-color="#eb8556" stop-opacity=".6"/>
+   <stop offset="1" stop-color="#f9864e" stop-opacity=".25"/>
+  </linearGradient>
+  <linearGradient id="ivory" x2=".25" y2="1">
+   <stop stop-color="#fffbed"/><stop offset=".65" stop-color="#fff1d3"/><stop offset="1" stop-color="#f8dfb1"/>
+  </linearGradient>
+  <radialGradient id="pit" cx=".35" cy=".25" r=".8">
+   <stop stop-color="#500d09"/><stop offset=".6" stop-color="#7f1b10"/>
+   <stop offset="1" stop-color="#ff9661"/>
+  </radialGradient>
+  <g id="die" transform="translate(3 2) scale(.94)">
+   <use xlink:href="#letter"/>
+   <g class="ornaments">
+    <use xlink:href="#north" transform="translate(10 5) scale(.8)"/>
+    <path d="M50 77l4 4.4-4 4.4-4-4.4ZM34 79q7 0 10 2-5 0-10-2m32 0q-7 0-10 2 5 0 10-2"/>
    </g>
   </g>
+  <style>
+   @media(max-width:32px){#die{transform:translateY(-1px)}#letter{stroke-width:1.5}.ornaments,#pits{display:none}}
+   @media(max-width:24px){#letter{stroke-width:2.7}.glints{display:none}}
+  </style>
+ </defs>
+ <use xlink:href="#wax" y="2.3" fill="#4c160f" opacity=".3"/>
+ <use xlink:href="#wax" y="1.2" fill="#60140f"/>
+ <use xlink:href="#wax" fill="url(#lip)" stroke="#7f2116" stroke-width=".55"/>
+ <!-- Reflected light follows the folds in the wax, away from the round die. -->
+ <g class="glints">
+  <path fill="#68130e" opacity=".56" d="M8 53Q7 65 16 75C9 71 13 82 21 84C7 82 12 74 8 65Q3 56 8 53
+   M26 86Q34 92 49 92C43 92 37 98 32 93ZM69 89Q88 78 92 57C92 69 86 70 85 77Q83 83 75 84Z
+   M85 23Q96 31 94 43L92 48Q91 32 85 23"/>
+  <path fill="url(#reflection)" d="M5 45C9 38 6 28 14 25Q10 30 10 36L8 43Q5 57 6 59Q1 52 5 45
+   M19 20C25 14 24 8 34 9Q29 10 26 15ZM35 9Q50 1 59 6Q47 5 35 9
+   M63 8Q76 7 80 17Q72 10 63 8M7 78C7 74 9 69 11 72Q11 78 17 82Q8 84 7 78
+   M29 88Q38 94 45 93Q32 98 29 88M51 92Q62 92 71 87Q64 96 51 92
+   M87 74Q88 65 95 58Q93 65 87 74"/>
+  <path fill="#ffd89d" opacity=".72" d="M9 33Q9 27 13 26L10 30ZM4 51Q4 46 6 45L5 52ZM24 16Q28 9 32 10Q28 12 24 16
+   M40 7Q47 4 52 5L44 6.6ZM68 9Q73 9 75 12ZM7.8 78Q7.6 74 9.7 73L9 78.8Z"/>
+ </g>
+ <g transform="rotate(-4 50 49)">
+  <circle cx="50" cy="49" r="41.6" fill="url(#cut)"/>
+  <circle cx="50" cy="49" r="39.7" fill="url(#face)"/>
+  <circle cx="50" cy="49" r="38.1" stroke="#67170f" stroke-width="1.3" fill="none"/>
+  <circle cx="50" cy="48.5" r="38.1" stroke="url(#reflection)" stroke-width=".9" fill="none"/>
+  <!-- Pinholes left by bubbles in the wax. -->
+  <g id="pits" fill="url(#pit)" opacity=".74">
+   <circle cx="21" cy="57" r="1.1"/><circle cx="19" cy="54.5" r=".5"/>
+   <circle cx="35" cy="20" r=".65"/><circle cx="66" cy="81" r=".8"/>
+   <circle cx="82" cy="43" r=".65"/><circle cx="80" cy="46" r=".38"/>
+   <circle cx="74" cy="12" r="1.2"/><circle cx="71" cy="12.2" r=".47"/>
+   <circle cx="91" cy="59" r=".86"/>
+  </g>
+  <use xlink:href="#die" y=".85" fill="#73170f" stroke="#73170f" stroke-width="1.3"/>
+  <use xlink:href="#die" y=".45" fill="#c56238" stroke="#c56238" stroke-width=".6"/>
+  <use xlink:href="#die" y="-.3" fill="url(#ivory)" stroke="#fff4db" stroke-width=".35"/>
  </g>
 </svg>

@@ -38,7 +38,7 @@ After release, layout measures when the map dimensions settle and detail measure
 - **Identify the sources.** Name the historical map that guides the drawing and the datasets that supply borders, names and locations. Compare whole sheets side by side, then inspect the same stretch of coast on both.
 - **Give each drawing tool its own layer.** The pen and brush follow the same coast. Pen pressure changes the width of the ink line. The brush can miss the line, run dry or spread farther inland. Vary these strokes independently.
 - **Check the layers alone and together.** [Hide the ink or wash](https://monumental.vtjeng.com/indonesia/pen#pen). Adjusting the hidden layer must leave the visible one unchanged. On a straight shore, [check that the two strokes don’t widen and narrow together](tests/shoreline.cjs).
-- **Keep ruled lines straight and stamped letters intact.** On the [atlas stamp](dist/mark.svg), wear leaves gaps in the ink around the rim. Keep paper stains faint enough to read the finest lines.
+- **Keep ruled lines straight and stamped letters intact.** On the [atlas seal](dist/mark.svg), wax spreads unevenly around the pressed M. Keep paper stains faint enough to read the finest lines.
 - **Explain colour differences.** If similar features have different colours, say what distinguishes them. Never invent soundings, flags or boundaries to fill space.
 
 ### Labels and zoom
