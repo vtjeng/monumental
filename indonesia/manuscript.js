@@ -189,9 +189,18 @@ function strokeLayers(line,unit,pen=shorePen){
 // Same nib and fibres, with the pigment and pressure of each stroke.
 // Only the coast has a second, one-sided pass of green.
 const linePens=[
- ['#66472b',.77],null,['#215954',1.06],['#935727',1.24],
- ['#39736e',.62],['#935727',.91],['#346762',.56]
+ ['#66472b',.77],null,['#215954',.92],['#935727',1.24],
+ ['#39736e',.64],['#935727',.91],['#346762',.56]
 ].map(spec=>spec&&({...shorePen,green:null,edge:spec[0],nib:spec[1],opacity:.66}));
+const longRiver={...linePens[2],nib:1.24},headwater={...linePens[4],nib:.43};
+function linePen(group,start){
+ if(group===1)return shorePen;
+ // The survey ranks a whole branch by its reveal scale. Use the same
+ // weight for all its chunks, however far the reader has zoomed in.
+ if(group===2&&start<=32)return longRiver;
+ if(group===4&&start>250)return headwater;
+ return linePens[group]
+}
 function layWash(ctx,{ribbons},alpha,pen=shorePen){
  ctx.fillStyle=pen.green;
  for(const {path,density} of ribbons){

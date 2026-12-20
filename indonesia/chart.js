@@ -57,7 +57,6 @@ function paintLand(p,ctx=c){
  const north=-p.y+(p.top-my-pad)/s,south=-p.y+(p.bottom-my+pad)/s;
  for(const [group,items] of paths.entries()){
   const coast=group===1,road=group===3||group===5;
-  const pen=coast?shorePen:linePens[group];
   // For hairlines, blend the two nib sizes only around their midpoint.
   const blend=coast?smooth(s/unit-1):smooth((s/unit-1.2)/.6);
   // Crossfading two pen sizes should not suddenly double the ink at
@@ -71,6 +70,7 @@ function paintLand(p,ctx=c){
    // A feeder never starts earlier than the water that receives it.
    const opacity=a.start?reveal(s,a.start,1.06):base;
    if(!opacity)continue;
+   const pen=linePen(group,a.start);
    const {p:path}=atScale(a,scale);
    // Finish both levels of the wash before applying the darker edge.
    let first,second;
@@ -98,7 +98,8 @@ function paintLand(p,ctx=c){
    }
    if(group===2||group===4){
     ctx.strokeStyle=group===2?'#346767b8':'#437b798f';
-    ctx.lineWidth=(group===2?1.1+.31*reveal(s,170,2):.7)/s;ctx.stroke(path);continue
+    ctx.lineWidth=pen.nib*(group===2?1.05+.3*reveal(s,170,2):1.16)/s;
+    ctx.stroke(path);continue
    }
    if(coast){
     stipple(ctx,a.marks,s);

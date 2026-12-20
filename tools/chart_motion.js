@@ -120,7 +120,13 @@
   for(const layer of [...ink,hills]){
    check(layer.includes(1)&&layer.some(v=>v>.1&&v<.9),'missing river or ridge fade')
   }
-  // Compare both pens at a single scale, including the Bali close-up.
+  // This stretch of central Java includes long and short main stems
+  // and two sizes of tributary. Compare at one scale on every device.
+  widths[0].length=widths[1].length=0;
+  paintLand({...p,s:500,x:110.86,y:-7.5,mx:500,my:350,left:0,top:0,right:1000,bottom:700});
+  check(new Set(widths.flat()).size===4&&widths.every(a=>new Set(a).size===2),
+        'missing river weights in central Java');
+  // The lightest main stem must still outweigh the largest tributary.
   for(const s of [310,585,1400,5000]){
    widths[0].length=widths[1].length=0;
    paintLand({...p,s,x:115.28258,y:-8.47973});
