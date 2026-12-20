@@ -21,8 +21,12 @@
   for(const i of [2,4])for(const a of paths[i]){
    for(const unit of [32,64,128,256])rivers.set(atScale(a,unit).p,i===2?0:1)
   }
+  const widths=[[],[]];
   c.stroke=function(path){
-   if(rivers.has(path))ink[rivers.get(path)].push(c.globalAlpha);
+   if(!rivers.has(path))return;
+   const layer=rivers.get(path);
+   ink[layer].push(c.globalAlpha);
+   widths[layer].push(c.lineWidth);
   };
   profile=()=>hills.push(c.globalAlpha);
   const p=panes[0];
@@ -32,6 +36,13 @@
   }
   for(const layer of [...ink,hills]){
    check(layer.includes(1)&&layer.some(v=>v>.1&&v<.9),'missing river or ridge fade')
+  }
+  // Compare both pens at a single scale, including the Bali close-up.
+  for(const s of [205,310,585,1400,5000]){
+   widths[0].length=widths[1].length=0;
+   paintLand({...p,s,x:115.28258,y:-8.47973});
+   check(widths.every(a=>a.length)&&Math.min(...widths[0])>Math.max(...widths[1]),
+         'river hierarchy lost at '+s+' px/degree')
   }
   c.stroke=original.stroke;
   // Exercise the real layout, clipping, marker and opacity code without
