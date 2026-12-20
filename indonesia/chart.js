@@ -62,8 +62,13 @@ function paintLand(p){
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
  c.lineJoin='round';
  for(const [group,items] of paths.entries()){
+  if(group===3&&s<130)continue;
   for(const a of items){
    if(a.l>p.x+w/s||a.r<p.x-w/s||a.t>-p.y+h/s||a.b< -p.y-h/s)continue;
+   if(group===3){
+    c.strokeStyle='#92634380';c.lineWidth=1.8/s;c.stroke(a.p);
+    c.strokeStyle='#fff8ea';c.lineWidth=.9/s;c.stroke(a.p);continue
+   }
    if(group===2){if(s<27)continue;c.strokeStyle='#609188b3';c.lineWidth=.78/s;c.stroke(a.p);continue}
    if(group===1){
     c.lineWidth=5/s;c.strokeStyle='#527f7129';c.stroke(a.p);
@@ -101,11 +106,16 @@ function paintWater(p){
  paintLand(p);
  for(const line of ranges)for(let i=0;i<line.length;i+=2){
   const [a,b]=project(p,line[i],line[i+1]);
-  if(visible(p,a,b,3))peak(a,b,Math.min(18,3.3+s*.075))
+  if(visible(p,a,b,3)){
+   peak(a,b,Math.min(18,3.3+s*.075));
+   if(s>250&&line[i]===110.44&&visible(p,a,b,32)){
+    textAt(line[i+1]===-7.54?'Merapi':'Merbabu',a,b-19,'italic 13px Source','#674733')
+   }
+  }
  }
  if(!p.detail&&mode==='all'&&p.z===1){
   const [rx,ry]=project(p,99,-8.8);
-  rose(rx,ry,Math.min(39,p.s*1.54));
+  if(h>=410)rose(rx,ry,Math.min(39,p.s*1.54));
   const [l,t]=project(p,104.9,-5.7),[r,b]=project(p,116.2,-9.15);
   c.strokeStyle=red;c.lineWidth=.9;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);c.setLineDash([]);
   if(w>620&&h>540)textAt('Java & Bali  ·  see below',(r+l)/2,b+11,'italic 13px Source',red)
@@ -141,13 +151,16 @@ function paintWords(p,rects){
   textAt(name,0,0,(sea?'italic ':'')+size+'px '+(sea?'Source':'Standard'),sea?'#32605a':other?'#776e59':red,2);
   c.restore()
  }
- for(const [name,lon,lat] of cities.slice(0,Math.min(190,Math.floor(p.s*.97)))){
+ for(const [name,lon,lat] of cities.slice(0,p.s>270?cities.length:Math.min(190,Math.floor(p.s*.97)))){
   const [x,y]=project(p,lon,lat);
-  if(!visible(p,x,y,11)||collides(rects,x,y,3,3))continue;
+  const important=p.s>110&&['Yogyakarta','Prambanan','Borobudur','Surabaya','Jakarta','Denpasar','Magelang'].includes(name);
+  if(!visible(p,x,y,11)||(!important&&collides(rects,x,y,3,3)))continue;
   const size=p.s<15?10:Math.min(15,11+p.s*.026),font='600 '+size+'px Source';
   c.font=font;
   const a=c.measureText(name).width/2+3;
-  for(const [l,t] of [[x,y-11],[x,y+11],[x+a+3,y],[x-a-3,y]]){
+  const options=[[x,y-11],[x,y+11],[x+a+3,y],[x-a-3,y]];
+  if(important)for(const dy of [-21,21,-33,33])options.push([x,y+dy],[x+a+5,y+dy],[x-a-5,y+dy]);
+  for(const [l,t] of options){
    if(l-a<p.left||l+a>p.right||t-8<p.top||t+8>p.bottom||collides(rects,l,t,a,8))continue;
    rects.push([l-a,t-8,l+a,t+8],[x-3,y-3,x+3,y+3]);
    c.fillStyle=ink;c.beginPath();c.arc(x,y,2.2,0,7);c.fill();

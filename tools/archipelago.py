@@ -8,24 +8,28 @@ import shapefile
 from shapely.geometry import shape, box
 
 extent=box(82,-24,156,21)
-out=[[],[],[]]
+out=[[],[],[],[]]
 def parts(g):
     if g.is_empty: return
     if hasattr(g,'geoms'):
         for member in g.geoms: yield from parts(member)
     else: yield g
-for water,name in enumerate(['admin_0_countries','rivers_lake_centerlines']):
+for water,name in enumerate(['admin_0_countries','rivers_lake_centerlines','roads']):
+    if name=='roads':
+        extent=box(105,-9.3,116,-5.8)
     with shapefile.Reader(str(Path(sys.argv[1])/('ne_10m_'+name+'.shp'))) as src:
         for record in src.iterShapeRecords(bbox=extent.bounds):
-            if water and record.record['scalerank']>7: continue
+            if water==1 and record.record['scalerank']>7: continue
+            if water==2 and record.record['featurecla']!='Road': continue
             geom=shape(record.shape.__geo_interface__)
             if not geom.is_valid: geom=geom.buffer(0)
-            region=2 if water else int(record.record['ADM0_A3']=='IDN')
+            region=water+1 if water else int(record.record['ADM0_A3']=='IDN')
             for part in parts(geom.intersection(extent)):
-                if water and part.length<.32: continue
+                if water and part.length<(.035 if water==2 else .32): continue
                 if not water and part.area<.00055: continue
                 detail=part.intersects(box(104,-10,117,-5))
-                line=part.simplify(.005 if detail else .025,preserve_topology=False)
+                tolerance=.002 if water==2 else (.005 if detail else .025)
+                line=part.simplify(tolerance,preserve_topology=False)
                 if line.is_empty: continue
                 for piece in parts(line):
                     path=piece if water else piece.exterior
