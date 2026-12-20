@@ -23,13 +23,13 @@ function readLines(data,group){
  let ring=0;
  while(cursor<bytes.length){
   const count=read(),coords=new Float64Array(2*count),fixed=new Uint8Array(count);
-  let x=0,y=0,l=Infinity,r=-Infinity;
+  let x=0,y=0,area=0;
   for(let j=0;j<count;j++){
    const u=read();
    fixed[j]=u&1;
    x+=signed(u>>>1);y+=signed(read());
    coords[j*2]=x/100000;coords[j*2+1]=-y/100000;
-   l=Math.min(l,x);r=Math.max(r,x)
+   if(coast&&j)area+=coords[j*2-2]*coords[j*2+1]-coords[j*2-1]*coords[j*2];
   }
   const closed=coords[0]===coords.at(-2)&&coords[1]===coords.at(-1);
   const end=closed?count-1:count;
@@ -41,19 +41,20 @@ function readLines(data,group){
    v.fixed=fixed[j];
    if(coast){
     const dx=coords[next]-coords[prev],dy=coords[next+1]-coords[prev+1];
-    const pressure=(.9+random()*3.1)/(Math.hypot(dx,dy)||1);
-    v.u=dy*pressure;v.v=-dx*pressure;
+    // In canvas coordinates a clockwise ring has land to the right.
+    const pressure=(area>0?1:-1)*(.9+random()*3.1)/(Math.hypot(dx,dy)||1);
+    v.u=-dy*pressure;v.v=dx*pressure;
     v.dot=random();v.radius=.35+random()*.53;
    }
    return v
   }
   // Bound the work at close range. Adjacent pieces share the exact
   // outgoing tangent and brush offset, including at a ring's closure.
-  const first=vertex(0),vermilion=r-l<300000&&ring%4===0;
+  const first=vertex(0);
   let last=first;
   for(let j=1;j<count;){
    const p=new Path2D(),brush=coast?[last]:null;
-   const line={p,brush,vermilion,index:lines.length,l:last.ox,r:last.ox,t:last.oy,b:last.oy};
+   const line={p,brush,index:lines.length,l:last.ox,r:last.ox,t:last.oy,b:last.oy};
    p.moveTo(last.ox,last.oy);
    // Triples of projected x, y and signed vertex index. A negative
    // index means this point is fixed at every level.

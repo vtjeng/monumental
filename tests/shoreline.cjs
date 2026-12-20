@@ -11,7 +11,7 @@ class Path {
 }
 const paper=read('manuscript'),chart=read('chart'),lettering=read('lettering');
 const src=[read('monuments'),read('coasts'),paper.slice(0,paper.indexOf('function parchment')),
-           paper.slice(paper.indexOf('function wash(')),read('linework'),
+           paper.slice(paper.indexOf('const shorePen=')),read('linework'),
            lettering.slice(0,lettering.indexOf('function clearance('))].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
 const {paths,sites,bend,atScale,wash,painter}=new Function('Path2D',src+
@@ -26,12 +26,17 @@ let curves=0,worst=0;
 const runs=[];
 for(const line of coast){
  const {p,brush,samples}=line;
- const ink=wash(line,4096);
- assert.equal(ink.base,p,'the colour wash must share the pen path');
- assert.equal(ink.bends,p.bends);
+ const ink=wash(line,256);
+ for(const {path} of ink.ribbons)assert.equal(path.base,p,'wash left the surveyed curve');
  curves+=p.bends;
  for(let i=1;i<brush.length;i++){
   const v=brush[i],u=brush[i-1];
+  // The source exteriors are clockwise in screen coordinates. The
+  // inland normal must point right on north and south shores alike.
+  if(i+1<brush.length){
+   const next=brush[i+1];
+   assert((next.x-u.x)*v.v-(next.y-u.y)*v.u>=0,'wash faces the sea')
+  }
   if(v.fixed)assert.equal(v.cut,0);
   // Java, Madura and Bali. Measure remaining straight runs in CSS pixels.
   if(v.x>105.25&&v.x<115.75&&v.y>6&&v.y<9){
@@ -59,6 +64,26 @@ const p95=runs[Math.floor(.95*runs.length)];
 assert(curves>10000&&p95<45,'the close-up lost its source bends');
 assert(worst<=.150001,'coarse line strays from the sampled bends');
 for(const i of [2,3,4,5])assert(paths[i].some(l=>l.p.bends>0),'angular rivers or roads');
+
+// A long straight coast needs pen texture between the survey vertices.
+// Zooming in should reveal finer pressure changes at the same locations.
+const straight={p:new Path(),brush:[0,.1].map(x=>({x,ix:x,ox:x,y:0,iy:0,oy:0,u:0,v:2}))};
+const nib=unit=>{
+ const {ribbons,edge}=wash(straight,unit);
+ assert(ribbons.length>=3);
+ for(const [i,{path,density}] of ribbons.entries()){
+  assert(density>0&&(!i||density<ribbons[i-1].density),'hard edge on the wash');
+  for(let j=1;j<path.points.length;j+=2)
+   assert(path.points[j]>(i?ribbons[i-1].path.points[j]:0),'pigment must fade inland')
+ }
+ const samples=new Map();
+ for(let i=0;i<edge.points.length/2;i+=2)samples.set(edge.points[i],edge.points[i+1]*unit);
+ assert(new Set(samples.values()).size>20,'mechanically uniform pen');
+ return samples
+};
+const light=nib(2048),fine=nib(4096);
+assert(fine.size>light.size);
+for(const [x,y] of light)assert.equal(fine.get(x),y,'ink pressure moved on refinement');
 
 // Follow an actual coastline across every wash transition and back. Each
 // speck must be drawn once, always at its original offset in CSS pixels.

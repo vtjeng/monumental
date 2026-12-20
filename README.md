@@ -14,14 +14,31 @@ The contents page lives in `series/`. The original India atlas remains independe
 
 Run `npm test` for the data and layout checks. After installing the Python requirements and Chromium, run `python tools/volumes.py` for the staged navigation, all 50 Indonesian pins across the map views at eleven sizes, wheel and touch gestures, label stability, fades, close-up density, chart lettering, image viewer, keyboard, filters and clipboard checks. Use `--refresh` to regenerate the map details and social images with ImageMagick. The optional `CHROMIUM` variable selects a local executable.
 
+## Drawing the maps
+
+- **Read the source at two scales.** Compare a whole sheet and a close crop side by side with the atlas. Check which side of a line takes colour, how far it spreads and where the pen grows faint. Vary the ink while keeping the surveyed line fixed.
+- **Give differences a meaning.** A second colour suggests a second class. Use it only when the atlas can explain the distinction. Never invent soundings, flags or boundaries to fill space.
+- **Keep the reader’s place.** Zoom around the pointer. Give small pins generous targets. Keep the map still while paging through notes and restore the reader’s spot in the index.
+- **Fit lettering to geography.** Keep state names within their borders. Try positions clear of coasts and borders before settling a name. Keep open-water labels level unless the projection calls for a curve. Let straits and rivers follow their course.
+- **Show rank in the lettering.** Use colour for the kind of feature and size for its importance. A small pilgrimage town like Sanchi deserves prominence.
+- **Keep the sheet steady.** Anchor pins, names, compass lines and speckles to the map. Keep each speck on the same bend when the outline changes resolution. Run a slow zoom in both directions. Detail should fade in and out at the same locations.
+- **Inspect borders at maximum zoom.** Use finer source detail so overview outlines don’t turn angular. Preserve junctions and genuinely straight boundaries.
+- **Follow the river downstream.** Keep smaller tributaries fine. At a confluence the receiving river must be at least as thick as either branch.
+- **Balance the whole drawing.** Weigh relief and linework alongside labels. Check a crowded coast and a quiet interior at the same scale. Let a Himalayan pass look different from a river plain.
+
 ## Volume II · Monumental Indonesia
 
 [Visit Borobudur](https://monumental.vtjeng.com/indonesia/#borobudur) · [Social card](indonesia/social-card.png)
 
-The map borrows green coastlines, a compass rose and coastal profiles from [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). It uses modern geography. The parchment grain, uneven washes, stippling and silhouettes are drawn in code with repeatable patterns. Colour along the coast is decorative. Headings, islands, seas and monuments use Jim Nightshade. Towns, rivers, straits and marginal notes use IM Fell English Italic. Island names are red, sea names blue and river and strait names teal. Settlements use three sizes of dark ink. Peaks are ochre and monument captions are plum.
-
 Java and Bali account for 41 of the 50 structures. On small screens, tap the count to open their chart, then tap Atlas to return. Larger screens show both charts at once. Each chart has its own camera. Drag, wheel or pinch in either chart, or open the Java and Yogyakarta views. With keyboard focus on the map, Space switches between visible charts, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
 
+### Cartography and sources
+
+The compass rose, coastal profiles and inked shores draw on [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). Compare southern Java in the [digitised chart](https://objects.library.uu.nl/reader/1874-214137) with the coast near Pacitan. The dark pen follows modern geography. Its pressure varies and the green wash fades inland. All islands share this treatment. Compare the [two charts](https://monumental.vtjeng.com/indonesia/pen) and try the coastline pen on a straight shore, a headland and an inlet. Toggle the survey line to check that varying nib width, spread and grain leaves the geography in place. The atlas omits the chart’s red island classification, flags and soundings.
+
+Headings, islands, open seas and monuments use Jim Nightshade. Towns, straits, bays, rivers and marginal notes use IM Fell English Italic. Island names are red. Marine names are blue, with smaller lettering for straits and bays. Rivers are teal. Settlements use three sizes of dark ink. Peaks are ochre and monument captions are plum.
+
+- The two chart details are from Utrecht University Library, Special Collections, *Boeginese zeekaart van de Indische Archipel*, c. 1820, VIII.C.a.2. The [scan](https://objects.library.uu.nl/reader/1874-214137) crops start at (4980, 7680) and (7300, 7790), each 760 × 490 pixels. The atlas views show Pacitan and the Lombok Strait.
 - The ranking, descriptions, approximate positions and reference links come from [Indonesia before 1800](https://indonesia-before-1800-atlas.grey-otter-8644.chatgpt.site/). Towns are selected from its GeoNames data, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - The additional settlements and summits are selected and adapted from [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `python tools/gazetteer.py ID.zip` with the [Indonesia export](https://download.geonames.org/export/dump/ID.zip) to rebuild the local detail.
 - [Natural Earth](https://www.naturalearthdata.com/) supplies borders, regional rivers, selected roads and the base coastline. [SRTM Water Body Data](https://doi.org/10.5066/F79G5K8R) adds finer shores around Java, Bali, Buton, the Banda Islands and Bengkulu. Indonesian rivers are selected and simplified from the World Bank and ESMAP’s [Indonesia Small Hydro GIS Database](https://datacatalog.worldbank.org/search/dataset/0042082/indonesia-small-hydro-gis-database) (2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). To rebuild with pyshp, Shapely 2 and curl, run `python tools/archipelago.py DIRECTORY` with the extracted 1:10m admin 0 countries, roads and rivers/lake centerlines shapefiles. The first run also caches [shoreline tiles](https://srtm.kurviger.de/SWBD/SWBDeast/) and river data in that directory. Run `node tests/shoreline.cjs` to check close-up geometry, island coverage and river weights at four Bali confluences.
@@ -32,16 +49,6 @@ Java and Bali account for 41 of the 50 structures. On small screens, tap the cou
 [Open the atlas](https://monumental.vtjeng.com/india/) · [Visit Ellora](https://monumental.vtjeng.com/india/#ellora-kailasa-temple) · [Social card](dist/social-card.png)
 
 Fifty Hindu, Buddhist and Jain monuments built largely before 1500. A visitor can follow a sculpted procession at Sanchi, look for the painted bodhisattvas of Ajanta or see how the builders of Kailasa cut a temple out of a cliff. The ranking gives architectural invention, artistic merit and religious history priority over ease of travel and geographic coverage.
-
-### What to carry forward from India
-
-- **Keep the reader’s place.** Zoom around the pointer. Give small pins generous targets. Keep the map still while paging through notes and restore the reader’s spot in the index.
-- **Fit lettering to geography.** Keep state names within their borders. Try positions clear of coasts and borders before settling a name. Keep open-water labels level unless the projection calls for a curve. Let straits and rivers follow their course.
-- **Show rank in the lettering.** Use colour for the kind of feature and size for its importance. A small pilgrimage town like Sanchi deserves prominence.
-- **Keep the sheet steady.** Anchor pins, names, compass lines and speckles to the map. Keep each speck on the same bend when the outline changes resolution. Reverse a zoom and the same marks should fade away in place.
-- **Inspect borders at maximum zoom.** Use finer source detail so overview outlines don’t turn angular. Preserve junctions and genuinely straight boundaries.
-- **Follow the river downstream.** Keep smaller tributaries fine. At a confluence the receiving river must be at least as thick as either branch.
-- **Balance the whole drawing.** Weigh relief and linework alongside labels. Let a Himalayan pass look different from a river plain.
 
 ### Using the atlas
 

@@ -45,17 +45,86 @@ function glaze(){
  c.drawImage(vellum,0,0,w,h);c.restore()
 }
 
-// Walk back along the same curves as the pen, offset in screen pixels.
-function wash(line,unit){
- const {brush}=line,ribbon=new Path2D(line.p);
- for(let i=brush.length-1;i>=0;i--){
-  const {x,y,ix,iy,ox,oy,cut,u,v}=brush[i],a=u/unit,b=v/unit;
-  ribbon.lineTo(ox+a,oy+b);
-  if(!i)break;
-  if(cut)ribbon.quadraticCurveTo(x+a,y+b,ix+a,iy+b);
+// Shared with pen.html. Bands give the fraction of the brush
+// width reached by each pass and its opacity, strongest at the shore.
+const shorePen={
+ nib:1,spread:1,grain:1,
+ ink:'#261c1bc2',edge:'#28201f',green:'#497951',
+ fine:[[.74,.41]],medium:[[.3,.36],[.72,.21]],
+ full:[[.19,.32],[.42,.24],[.77,.15]]
+};
+// The pen follows the surveyed curve. Colour pools against it on the
+// land side, then runs out at slightly different distances in the fibres.
+function wash(line,unit,pen=shorePen){
+ const {brush}=line;
+ // A thin wash resolves into more tones as the paper gets closer.
+ const bands=unit<64?pen.fine:unit<512?pen.medium:pen.full;
+ const ribbons=bands.map(([width,density])=>({path:new Path2D(line.p),width,density}));
+ const edge=unit>=128?new Path2D():null;
+ const back=[];
+ const reach=pen.spread*Math.min(1,Math.sqrt(unit/116));
+ function touch(x,y,u,v){
+  // A grain belongs to a place. Subdivision adds intermediate grains
+  // without rerolling the nib pressure at existing locations.
+  const h=Math.sin(x*39437+y*83921)*14783;
+  const grain=.5+pen.grain*(h-Math.floor(h)-.5);
+  const len=Math.hypot(u,v)||1;
+  const nx=u/(unit*len),ny=v/(unit*len);
+  const width=reach*(1.24+1.23*len+2.7*grain);
+  for(const r of ribbons){
+   const d=r.width*width;
+   r.path.lineTo(x+d*nx,y+d*ny)
+  }
+  if(edge){
+   const dip=grain*grain;
+   const a=pen.nib*(.11+.105*len+1.14*dip),b=pen.nib*(.2+.14*len+grain);
+   edge.lineTo(x-a*nx,y-a*ny);
+   back.push(x+b*nx,y+b*ny)
+  }
  }
- ribbon.closePath();
- return ribbon
+ for(let i=brush.length-1;i>=0;i--){
+  const {x,y,ix,iy,ox,oy,cut,u,v}=brush[i];
+  touch(ox,oy,u,v);
+  if(!i)break;
+  // Sample longer strokes between survey points too. Halve the step
+  // on each refinement so old samples survive the transition.
+  if(!edge)continue;
+  if(cut*unit>.5){
+   const n=2**Math.ceil(Math.log2(cut*unit));
+   for(let j=1;j<n;j++){
+    const t=j/n,q=1-t;
+    touch(q*q*ox+2*q*t*x+t*t*ix,q*q*oy+2*q*t*y+t*t*iy,u,v)
+   }
+   touch(ix,iy,u,v)
+  }
+  const prev=brush[i-1],dx=prev.ox-ix,dy=prev.oy-iy;
+  const n=2**Math.ceil(Math.log2(Math.hypot(dx,dy)*unit/2.25));
+  for(let j=1;j<n;j++){
+   const t=j/n;
+   touch(ix+t*dx,iy+t*dy,u+t*(prev.u-u),v+t*(prev.v-v))
+  }
+ }
+ for(const r of ribbons)r.path.closePath();
+ if(edge){
+  for(let j=back.length-2;j>=0;j-=2)edge.lineTo(back[j],back[j+1]);
+  edge.closePath()
+ }
+ return {ribbons,edge}
+}
+function layWash(ctx,{ribbons,edge},alpha,pen=shorePen){
+ ctx.fillStyle=pen.green;
+ for(const {path,density} of ribbons){
+  ctx.globalAlpha=alpha*density;ctx.fill(path)
+ }
+ if(edge){
+  ctx.globalAlpha=alpha*.66;ctx.fillStyle=pen.edge;ctx.fill(edge)
+ }
+ ctx.globalAlpha=1
+}
+// Even when two layers of pigment crossfade, draw the coastline once.
+function inkCoast(ctx,path,s,accent,pen=shorePen){
+ ctx.strokeStyle=pen.ink;
+ ctx.lineWidth=pen.nib*(1.13-.32*accent)/s;ctx.stroke(path)
 }
 // A speck belongs to one point on the full curve, regardless of which
 // approximation is used for the wash. Store its offset in CSS pixels.
@@ -65,7 +134,7 @@ function shoreMarks(brush){
   const {x,y,ix,iy,ox,oy,u,v,dot,radius}=brush[i];
   if(dot>=.27)continue;
   const prev=brush[i-1],length=Math.hypot(x-prev.x,y-prev.y);
-  marks.push({x:(ix+2*x+ox)/4,y:(iy+2*y+oy)/4,dx:-1.8*u,dy:-1.8*v,radius,start:5*dot/length})
+  marks.push({x:(ix+2*x+ox)/4,y:(iy+2*y+oy)/4,dx:1.8*u,dy:1.8*v,radius,start:5*dot/length})
  }
  return marks.sort((a,b)=>a.start-b.start)
 }

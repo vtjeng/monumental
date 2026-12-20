@@ -28,7 +28,14 @@
   check(sea.word.angle===0&&island.word.angle===0&&Math.abs(strait.word.angle)>1,'unintended tilt');
   check(new Set([island,sea,river,city].map(n=>n.color)).size===4,'label inks collapsed');
   const size=n=>parseFloat(n.word.font);
-  check(size(island)>size(sea)&&size(sea)>size(river),'regional label hierarchy');
+  check(size(island)>size(sea)&&size(sea)>size(strait)&&size(strait)>size(river),'regional label hierarchy');
+  for(const [name,x,y,angle] of coastalNames){
+   const item=sample(name);
+   check(item?.color===sea.color&&item.word.angle===angle,'wrong marine lettering for '+name);
+   check(item.lon===x&&item.lat===y&&item.end===5000,'lost water anchor for '+name);
+   const box=block(x,y,0,0,item.word.a,item.word.b);
+   check(borderClearance(box,item.word,item.start+.001,5000).first===Infinity,name+' crosses a coast')
+  }
   const towns=[2.1,1.65,1.25].map(dot=>words.find(n=>n.dot===dot));
   check(size(towns[0])>size(towns[1])&&size(towns[1])>size(towns[2]),'place hierarchy');
   // Intercept actual compass strokes on both sides of a zoom reversal.

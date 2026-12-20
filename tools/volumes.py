@@ -316,6 +316,29 @@ def check(browser,url):
         if width in (390,1360):
             print(width,'motion and town counts (min, median, max)',p.evaluate(Path('tools/chart_motion.js').read_text()))
         print(width,height,len(ranks))
+    p.locator('#about').click()
+    with p.expect_popup() as popup:
+        p.locator('#info a[href="pen.html"]').click()
+    proof=popup.value
+    proof.wait_for_load_state()
+    assert proof.evaluate('document.images.length===4 && [...document.images].every(i=>i.naturalWidth)')
+    for width in [960,320]:
+        proof.set_viewport_size(dict(width=width,height=720))
+        proof.evaluate('document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))')
+        assert proof.evaluate('document.body.scrollWidth<=innerWidth')
+        # Compare the canvas pixels directly so scrolling to a control
+        # cannot change the position at which the browser takes the sample.
+        canvas=proof.locator('canvas')
+        def impression():
+            return canvas.evaluate('el=>el.toDataURL()')
+        initial=impression()
+        for setting in ['nib','spread','grain']:
+            proof.locator('#'+setting).press('End')
+            assert impression()!=initial
+            proof.get_by_role('button',name='Reset pen').click()
+            assert impression()==initial
+    proof.close()
+    p.keyboard.press('Escape')
     p.locator('#map').press('Space')
     assert p.evaluate('current===1')
     p.locator('#map').press('Space')
