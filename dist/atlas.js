@@ -113,36 +113,6 @@ frame.addEventListener('wheel',evt=>{
 },{passive:false});
 frame.addEventListener('dblclick',evt=>{if(!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.65,...local(evt))});
 $('#plus').onclick=()=>stepZoom(1.55);$('#minus').onclick=()=>stepZoom(1/1.55);$('#home').onclick=restore;
-$('#expand').onclick=()=>window.open(location.href,'_blank','noopener');
-$('#about').onclick=()=>{$('#info').showModal();$('.inside').scrollTop=0};
-document.querySelectorAll('dialog').forEach(d=>{
- d.querySelector('.close')?.addEventListener('click',()=>d.close());
- d.addEventListener('click',e=>{if(e.target===d)d.close()})
-});
-document.addEventListener('keydown',e=>{
- if(e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
- if(e.key==='Escape'){if(active)back();else if(search.value){search.value='';applyFilter()}return}
- if(e.target!==frame)return;
- if(e.key==='+'||e.key==='=')stepZoom(1.55);
- else if(e.key==='-')stepZoom(1/1.55);
- else if(e.key==='0')restore();
- else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-  stopMotion();
-  cx+=({ArrowRight:1,ArrowLeft:-1}[e.key]||0)*w*.12/(scale*.93);
-  cy+=({ArrowDown:-1,ArrowUp:1}[e.key]||0)*h*.12/scale;
-  constrain();queueDraw()
- }else return;
- e.preventDefault()
-});
-document.querySelectorAll('.filters button').forEach(btn=>btn.addEventListener('click',()=>{
- tradition=btn.dataset.f;
- document.querySelectorAll('.filters button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
- applyFilter()
-}));
-search.addEventListener('input',applyFilter);
-search.addEventListener('keydown',e=>{if(e.key==='Enter'&&within.length){lastFocus=search;select(within[0],true)}});
-function placeholder(){search.placeholder=search.clientWidth<185?'Search':'Find a monument or place'}
-initPins();placeholder();applyFilter();
 new ResizeObserver(()=>{
  placeholder();
  if(!readyToPrint||frame.clientWidth===w&&frame.clientHeight===h)return;
@@ -165,3 +135,9 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(()=>{
  openFragment();
  window.addEventListener('hashchange',openFragment);
 });
+function panArrow(key){
+  stopMotion();
+  cx+=({ArrowRight:1,ArrowLeft:-1}[key]||0)*w*.12/(scale*.93);
+  cy+=({ArrowDown:-1,ArrowUp:1}[key]||0)*h*.12/scale;
+  constrain();queueDraw()
+}

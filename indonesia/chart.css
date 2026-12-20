@@ -1,0 +1,32 @@
+:root{--paper:#faf7ed;--ink:#202e2a;--dim:#4f5145;--inset:9px}
+[data-f=sacred]{--color:#973521}
+[data-f=gate]{--color:#885708}
+[data-f=fort]{--color:#244d77}
+[data-f=court]{--color:#105e52}
+.engraving img{filter:none;mask-image:radial-gradient(ellipse 49% 50%,black 55%,transparent 100%);width:87%;object-fit:cover}
+.filters button:not(:first-child):before{content:"";display:block;width:7px;height:7px;background:var(--color);border-radius:50%}
+#map h1{position:absolute;clip-path:inset(100%);width:1px;height:1px}
+#views{position:absolute;display:flex;justify-content:center;align-items:stretch;top:calc(var(--inset) + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:0;background:var(--paper);border:1px solid #6d6752;height:auto}
+#views button{font:600 14px Source,serif;padding:6px 14px;min-height:32px}
+#views button+button{border-left:1px solid #9d9781}
+#views button[aria-pressed=true]{background:#244c43;color:#fffced}
+#views button:hover:not([aria-pressed=true]){background:#ede5d1}
+#views button:focus-visible{outline-offset:1px}
+#map .pin{width:var(--diameter);height:var(--diameter);font-size:calc(var(--diameter) * .65);border-width:1.2px}
+#map .zoom,#map .map-actions{right:calc(var(--inset) + 6px)}
+#map .zoom{bottom:calc(var(--inset) + 49px)}
+#map .map-actions{bottom:calc(var(--inset) + 6px)}
+@container (max-width:330px){.filters button{font-size:13px;gap:3px}}
+@media(max-width:760px),(max-width:930px) and (orientation:portrait){
+ :root{--inset:5px}
+ .filters{gap:4px}.filters button:not(:first-child):before{display:none}
+ .filters button,.filters button:first-child{font-size:clamp(12px,3.6vw,15px)}
+ #views button{font-size:13px;padding:3px 10px;min-height:28px}
+ #map .zoom{bottom:calc(var(--inset) + 39px)}
+ .search{width:29%}
+}
+#views{margin:0}
+main:has(#map.short) .folio{display:none}
+main:has(#map.short) .shortTitle{display:block;font:700 18px/1.1 Standard,serif;text-transform:uppercase}
+main:has(#map.short) .shortTitle span{display:none}
+@media(max-height:540px) and (min-width:500px){#map .zoom button,#map .map-actions button{width:27px;height:27px}#map .zoom{bottom:42px}}

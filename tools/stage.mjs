@@ -1,23 +1,38 @@
-// Serve only browser resources. Reject symlinks before copying anything.
-import { cpSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+// Only publish known browser resources. Check each source before copying.
+import { cpSync, lstatSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const files = [
-  /^[\w-]+\.(?:html|css|js|svg|png|ico)$/,
+  /^[\w-]+\.(?:html|css|js|svg|png|ico|webp)$/,
   /^fonts\/[\w-]+\.(?:woff2|txt)$/,
   /^plates\/(?:small\/)?[\w-]+\.(?:jpg|webp)$/,
   /^demo\/[\w-]+\.jpg$/
 ];
-function check(dir) {
+function check(root, dir = root) {
   assert(lstatSync(dir).isDirectory(), 'Expected a real directory at ' + dir);
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = dir + '/' + entry.name;
-    if (entry.isDirectory()) check(path);
-    else assert(entry.isFile() && files.some(pattern => pattern.test(path.slice(5))),
+    if (entry.isDirectory()) check(root, path);
+    else assert(entry.isFile() && files.some(pattern => pattern.test(path.slice(root.length+1))),
       'Unexpected asset or symlink at ' + path);
   }
 }
-check('dist');
-assert(lstatSync('dist/index.html').isFile());
+for (const dir of ['dist','series','indonesia']) {
+  check(dir);
+  assert(lstatSync(dir+'/index.html').isFile());
+}
 rmSync('public', { recursive: true, force: true });
-cpSync('dist', 'public', { recursive: true });
+cpSync('series','public',{recursive:true});
+cpSync('dist','public/india',{recursive:true});
+cpSync('indonesia','public/indonesia',{recursive:true});
+// Keep India runnable in place for the historical rendering tests.
+// Every edition receives exactly the same reader, typography and controls.
+for (const name of ['fonts','mark.svg','atlas.css','inscriptions.css','revised.css',
+                    'illustrations.css','illustrations.js','reader.js','share.js','controls.js','swipe.js']) {
+  assert(!existsSync('indonesia/'+name), 'Cannot shadow shared resource '+name);
+  cpSync('dist/'+name,'public/indonesia/'+name,{recursive:true});
+}
+cpSync('dist/mark.svg','public/mark.svg');
+for(const name of ['favicon.png','apple-touch-icon.png']){
+  cpSync('series/'+name,'public/indonesia/'+name);
+}

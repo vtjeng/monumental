@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Monumental Indonesia · Fifty structures from before 1800</title>
+<meta name="description" content="Explore fifty temples, mosques, gates, forts and royal buildings across Indonesia on a map inspired by a Bugis sea chart.">
+<link rel="canonical" href="https://monumental.vtjeng.com/indonesia/">
+<meta property="og:title" content="Monumental Indonesia · Fifty structures from before 1800">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://monumental.vtjeng.com/indonesia/">
+<meta property="og:description" content="Explore fifty temples, mosques, gates, forts and royal buildings across Indonesia on a map inspired by a Bugis sea chart.">
+<meta property="og:image" content="https://monumental.vtjeng.com/indonesia/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Monumental Indonesia, with a painting of Borobudur by G. B. Hooijer.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Monumental Indonesia · Fifty structures from before 1800">
+<meta name="twitter:description" content="Explore fifty temples, mosques, gates, forts and royal buildings across Indonesia on a map inspired by a Bugis sea chart.">
+<meta name="twitter:image" content="https://monumental.vtjeng.com/indonesia/social-card.png">
+<meta name="twitter:image:alt" content="Monumental Indonesia, with a painting of Borobudur by G. B. Hooijer.">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" sizes="32x32" href="favicon.png" type="image/png">
+<link rel="preload" href="fonts/Source-Italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source-Semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="mark.svg" sizes="any" type="image/svg+xml">
+<link rel="preload" href="fonts/OSTbold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="atlas.css"><link rel="stylesheet" href="revised.css"><link rel="stylesheet" href="inscriptions.css">
+<script defer src="monuments.js"></script>
+<script defer src="photographs.js"></script>
+<script defer src="illustrations.js"></script>
+<script defer src="coasts.js"></script>
+<script defer src="chart.js"></script>
+<script defer src="reader.js"></script>
+<script defer src="share.js"></script>
+<script defer src="controls.js"></script>
+<script defer src="swipe.js"></script>
+<link rel="stylesheet" href="chart.css"><link rel="stylesheet" href="illustrations.css"></head>
+<body>
+<noscript>Enable JavaScript to explore this atlas.</noscript>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></symbol>
+<symbol id="locate" viewBox="0 0 24 24"><path d="M12 22S4.5 14.3 4.5 9a7.5 7.5 0 1 1 15 0c0 5.3-7.5 13-7.5 13Z"/><circle cx="12" cy="9" r="2.7"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></symbol>
+</defs></svg>
+<main>
+<section id="panel" aria-label="Atlas index and visitor notes">
+  <div id="index">
+   <header>
+    <div class="folio">Index of Monuments</div>
+    <div class="shortTitle">Monumental Indonesia <span>Fifty structures from before 1800</span></div>
+    <div class="engraving"><img width="1000" height="667" src="plates/photo-1.webp" loading="lazy" alt="Borobudur, painted by G. B. Hooijer"></div>
+    <div class="credit">Borobudur, G. B. Hooijer</div>
+   </header>
+   <div id="tools">
+    <div class="filters" role="group" aria-label="Filter by function">
+    <button data-f="all" aria-pressed="true">All</button><button data-f="sacred" aria-pressed="false">Sacred</button><button data-f="gate" aria-pressed="false">Gates</button><button data-f="fort" aria-pressed="false">Forts</button><button data-f="court" aria-pressed="false">Civic</button>
+    </div>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input type="search" aria-label="Find a monument or place" placeholder="Find a monument or place" autocomplete="off" id="search"></label>
+    <div class="heading"><span>In order of rank</span><span id="count" aria-live="polite"></span></div>
+   </div>
+   <div id="list" role="list" aria-label="Ranked monuments"></div>
+   <footer><a class="contents" href="../" aria-label="All volumes"><img alt="" width="21" height="21" src="mark.svg">All volumes</a><button id="about"><svg><use href="#book"/></svg>About this atlas</button></footer>
+  </div>
+  <article id="entry" aria-label="Monument details" hidden></article>
+</section>
+<section id="map" class="current" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of Indonesia">
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit the archipelago.</span><canvas id="chart" aria-hidden="true"></canvas>
+<div id="markers" role="group" aria-label="Monument pins"></div>
+<h1>Monumental Indonesia</h1>
+<nav id="views" aria-label="Map views"><button data-view="all" aria-pressed="true">Atlas</button><button data-view="java" aria-pressed="false">Java &amp; Bali</button><button data-view="yogya" aria-pressed="false">Yogyakarta</button></nav>
+<div class="zoom">
+<button id="plus" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
+<button id="minus" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12H20"/></svg></button>
+<button id="home" title="Fit Indonesia" aria-label="Fit Indonesia"><svg><use href="#target"/></svg></button>
+</div>
+
+<div class="map-actions"><button id="expand" title="Open map in a new tab" aria-label="Open map in a new tab"><svg viewBox="0 0 24 24"><path d="M9 5H4V20H19V15M13 4H20V11M20 4L11 13"/></svg></button></div>
+<div id="tip" role="tooltip" hidden></div>
+</section>
+</main>
+<div id="notice" role="status"></div>
+<dialog id="manual"><form method="dialog"><label>Copy this link<input readonly></label><button>Done</button></form></dialog>
+<dialog id="info"><div class="inside">
+<button class="close" aria-label="Close"><svg><use href="#closeIcon"/></svg></button>
+<div class="kicker"><i></i>About this atlas<i></i></div>
+<p class="atlas-note">The <a href="https://indonesia-before-1800-atlas.grey-otter-8644.chatgpt.site/" target="_blank" rel="noopener">original Indonesian atlas</a> supplied the AI-generated ranking and notes. Each entry links to further reading. Dates and pin locations are approximate.</p>
+<h2>Choosing the fifty</h2>
+<p>These structures were built mainly before 1800. The ranking weighs architectural invention, craftsmanship, historical importance and how the building fits its setting. There are no geographical quotas. The civic group includes palaces, gardens and town buildings.</p>
+<h3>Reading the chart</h3>
+<p>The lower chart enlarges Java and Bali. Fine lines connect each number to its site. Drag or zoom either map independently. Select a number to read about a building, then choose <em>Centre on map</em> to see it up close. On a phone, swipe the notes to turn the page.</p>
+<h3>Sources</h3>
+<p>The compass, coloured coasts and mountain profiles draw on a <a href="https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart" target="_blank" rel="noopener">Bugis sea chart from around 1820</a>. The geography is modern. Peaks are illustrative. The compass lines show bearings, not historical voyages.</p>
+<p>Land and rivers come from <a href="https://www.naturalearthdata.com/">Natural Earth</a>. Towns come from <a href="https://www.geonames.org/">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, selected and adapted). Each image links to its source and licence. The index painting is <a href="https://commons.wikimedia.org/wiki/File:Borobudur_as_Pilgrimage_Site_Painting_by_Hooijer_c1910s.jpg">G. B. Hooijer’s view of Borobudur</a>, in the public domain.</p>
+<p><a href="https://github.com/vtjeng/monumental">View the source on GitHub</a></p>
+</div></dialog>
+<dialog id="print"><button class="close" aria-label="Close illustration"><svg><use href="#closeIcon"/></svg></button><figure></figure></dialog>
+
+</body></html>

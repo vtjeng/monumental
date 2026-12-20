@@ -201,3 +201,4 @@ function back(){
  if(lastFocus?.getClientRects().length)lastFocus.focus({preventScroll:true});
  else search.focus({preventScroll:true})
 }
+function placeholder(){search.placeholder=search.clientWidth<185?'Search':'Find a monument or place'}

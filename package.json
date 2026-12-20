@@ -1,5 +1,5 @@
 {
-  "name": "monumental-india",
+  "name": "monumental",
   "private": true,
   "scripts": {
     "build": "node tools/stage.mjs",
