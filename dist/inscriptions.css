@@ -65,7 +65,7 @@ button.hint::before{content:attr(aria-label);position:absolute;right:calc(100% +
  #tools .search{width:100%}
 }
 @media(max-height:500px) and (max-width:499px){
- main{grid-template-rows:minmax(240px,1fr) minmax(230px,46%);height:max(100dvh,470px)}
+ main{grid-template-rows:var(--split,min(54%,100% - 230px)) minmax(0,1fr);height:max(100dvh,470px)}
  #index header{padding:5px 0 1px}
  #index .shortTitle span{display:none}
 }

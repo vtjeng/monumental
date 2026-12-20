@@ -11,7 +11,7 @@ function bend(x,y,px,py,nx,ny,fixed,limit){
  return {x,y,ix:x+cut*ax,iy:y+cut*ay,ox:x+cut*bx,oy:y+cut*by,cut}
 }
 function readLines(data,group){
- const bytes=atob(data),lines=[];
+ const bytes=atob(data);
  let cursor=0;
  function read(){
   let b,n=0,shift=0;
@@ -19,9 +19,12 @@ function readLines(data,group){
   return n
  }
  const signed=n=>(n>>>1)^-(n&1);
- const coast=group===1,limit=group<2?.0014:.002;
+ const coast=group===1,starts=riverZoom[group],limit=group<2?.0014:.002;
  let ring=0;
  while(cursor<bytes.length){
+  // Newly mapped river banks can change the inferred mouth. A negative
+  // scale moves the whole course to the other pen, including every chunk.
+  const startScale=starts?.[ring],lines=paths[startScale<0?6-group:group];
   const count=read(),coords=new Float64Array(2*count),fixed=new Uint8Array(count);
   let x=0,y=0,area=0;
   for(let j=0;j<count;j++){
@@ -34,17 +37,18 @@ function readLines(data,group){
   const closed=coords[0]===coords.at(-2)&&coords[1]===coords.at(-1);
   const end=closed?count-1:count;
   const random=coast&&pigment(709+ring*657);
-  function vertex(j){
+  function vertex(j,pen=false){
    const i=j*2,prev=j?i-2:closed?2*end-2:2,next=j+1<end?i+2:closed?0:i-2;
    const v=bend(coords[i],coords[i+1],coords[prev],coords[prev+1],coords[next],coords[next+1],
                 fixed[j]||(!closed&&(j===0||j===end-1)),limit);
    v.fixed=fixed[j];
-   if(coast){
+   if(coast||pen){
     const dx=coords[next]-coords[prev],dy=coords[next+1]-coords[prev+1];
     // In canvas coordinates a clockwise ring has land to the right.
-    const pressure=(area>0?1:-1)*(.9+random()*3.1)/(Math.hypot(dx,dy)||1);
+    const load=coast?random():inkGrain(v.x,v.y);
+    const pressure=(area>0?1:-1)*(.9+load*3.1)/(Math.hypot(dx,dy)||1);
     v.u=-dy*pressure;v.v=dx*pressure;
-    v.dot=random();v.radius=.35+random()*.53;
+    if(coast){v.dot=random();v.radius=.35+random()*.53}
    }
    return v
   }
@@ -59,7 +63,21 @@ function readLines(data,group){
    // Triples of projected x, y and signed vertex index. A negative
    // index means this point is fixed at every level.
    const samples=group<4?[last.ox,last.oy,1]:null;
-   const stop=Math.min(count,j+128);
+   // A lake or broad channel must close along both real banks. Never
+   // close a chunk with a fictitious chord across the water.
+   const start=j-1,stop=group===6?count:Math.min(count,j+128);
+   if(starts){
+    const at=Math.abs(startScale);
+    // Give the longest rivers room to appear even on the fitted Java chart.
+    line.start=at*(.5+.5*Math.min(1,at/100))
+   }
+   // Recreate pen samples only for visible reaches at close range.
+   // Retain the original coordinates, not a second full set of bends.
+   if(!coast)line.trace=()=>{
+    const points=[];
+    for(let i=start;i<stop;i++)points.push(vertex(i===end?0:i,true));
+    return points
+   };
    for(;j<stop;j++){
     const v=j===end?first:vertex(j);
     p.lineTo(v.ix,v.iy);
@@ -82,7 +100,6 @@ function readLines(data,group){
   }
   ring++
  }
- return lines
 }
 // Flatten the same bends for small views. At 128 px/degree two chords
 // per quadratic cost at most .002*128/4 = .064 px. Allow another .15 px
@@ -120,4 +137,5 @@ function atScale(line,unit){
  line.levels.set(unit,reduced);
  return reduced
 }
-const paths=coasts.map(readLines);
+const paths=coasts.map(()=>[]);
+coasts.forEach(readLines);

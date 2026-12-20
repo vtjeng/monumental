@@ -52,38 +52,56 @@ function paintLand(p){
  const {s,mx,my}=p;
  // Crossfade adjacent pen widths. Each pane keeps its own two scales so
  // panning the inset never evicts the coastlines of the main sheet.
- const unit=Math.max(16,2**Math.floor(Math.log2(s))),blend=smooth(s/unit-1);
+ const unit=Math.max(16,2**Math.floor(Math.log2(s)));
  if(p.washes?.[0].unit!==unit){
-  p.washes=[unit,2*unit].map(u=>p.washes?.find(a=>a.unit===u)||{unit:u,shapes:[]})
+  p.washes=[unit,2*unit].map(u=>p.washes?.find(a=>a.unit===u)||{unit:u,shapes:paths.map(()=>[])})
  }
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
- c.lineJoin='round';
+ c.lineJoin=c.lineCap='round';
  const scale=2**Math.ceil(Math.log2(s)),accent=reveal(s,48,2);
  const pad=18; // maximum reach of the inland wash just before a scale change
  const west=p.x+(p.left-mx-pad)/s,east=p.x+(p.right-mx+pad)/s;
  const north=-p.y+(p.top-my-pad)/s,south=-p.y+(p.bottom-my+pad)/s;
  for(const [group,items] of paths.entries()){
-  const opacity=group<2?1:reveal(s,[0,0,24,105,165,360][group],.55);
-  if(!opacity)continue;
-  c.globalAlpha=opacity;
+  const coast=group===1,road=group===3||group===5;
+  const pen=coast?shorePen:linePens[group];
+  // For hairlines, blend the two nib sizes only around their midpoint.
+  const blend=coast?smooth(s/unit-1):smooth((s/unit-1.2)/.6);
+  // Crossfading two pen sizes should not suddenly double the ink at
+  // the first level that resolves the nib. Let the fibres emerge slowly.
+  const edge=coast?1:group===0?.72:road?.48:.5*reveal(s,80,2)+.22*reveal(s,440,1);
+  const base=road?reveal(s,group===3?105:360,.55):1;
+  if(!base)continue;
   for(const a of items){
    if(a.l>east||a.r<west||a.t>south||a.b<north)continue;
+   // One fade for an entire course, even when split into drawing chunks.
+   // A feeder never starts earlier than the water that receives it.
+   const opacity=a.start?reveal(s,a.start,1.06):base;
+   if(!opacity)continue;
    const {p:path}=atScale(a,scale);
-   if(group===3||group===5){
+   for(const layer of p.washes){
+    const alpha=(layer.unit===unit?1-blend:blend)*opacity*edge;
+    // Preserve the centreline fade even when the extra edge is fainter
+    // than a single step of 8-bit ink after compositing.
+    if(!alpha||(!coast&&(layer.unit<128||alpha<.006)))continue;
+    const line=coast?atScale(a,layer.unit):a;
+    const shape=layer.shapes[group][a.index]??=wash(line,layer.unit,pen);
+    layWash(c,shape,alpha,pen)
+   }
+   c.globalAlpha=opacity;
+   if(road){
     c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(path);
     c.strokeStyle='#fff8ea';c.lineWidth=(group===3?1:.68)/s;c.stroke(path);continue
    }
-   if(group===2||group===4){
-    c.strokeStyle=group===2?'#346767cf':'#437b79ae';
-    c.lineWidth=(group===2?1.2+.7*reveal(s,140,.95):1)/s;c.stroke(path);continue
+   if(group===6){
+    c.fillStyle='#4e888452';c.fill(path);
+    c.strokeStyle='#32676398';c.lineWidth=.72/s;c.stroke(path);continue
    }
-   if(group){
-    for(const layer of p.washes){
-     const alpha=layer.unit===unit?1-blend:blend;
-     if(!alpha)continue;
-     const shape=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
-     layWash(c,shape,alpha)
-    }
+   if(group===2||group===4){
+    c.strokeStyle=group===2?'#346767b8':'#437b798f';
+    c.lineWidth=(group===2?1.1+.31*reveal(s,170,2):.7)/s;c.stroke(path);continue
+   }
+   if(coast){
     stipple(c,a.marks,s);
     inkCoast(c,path,s,accent);
     continue
@@ -107,11 +125,13 @@ function paintWater(p,rects=[],prepare=false){
  // little as the paper enlarges, then recedes behind local lettering.
  const scale=s/p.base,weight=Math.min(1.5,scale**.24);
  c.save();c.globalAlpha=.65-.4*reveal(scale,1,6);
+ const tint=color=>rulingInk(c,color,x,y,s/110);
+ const ordinary=tint('#81501f51'),cardinal=tint('#b83b1e66');
  for(const [a,b] of [[x,y],second]){
   const reach=Math.hypot(Math.max(a-left,right-a),Math.max(b-top,bottom-b));
   for(let i=0;i<16;i++){
    const vx=reach*Math.cos(i*Math.PI/16),vy=reach*Math.sin(i*Math.PI/16);
-   segment(a-vx,b-vy,a+vx,b+vy,i%4?'#81501f51':'#b83b1e66',weight*(i%4?.66:.85))
+   segment(a-vx,b-vy,a+vx,b+vy,i%4?ordinary:cardinal,weight*(i%4?.66:.85))
   }
  }
  c.restore();
@@ -221,7 +241,7 @@ function placePin(p,s,dx,dy,alpha){
  if(opacity<=0)return;
  if(Math.hypot(dx,dy)>r){
   c.save();c.globalAlpha=opacity;
-  segment(x,y,X,Y,'#383228ac',.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill();
+  segment(x,y,X,Y,rulingInk(c,'#383228ac',x,y),.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill();
   c.restore()
  }
  markers.push({s,X,Y});
@@ -336,14 +356,16 @@ function queueDraw(p){
 }
 const cameras=new Map(),layouts=new Map();
 function saveCamera(){
- return {mode,current,panes:panes.map(({x,y,z})=>({x,y,z}))}
+ const views=panes.map(({x,y,z})=>({x,y,z})),main=panes[0];
+ if(main?.insetView)views.push(main.insetView);
+ return {mode,current:main?.resumeInset?1:current,panes:views}
 }
 function updateZoom(){
  const p=panes[current];
  zoomStatus(p.z,5000/p.base,p.detail?'Java and Bali':'Archipelago');
  $('#zoomLevel').dataset.pane=panes.length===2?(current?'lower':'upper'):''
 }
-function measure(saved={panes,current}){
+function measure(saved=saveCamera()){
  stopMotion();hideTip();
  w=frame.clientWidth;h=frame.clientHeight;
  // The tabs and zoom stack change size with the panel layout, even when
@@ -379,6 +401,10 @@ function measure(saved={panes,current}){
  if(mode==='all'&&single){
   const main=pane(false,margin,h-margin);
   main.insetPlan=pane(true,margin,h-margin).plan;
+  // Keep the hidden sheet's camera across repeated narrow resizes.
+  // Resume its controls only if the reader left the upper sheet alone.
+  main.insetView=saved.panes?.[1];
+  main.resumeInset=!!main.insetView&&saved.current===1;
   panes=[main]
  }else panes=mode==='all'?[pane(false,margin,cut-2),pane(true,cut+2,h-margin)]:[pane(true,margin,h-margin)];
  for(const p of panes){
@@ -422,6 +448,7 @@ function position(p,x,y,z){
  p.x=limit(x,midX-dx,midX+dx);p.y=limit(y,midY-dy,midY+dy)
 }
 function move(p,x,y,z){
+ p.resumeInset=false;
  position(p,x,y,z);queueDraw(p)
 }
 // Ease discrete wheel and keyboard steps in log scale. Interpolating
@@ -447,6 +474,7 @@ function tick(time){
 }
 function stepZoom(factor,x,y){
  const p=panes[current];
+ p.resumeInset=false;
  x??=p.mx;y??=p.my;
  if(goal&&goal.p!==p)stopMotion();
  const start=goal||p;
@@ -474,7 +502,10 @@ function baseline(){
 frame.addEventListener('pointerdown',e=>{
  if(!panes.length||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
  const xy=local(e);
- if(!pointers.size){stopMotion();current=paneAt(xy[1]);updateZoom();dragged=false}
+ if(!pointers.size){
+  stopMotion();current=paneAt(xy[1]);panes[current].resumeInset=false;
+  updateZoom();dragged=false
+ }
  pointers.set(e.pointerId,xy);gesture=baseline();
  if(pointers.size>1)dragged=true
 });
