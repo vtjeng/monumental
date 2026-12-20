@@ -40,42 +40,60 @@ function lettering(label,font,angle=0){
  return {label,font,angle,x:(left-right)/2,y:(top-bottom)/2,
   a:width*cos+height*sin+2,b:width*sin+height*cos+2}
 }
-function inscribe(word,x,y,color=ink,halo=2){
- c.save();c.translate(x,y);c.rotate(word.angle);
- c.font=word.font;c.textAlign='left';c.textBaseline='alphabetic';
- c.lineJoin='round';c.lineWidth=halo;c.strokeStyle=paper+'de';
- c.strokeText(word.label,word.x,word.y);
- c.fillStyle=color;c.fillText(word.label,word.x,word.y);c.restore()
+function drawText(ctx,word,x,y,color,halo){
+ ctx.save();ctx.translate(x,y);ctx.rotate(word.angle);
+ ctx.font=word.font;ctx.textAlign='left';ctx.textBaseline='alphabetic';
+ ctx.lineJoin='round';ctx.lineWidth=halo;ctx.strokeStyle=paper+'de';
+ ctx.strokeText(word.label,word.x,word.y);
+ ctx.fillStyle=color;ctx.fillText(word.label,word.x,word.y);ctx.restore()
 }
-function fitWord(p,rects,word,x,y,color){
- const {a,b}=word;
- if(x-a<p.left+2||x+a>p.right-2||y-b<p.top+2||y+b>p.bottom-2||collides(rects,x,y,a,b))return false;
- rects.push([x-a,y-b,x+a,y+b]);inscribe(word,x,y,color);return true
+function inscribe(word,x,y,color=ink,halo=2,item=null){
+ if(!item)return drawText(c,word,x,y,color,halo);
+ // Stamp the same lettering at fractional positions throughout a pan.
+ // Composite the halo and fill together, so a faint name casts no shadow.
+ const stamp=inkStamp(item);
+ const w=stamp.width/3,h=stamp.height/3;
+ c.drawImage(stamp,x-w/2,y-h/2,w,h)
 }
 function project(p,x,y){return [p.mx+(x-p.x)*p.s,p.my+(p.y-y)*p.s]}
 function visible(p,x,y,pad=0){return x>p.left+pad&&x<p.right-pad&&y>p.top+pad&&y<p.bottom-pad}
 function paintLand(p){
  const {s,mx,my}=p;
+ // Crossfade adjacent pen widths. Each pane keeps its own two scales so
+ // panning the inset never evicts the coastlines of the main sheet.
+ const unit=Math.max(16,2**Math.floor(Math.log2(s))),blend=smooth(s/unit-1);
+ if(p.washes?.[0].unit!==unit){
+  p.washes=[unit,2*unit].map(u=>p.washes?.find(a=>a.unit===u)||{unit:u,shapes:[]})
+ }
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
  c.lineJoin='round';
  for(const [group,items] of paths.entries()){
-  if(group===3&&s<130)continue;
+  const opacity=group<2?1:reveal(s,[0,0,24,105,165,360][group],.55);
+  if(!opacity)continue;
+  c.globalAlpha=opacity;
   for(const a of items){
    if(a.l>p.x+w/s||a.r<p.x-w/s||a.t>-p.y+h/s||a.b< -p.y-h/s)continue;
-   if(group===3){
-    c.strokeStyle='#92634380';c.lineWidth=1.8/s;c.stroke(a.p);
-    c.strokeStyle='#fff8ea';c.lineWidth=.9/s;c.stroke(a.p);continue
+   if(group===3||group===5){
+    c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(a.p);
+    c.strokeStyle='#fff8ea';c.lineWidth=(group===3?1:.68)/s;c.stroke(a.p);continue
    }
-   if(group===2){if(s<27)continue;c.strokeStyle='#609188b3';c.lineWidth=.78/s;c.stroke(a.p);continue}
+   if(group===2||group===4){
+    c.strokeStyle=group===2?'#346767cf':'#437b79ae';
+    c.lineWidth=(group===2?1.2+.7*reveal(s,140,.95):1)/s;c.stroke(a.p);continue
+   }
    // Leave the same parchment visible on either side of the shore.
    const vermilion=a.r-a.l<3&&a.index%4===0;
    if(group){
-    const unit=Math.max(22,2**Math.round(Math.log2(s)));
-    if(a.wash?.unit!==unit)a.wash=wash(coasts[group][a.index],a.index,unit);
-    const {ribbon,dots}=a.wash;
-    c.fillStyle=vermilion?'#b6382280':'#547645a8';
-    c.fill(ribbon,'evenodd');
-    c.fillStyle='#633416a6';c.fill(dots)
+    for(const layer of p.washes){
+     const alpha=layer.unit===unit?1-blend:blend;
+     if(!alpha)continue;
+     const {ribbon,dots}=layer.shapes[a.index]??=wash(coasts[group][a.index],a.index,layer.unit);
+     c.globalAlpha=alpha;
+     c.fillStyle=vermilion?'#b6382280':'#547645a8';
+     c.fill(ribbon,'evenodd');
+     c.fillStyle='#633416a6';c.fill(dots)
+    }
+    c.globalAlpha=1
    }
    c.strokeStyle=!group?'#794b263d':vermilion?'#c3432136':'#4b662a38';
    c.lineWidth=(group?Math.min(5.2,2.2+s*.14):1.8)/s;c.stroke(a.p);
@@ -88,38 +106,45 @@ function paintLand(p){
 }
 function paintWater(p,rects=[],prepare=false){
  const {left,right,top,bottom,s}=p;
- const [x,y]=!p.detail&&mode==='all'&&p.z===1?project(p,99,-8.8):[p.left+(right-left)*.15,top+(bottom-top)*.73];
+ const rose=!p.detail&&mode==='all';
+ const [x,y]=rose?[p.mx+(99-118.1)*p.base,p.my+6.1*p.base]:[p.left+(right-left)*.15,top+(bottom-top)*.73];
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
+ c.save();c.globalAlpha=1-.54*reveal(s,130,4);
  for(const [a,b] of [[x,y],[w*.77,top+(bottom-top)*.21]]){
   for(let i=0;i<16;i++){
    let vx=2*w*Math.cos(i*Math.PI/16),vy=2*w*Math.sin(i*Math.PI/16);
    segment(a-vx,b-vy,a+vx,b+vy,i%4?'#81501f51':'#b83b1e66',i%4?.66:.85)
   }
  }
+ c.restore();
  if(!prepare)paintLand(p);
- for(const line of ranges)for(let i=0;i<line.length;i+=2){
-  const [a,b]=project(p,line[i],line[i+1]);
-  if(visible(p,a,b,3)){
-   if(!prepare)profile(a,b,Math.min(17,3.5+s*.092),Math.round(line[i]*100000));
-   if(s>40)rects.push([a-8,b-5,a+8,b+4])
-  }
- }
- if(!p.detail&&mode==='all'&&(p.z===1||p.s<p.insetPlan?.base)){
-  const [rx,ry]=project(p,99,-8.8);
-  if(p.z===1&&(single||h>=410)){
-   const radius=Math.min(42,p.s*1.79);
-   compass(rx,ry,radius);rects.push([rx-radius,ry-1.65*radius,rx+radius,ry+radius])
+ if(!prepare)paintRelief(p);
+ const frameOpacity=p.insetPlan?1-reveal(s,p.insetPlan.base*.78,.28):1-reveal(p.z,1,.22);
+ if(rose&&frameOpacity>0){
+  c.save();c.globalAlpha=frameOpacity;
+  if(single||h>=410){
+   const radius=Math.min(42,p.base*1.79);
+   compass(x,y,radius);
+   rects.push([x-radius,y-1.65*radius,x+radius,y+radius,frameOpacity])
   }
   const [l,t]=project(p,104.9,-5.7),[r,b]=project(p,116.2,-9.15);
   c.strokeStyle=red;c.lineWidth=.9;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);c.setLineDash([]);
-  if(!single&&w>620&&h>540)fitWord(p,rects,lettering('Java & Bali  ·  see below',note(14)),(r+l)/2,b+12,red)
+  if(!single&&w>620&&h>540){
+   const word=lettering('Java & Bali  ·  see below',note(14)),cx=(r+l)/2,cy=b+12;
+   const alpha=frameOpacity*clearance(p,cx,cy,word.a,word.b,8,rects);
+   if(alpha>0){
+    rects.push([cx-word.a,cy-word.b,cx+word.a,cy+word.b,alpha]);
+    c.globalAlpha=alpha;inscribe(word,cx,cy,red)
+   }
+  }
+  c.restore()
  }
 }
 const labels=[
  ['Sumatra',101,-.25,.79],['Kalimantan',113.7,.15,0],['Sulawesi',121,-1.35,0],
- ['Papua',137.5,-4.9,0],['Maluku',128,-1.2,0],['Laut Jawa',110.2,-4.65,0,1],
+ ['Papua',137.5,-4.9,0],['Maluku',128,-1.2,0],['Laut Jawa',110.2,-4.25,0,1],
  ['Samudra Hindia',103,-11.8,0,1],['Laut Banda',128,-6.55,0,1],
- ['Samudra Pasifik',136.15,4.7,0,1],['Laut Timor',126.8,-11.6,0,1],
+ ['Samudra Pasifik',134.5,4.7,0,1],['Laut Timor',126.8,-11.6,0,1],
  ['Selat Makassar',118.5,-1.05,-1.38,1],['Laut Sulawesi',122,3.3,0,1],
  ['Laut Arafura',136,-8.8,0,1],['Laut Cina Selatan',109,5.1,0,1],
  ['Malaysia',102.5,4.05,.7,2],['Filipina',123.9,10.6,0,2],
@@ -129,47 +154,6 @@ const labels=[
 ];
 function collides(rects,x,y,a,b){
  return rects.some(([l,t,r,d])=>x+a>l&&x-a<r&&y+b>t&&y-b<d)
-}
-function paintWords(p,rects){
- if(p.s>250){
-  for(const [name,lat] of [['Merapi',-7.54],['Merbabu',-7.46]]){
-   const [x,y]=project(p,110.44,lat);
-   if(visible(p,x,y))fitWord(p,rects,lettering(name,note(15)),x,y-19,'#674733')
-  }
- }
- for(const [name,lon,lat,angle,kind] of labels){
-  if(!p.detail&&p.s<10&&(kind!==1||lat< -10))continue;
-  if(!p.detail&&p.s<40&&(name==='Selat Bali'||name==='Selat Sunda'))continue;
-  if((kind>=3&&!p.detail)||(p.detail&&kind===1&&name==='Laut Jawa'))continue;
-  const [x,y]=project(p,lon,lat);
-  if(!visible(p,x,y))continue;
-  const sea=kind===1||kind===4,other=kind===2;
-  const size=Math.round(Math.min(28,Math.max(18,p.detail?17+p.s*.075:13+p.s*.48)));
-  const font=other?note(Math.max(13,size*.67)):hand(sea?size:size+2);
-  const word=lettering(name,font,angle||(sea?-.07:-.035));
-  fitWord(p,rects,word,x,y,sea?'#473321':other?'#654a30':red)
- }
- const count=p.s>270?cities.length:Math.min(190,Math.floor(p.s*.97));
- for(const town of cities.slice(0,count)){
-  const [name,lon,lat]=town;
-  const [x,y]=project(p,lon,lat);
-  const important=p.s>110&&['Yogyakarta','Prambanan','Borobudur','Surabaya','Jakarta','Denpasar','Magelang'].includes(name);
-  if(!visible(p,x,y,11)||(!important&&collides(rects,x,y,3,3)))continue;
-  const size=Math.round(Math.min(18,13+p.s*.035));
-  const word=lettering(name,note(size)),dx=word.a+4,dy=word.b+4;
-  const options=[[x,y-dy],[x,y+dy],[x+dx,y],[x-dx,y]];
-  if(important)for(const off of [-21,21,-33,33])options.push([x,y+off],[x+dx,y+off],[x-dx,y+off]);
-  // A town keeps its first clear side. If it meets a pin or an edge,
-  // omit the name until that space clears instead of flipping it across the dot.
-  const side=p.sides.get(town);
-  for(const [i,[l,t]] of options.entries()){
-   if(side!==undefined&&side!==i)continue;
-   if(!fitWord(p,rects,word,l,t,ink))continue;
-   p.sides.set(town,i);
-   rects.push([x-3,y-3,x+3,y+3]);
-   c.fillStyle=ink;c.beginPath();c.arc(x,y,2,0,7);c.fill();break
-  }
- }
 }
 // Assign each rank a place once on the fitted chart. Every later camera
 // uses the same offsets, including when a neighbour leaves the viewport.
@@ -213,79 +197,68 @@ function pinPlan(p,rects){
   }
   if(!changed)break
  }
- const levels=[used.map(m=>[m.X-m.x,m.Y-m.y])];
- // At successive scales let each number return gradually to its own
- // site, resolving overlaps before interpolating between the two layouts.
- for(let z=1.2;z<1.2*5000/p.base;z*=1.2){
-  const offsets=levels.at(-1).map(([x,y])=>[x*.8,y*.8]);
-  for(let pass=0;pass<20;pass++){
-   let moved=false;
-   for(let i=0;i<used.length;i++)for(let j=0;j<i;j++){
-    const a=offsets[i],b=offsets[j];
-    const x=(used[i].x-used[j].x)*z+a[0]-b[0];
-    const y=(used[i].y-used[j].y)*z+a[1]-b[1];
-    const distance=Math.hypot(x,y);
-    if(distance>=span-.05||!distance)continue;
-    const f=(span-distance)*.51/distance;
-    a[0]+=x*f;a[1]+=y*f;b[0]-=x*f;b[1]-=y*f;moved=true
-   }
-   if(!moved)break
-  }
-  levels.push(offsets)
- }
- return {base:p.base,used,levels}
+ // A nonnegative dot product above guarantees that each pair only
+ // spreads apart as we zoom. Keep the leader constant in screen space.
+ return {base:p.base,pins:used.map(({s,x,y,X,Y})=>({s,dx:X-x,dy:Y-y}))}
 }
-function projectPins(p,rects,plan){
- const {base,used,levels}=plan;
- const step=Math.max(0,Math.log(p.s/base)/Math.log(1.2));
- const before=Math.min(Math.floor(step),levels.length-1),after=Math.min(before+1,levels.length-1);
- const mix=step-before;
- for(const [i,{s}] of used.entries()){
-  const [x,y]=project(p,s.lon,s.lat);
-  const [a,b]=levels[before][i],[u,v]=levels[after][i];
-  placePin(p,rects,s,x,y,x+a+(u-a)*mix,y+b+(v-b)*mix)
+function projectPins(p,plan,opacity=1,except=null){
+ for(const {s,dx,dy} of plan.pins){
+  if(s!==except)placePin(p,s,dx,dy,opacity)
  }
 }
-function placePin(p,rects,s,x,y,X,Y){
+function placePin(p,s,dx,dy,alpha){
+ const [x,y]=project(p,s.lon,s.lat),X=x+dx,Y=y+dy;
  const r=pinSize/2;
- if(!visible(p,X,Y,r+1)||collides(p.fixed,X,Y,r,r))return;
- rects.push([X-r-1,Y-r-1,X+r+1,Y+r+1]);
  if(!within.includes(s))return;
- if(Math.hypot(X-x,Y-y)>r){
-  segment(x,y,X,Y,'#383228ac',.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill()
+ const opacity=alpha*clearance(p,X,Y,r,r,2);
+ if(opacity<=0)return;
+ if(Math.hypot(dx,dy)>r){
+  c.save();c.globalAlpha=opacity;
+  segment(x,y,X,Y,'#383228ac',.83);c.beginPath();c.arc(x,y,1.6,0,Math.PI*2);c.fillStyle=ink;c.fill();
+  c.restore()
  }
- markers.push({s,X,Y});s.button.hidden=false;
- s.button.style.transform='translate('+Math.round(X-r)+'px,'+Math.round(Y-r)+'px)'
+ markers.push({s,X,Y});
+ s.button.style.opacity=opacity;
+ s.button.hidden=false;
+ s.button.style.transform='translate('+(X-r)+'px,'+(Y-r)+'px)'
 }
 let controls=[],single=false;
 const locator=$('#locator');
-function locateJava(p,rects){
+function placePins(p){
+ projectPins(p,p.plan);
+ if(!p.insetPlan)return;
+ const plan=p.insetPlan,ratio=p.s/plan.base;
  const group=within.filter(s=>s.isInset);
  const selected=active?.isInset?active:group.length===1?group[0]:null;
  if(selected){
-  const [x,y]=project(p,selected.lon,selected.lat);
-  placePin(p,rects,selected,x,y,x,y)
+  // Transfer an already visible number to its full leader before the
+  // other Java pins arrive, even when zoom reverses mid-transition.
+  const {dx,dy}=plan.pins.find(m=>m.s===selected);
+  const f=smooth((ratio-p.base/plan.base)/(1-p.base/plan.base));
+  placePin(p,selected,dx*f,dy*f,1);
+  if(f<1){
+   const [x,y]=project(p,selected.lon,selected.lat),r=pinSize/2+1;
+   p.fixed.push([x+dx*f-r,y+dy*f-r,x+dx*f+r,y+dy*f+r])
+  }
  }
+ if(ratio>=1){projectPins(p,plan,reveal(ratio,1,.19),selected);return}
  if(group.length<2)return;
  const [x,y]=project(p,110.55,-9.15);
  const width=150,height=36;
  const X=Math.max(p.left+width/2+3,Math.min(p.right-width/2-48,x)),Y=y+34;
- if(Y+height/2>p.bottom-3||Y-height/2<p.top+48||x<p.left||x>p.right)return;
+ const opacity=(1-reveal(ratio,.78,.28))*clearance(p,X,Y,width/2,height/2,6)*
+  smooth(Math.min(x-p.left,p.right-x)/12);
+ if(!opacity)return;
  p.showLocator=true;
- locator.style.transform='translate('+Math.round(X-width/2)+'px,'+Math.round(Y-height/2)+'px)';
+ locator.style.opacity=opacity;
+ locator.style.transform='translate('+(X-width/2)+'px,'+(Y-height/2)+'px)';
  const count=locator.querySelector('span');
  if(count.textContent!==String(group.length)){
   count.textContent=group.length;
   locator.setAttribute('aria-label','Show '+group.length+' monuments in Java and Bali')
  }
- segment(x,y,X,Y-height/2,red,1);
- rects.push([X-width/2-2,Y-height/2-2,X+width/2+2,Y+height/2+2])
-}
-function placePins(p,rects){
- projectPins(p,rects,p.plan);
- if(!p.insetPlan)return;
- if(p.s>=p.insetPlan.base)projectPins(p,rects,p.insetPlan);
- else locateJava(p,rects)
+ c.save();c.globalAlpha=opacity;segment(x,y,X,Y-height/2,red,1);c.restore();
+ p.fixed.push([X-width/2-2,Y-height/2-2,X+width/2+2,Y+height/2+2,opacity])
 }
 function paint(p,prepare=false){
  const {top,bottom,left,right,detail}=p;
@@ -293,7 +266,7 @@ function paint(p,prepare=false){
  c.save();c.beginPath();c.rect(left,top,width,height);c.clip();
  const rects=controls.slice();
  paintWater(p,rects,prepare);
- const fixedStart=rects.length;
+
  if(mode==='all'&&(!single||!detail)&&(detail||h>=410)){
   const size=Math.round(Math.min(38,Math.max(25,w*.036)));
   const title=lettering(detail?'Java & Bali':'Monumental Indonesia',hand(detail?size*.9:size));
@@ -315,15 +288,15 @@ function paint(p,prepare=false){
   const len=km/111*p.s,l=left+12,b=bottom-18;
   const scale=lettering(km+' km',note(13));
   const middle=Math.max(l+len/2,left+scale.a+4);
-  rects.push([left,b-22,Math.max(l+len+8,middle+scale.a),bottom]);
+  rects.push([left,b-22,l+Math.min(120,w*.18)+8,bottom]);
   segment(l,b,l+len,b,ink,1.2);
   for(let i=0;i<=4;i++)segment(l+len*i/4,b-4,l+len*i/4,b+1,ink,1);
   inscribe(scale,middle,b-12)
  }
  if(prepare)p.plan=pinPlan(p,rects);
  else{
-  p.fixed=controls.concat(rects.slice(fixedStart));
-  placePins(p,rects);paintWords(p,rects)
+  p.fixed=rects;
+  placePins(p);paintWords(p)
  }
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
 }
@@ -338,12 +311,12 @@ function draw(){
  glaze();
  updateZoom();
  const visiblePins=new Set(markers.map(m=>m.s));
- for(const s of sites)s.button.hidden=!visiblePins.has(s);
+ for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true;
 }
 function queueDraw(){
  hideTip();if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw()})
 }
-const cameras=new Map();
+const cameras=new Map(),layouts=new Map();
 function saveCamera(){
  return {mode,current,panes:panes.map(({x,y,z})=>({x,y,z}))}
 }
@@ -353,7 +326,7 @@ function updateZoom(){
  $('#zoomLevel').dataset.pane=panes.length===2?(current?'lower':'upper'):''
 }
 function measure(saved={panes,current}){
- hideTip();
+ stopMotion();hideTip();
  w=frame.clientWidth;h=frame.clientHeight;
  // The tabs and zoom stack change size with the panel layout, even when
  // two breakpoints happen to leave the same width for the chart.
@@ -375,8 +348,8 @@ function measure(saved={panes,current}){
   const p={top,bottom,left:margin,right:w-margin,mx:detail?w/2-20:w/2,my:(top+bottom+extra-9)/2,
     base:Math.max(2,base),x:detail?110.55:118.1,y:detail?-7.47:-2.7,z:1,detail};
   // Leave room below Java for its button even on short landscape screens.
-  if(single&&!detail)p.my=Math.min(p.my,bottom-57-6.45*p.base);
-  p.s=p.base;p.sides=new Map();
+  if(single&&!detail)p.my=Math.min(p.my,bottom-59-6.45*p.base);
+  p.s=p.base;
   paint(p,true);return p
  }
  if(mode==='all'&&single){
@@ -384,13 +357,22 @@ function measure(saved={panes,current}){
   main.insetPlan=pane(true,margin,h-margin).plan;
   panes=[main]
  }else panes=mode==='all'?[pane(false,margin,cut-2),pane(true,cut+2,h-margin)]:[pane(true,margin,h-margin)];
+ for(const p of panes){
+  // Java and Yogyakarta share a fitted layout, even when their cameras differ.
+  const key=JSON.stringify([pinSize,p.detail,p.base,p.insetPlan?.base,
+    ...[p.plan,p.insetPlan].flatMap(plan=>plan?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
+  if(!layouts.has(key)){
+   if(layouts.size===3)layouts.delete(layouts.keys().next().value);
+   layouts.set(key,planNames(p))
+  }
+  p.names=layouts.get(key)
+ }
  current=Math.min(saved.current??0,panes.length-1);
  if(saved.panes?.length){
   panes.forEach((p,i)=>{
    const old=saved.panes[i];
    if(old){
     position(p,old.x,old.y,old.z);
-    if(old.sides&&old.base===p.base)p.sides=old.sides
    }
   })
  }else if(mode==='yogya'){
@@ -399,7 +381,7 @@ function measure(saved={panes,current}){
  draw()
 }
 function switchView(view,reset=false){
- if(view!==mode&&panes.length)cameras.set(mode,{panes,current});
+ if(view!==mode&&panes.length)cameras.set(mode,saveCamera());
  mode=view;hideTip();
  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)));
  measure(reset?{}:cameras.get(mode)||{})
@@ -418,14 +400,44 @@ function position(p,x,y,z){
 function move(p,x,y,z){
  position(p,x,y,z);queueDraw()
 }
+// Ease discrete wheel and keyboard steps in log scale. Interpolating
+// projected translations keeps the place beneath the pointer fixed.
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let motion=0,goal=null,lastTick=0;
+function stopMotion(){
+ if(motion)cancelAnimationFrame(motion);
+ motion=0;goal=null;lastTick=0
+}
+function tick(time){
+ const dt=lastTick?time-lastTick:16;
+ lastTick=time;
+ const {p,x,y,z}=goal;
+ const delta=Math.log(z/p.z);
+ const done=reduceMotion.matches||dt>400||(Math.abs(delta)<.00045&&Math.hypot(x-p.x,y-p.y)*p.s<.4);
+ const ease=1-Math.exp(-dt/48);
+ const next=done?z:p.z*Math.exp(delta*ease);
+ const f=done?1:Math.abs(z-p.z)<1e-9?ease:(next-p.z)/(z-p.z)*z/next;
+ position(p,p.x+(x-p.x)*f,p.y+(y-p.y)*f,next);
+ if(done)stopMotion();else motion=requestAnimationFrame(tick);
+ draw()
+}
 function stepZoom(factor,x,y){
  const p=panes[current];
  x??=p.mx;y??=p.my;
- const z=Math.min(5000/p.base,Math.max(1,p.z*factor));
- const k=1/p.s-1/(z*p.base);
- move(p,p.x+(x-p.mx)*k,p.y-(y-p.my)*k,z)
+ if(goal&&goal.p!==p)stopMotion();
+ const start=goal||p;
+ const z=Math.min(5000/p.base,Math.max(1,start.z*factor));
+ if(z===start.z)return;
+ const k=(1/start.z-1/z)/p.base;
+ goal={p,detail:p.detail,base:p.base};
+ position(goal,start.x+(x-p.mx)*k,start.y-(y-p.my)*k,z);
+ hideTip();
+ if(reduceMotion.matches){
+  position(p,goal.x,goal.y,z);stopMotion();queueDraw()
+ }else if(!motion)motion=requestAnimationFrame(tick)
 }
 function panArrow(key){
+ stopMotion();
  const p=panes[current];
  move(p,p.x+({ArrowRight:1,ArrowLeft:-1}[key]||0)*w*.12/p.s,p.y+({ArrowUp:1,ArrowDown:-1}[key]||0)*h*.12/p.s,p.z)
 }
@@ -438,7 +450,7 @@ function baseline(){
 frame.addEventListener('pointerdown',e=>{
  if(!panes.length||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
  const xy=local(e);
- if(!pointers.size){current=paneAt(xy[1]);updateZoom();dragged=false}
+ if(!pointers.size){stopMotion();current=paneAt(xy[1]);updateZoom();dragged=false}
  pointers.set(e.pointerId,xy);gesture=baseline();
  if(pointers.size>1)dragged=true
 });
@@ -469,6 +481,7 @@ locator.onclick=()=>{switchView('java',true);$('#views [data-view=java]').focus(
 frame.addEventListener('monumentchange',()=>{if(single&&mode==='all')draw()});
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
 document.addEventListener('DOMContentLoaded',async()=>{
+ preparePeaks();
  await Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  const centre=document.createElement('button');centre.id='centre';centre.setAttribute('aria-label','Centre on map');
  centre.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
@@ -476,9 +489,16 @@ document.addEventListener('DOMContentLoaded',async()=>{
  centre.onclick=()=>{
   switchView(active.isInset?'java':'all');
   current=0;
-  const p=panes[0];move(p,active.lon,active.lat,Math.min(1500,Math.max(300,w))/p.base)
+  const p=panes[0],{dx,dy}=p.plan.pins.find(m=>m.s===active);
+  const scale=Math.min(1500,Math.max(300,w));
+  move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
  };
- const resize=new ResizeObserver(()=>measure());
+ const resize=new ResizeObserver(()=>{
+  if(frame.clientWidth!==w||frame.clientHeight!==h||['#views','.zoom','.map-actions'].some((sel,i)=>{
+   const r=$(sel).getBoundingClientRect(),old=controls[i];
+   return Math.abs(old[2]-old[0]-6-r.width)>.1||Math.abs(old[3]-old[1]-6-r.height)>.1
+  }))measure()
+ });
  for(const el of [frame,$('#views'),$('.zoom')])resize.observe(el);
  if(returning?.view){
   cameras.set(returning.view.mode,returning.view);
