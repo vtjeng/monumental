@@ -115,15 +115,39 @@ function paintLand(p){
  }
  c.restore()
 }
+// The extent in tools/archipelago.py closes neighbouring countries with
+// straight segments. On tall or very wide sheets the cuts can be visible.
+// Run the ink out over the last five degrees, before ruling the bearings.
+function fadeSurveyEdges(p){
+ const {left,right,top,bottom,s}=p;
+ const [west,north]=project(p,82,21),[east,south]=project(p,156,-24);
+ const span=5*s;
+ function edge(x,y,dx,dy){
+  const fade=c.createLinearGradient(x,y,x+dx,y+dy);
+  fade.addColorStop(0,paper);
+  fade.addColorStop(.12,paper);
+  fade.addColorStop(.5,paper+'90');
+  fade.addColorStop(1,paper+'00');
+  c.fillStyle=fade;
+  c.fillRect(dx?x-Math.sign(dx)*2:left,dy?y-Math.sign(dy)*2:top,
+             dx?dx+Math.sign(dx)*2:right-left,dy?dy+Math.sign(dy)*2:bottom-top)
+ }
+ if(west+span>left)edge(west,top,span,0);
+ if(east-span<right)edge(east,top,-span,0);
+ if(north+span>top)edge(left,north,0,span);
+ if(south-span<bottom)edge(left,south,0,-span)
+}
 function paintWater(p,rects=[],prepare=false){
  const {left,right,top,bottom,s}=p;
  const rose=!p.detail&&mode==='all';
  const [[x,y],second]=p.poles.map(([lon,lat])=>project(p,lon,lat));
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
+ if(!prepare){paintLand(p);fadeSurveyEdges(p)}
  // The compass lines share the chart's projection. Ink spreads a
  // little as the paper enlarges, then recedes behind local lettering.
  const scale=s/p.base,weight=Math.min(1.5,scale**.24);
- c.save();c.globalAlpha=.65-.4*reveal(scale,1,6);
+ c.save();c.globalCompositeOperation='multiply';
+ c.globalAlpha=.65-.4*reveal(scale,1,6);
  const tint=color=>rulingInk(c,color,x,y,s/110);
  const ordinary=tint('#81501f51'),cardinal=tint('#b83b1e66');
  for(const [a,b] of [[x,y],second]){
@@ -134,7 +158,6 @@ function paintWater(p,rects=[],prepare=false){
   }
  }
  c.restore();
- if(!prepare)paintLand(p);
  if(!prepare)paintRelief(p);
  const frameOpacity=p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):1-reveal(p.z,1,.22);
  if(rose&&frameOpacity>0){
