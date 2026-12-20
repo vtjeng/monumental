@@ -58,6 +58,40 @@ assert(curves>10000&&p95<45,'the close-up lost its source bends');
 assert(worst<=.150001,'coarse line strays from the sampled bends');
 for(const i of [2,3,4,5])assert(paths[i].some(l=>l.p.bends>0),'angular rivers or roads');
 
+// Sample the drawn strokes on either side of each Bali confluence.
+// The chart stores negated latitude. Allow .002 degrees for curved bends.
+function riverAt(x,y){
+ const hits=[2,4].filter(layer=>paths[layer].some(({p:{points},l,r,t,b})=>{
+  if(x<l-.002||x>r+.002||y<t-.002||y>b+.002)return false;
+  for(let i=2;i<points.length;i+=2){
+   const u=x-points[i-2],v=y-points[i-1],dx=points[i]-points[i-2],dy=points[i+1]-points[i-1];
+   const f=Math.max(0,Math.min(1,(u*dx+v*dy)/(dx*dx+dy*dy||1)));
+   if(Math.hypot(u-dx*f,v-dy*f)<.002)return true
+  }
+ }));
+ assert.equal(hits.length,1,'missing or duplicate river '+x+', '+y);
+ return hits[0]
+}
+const trunk=2,minor=4;
+// The heavy pen can continue through a fork but must never split.
+const degree=new Map();
+for(const {p:{points}} of paths[trunk]){
+ for(const j of [0,points.length-2]){
+  const key=points[j]+','+points[j+1];
+  degree.set(key,(degree.get(key)||0)+1);
+  assert(degree.get(key)<=2,'multiple heavy branches at '+key)
+ }
+}
+for(const [name,a,b,c,expected] of [
+ ['Balian',[115.01426,8.38631],[114.96628,8.39712],[114.98291,8.48170],[minor,minor,minor]],
+ ['Petanu',[115.32189,8.38309],[115.28214,8.44722],[115.28852,8.55220],[minor,minor,trunk]],
+ ['Bunbun',[115.40414,8.41644],[115.37813,8.37868],[115.36533,8.51579],[minor,minor,trunk]],
+ // Follow the Ayung through the fork even though the Siap arm is longer.
+ ['Ayung',[115.23595,8.35213],[115.25398,8.37787],[115.21517,8.54581],[trunk,minor,trunk]]
+]){
+ assert.deepEqual([a,b,c].map(p=>riverAt(...p)),expected,name+' upstream arms and receiving river')
+}
+
 // Ray crossings on the detailed coast. This also catches a missing island
 // (previously Banda Neira) without tying the test to its index in a file.
 for(const site of sites){

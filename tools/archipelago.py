@@ -11,7 +11,8 @@ from urllib.request import urlopen
 
 import shapefile
 from shore import shorelines
-from shapely import MultiLineString, MultiPoint, box, line_merge, prepare
+from river_order import reaches, main_stems
+from shapely import LineString, MultiLineString, MultiPoint, box, line_merge, prepare
 from shapely.geometry import shape
 
 root = Path(sys.argv[1])
@@ -80,7 +81,7 @@ for island in additions:
 url = ('https://services.arcgis.com/ue9rwulIoeLEI9bj/ArcGIS/rest/services/'
        'Indonesia_Hydrology_WFL1/FeatureServer/1/query?where=1%3D1&outFields=FID,Nama,Orde,NAME_0'
        '&returnGeometry=true&outSR=4326&geometryPrecision=5&f=json&orderByFields=FID')
-# Rejoin touching reaches of the same watercourse before thinning.
+# Keep the original connections until the two pen weights are assigned.
 # Numeric values in Nama are codes, not river names.
 rivers = defaultdict(list)
 for offset in range(0,12264,2000):
@@ -97,7 +98,14 @@ for offset in range(0,12264,2000):
         raise ValueError(f'Unexpected river batch at {offset}')
     for feature in batch['features']:
         name = feature['attributes']['Nama'].strip()
-        rivers['' if name.isdigit() else name].extend(feature['geometry']['paths'])
+        for line in feature['geometry']['paths']:
+            rivers['' if name.isdigit() else name].append(list(map(tuple,line)))
+
+# Use name-merged lengths for coverage and captions only. Keep all
+# endpoints so two unnamed feeders can never count as one long river.
+ends = {p for lines in rivers.values() for line in lines for p in (line[0],line[-1])}
+channels = []
+visible = set()
 # Keep one legible stretch per named river in the areas around monuments.
 # Prefer gentle bends. The name follows the local tangent of the drawn line.
 captions = []
@@ -105,10 +113,11 @@ for name, lines in rivers.items():
     best = None
     for part in parts(line_merge(MultiLineString(lines))):
         near, detail = local.intersects(part), java.intersects(part)
+        start = len(channels)
+        channels.extend((name,reach) for reach in reaches(part,ends))
         if not near and not detail and (not name or part.length < .20): continue
         if part.length < .015: continue
-        major = part.length > (.28 if detail else .65)
-        add(2 if major else 4,part,.00035 if near else .0007 if detail else .001)
+        visible.update(range(start,len(channels)))
         if not (name and (near or detail)) or part.length < .04:
             continue
         for i in range(1,10):
@@ -123,6 +132,15 @@ for name, lines in rivers.items():
                 best = score, [name,round(p.x,4),round(p.y,4),round(angle,3)]
     if best:
         captions.append(best[1])
+
+shores = [LineString([(x/100000,y/100000) for x,y in line]) for line in out[1]]
+trunks = main_stems(channels,shores,java)
+# Keep the short connectors too, all the way to the mouth.
+for i in sorted(visible | trunks):
+    _,part = channels[i]
+    tolerance = .00035 if local.intersects(part) else .0007 if java.intersects(part) else .001
+    add(2 if i in trunks else 4,part,tolerance)
+
 # At a junction the end of one stroke must meet the others exactly.
 # A vertex with the same two neighbours on either side of a border can
 # take the same bend in both rings, even if the winding is reversed.
