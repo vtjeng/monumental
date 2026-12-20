@@ -39,6 +39,13 @@ def drag(page,session,cancel=False):
             Math.abs(panel.getBoundingClientRect()[axis]-p)<=1 &&
             Math.abs(frame.getBoundingClientRect()[axis]-m)<=1""",arg=[axis,panel+delta,chart-delta])
     box=grip.bounding_box()
+    edge=page.locator('#map').bounding_box()
+    if session:
+        assert abs(box['x']+box['width']/2-edge['x']-edge['width']/2)<1
+        assert abs(box['y']-edge['y']-edge['height'])<1
+    else:
+        assert abs(box['y']+box['height']/2-edge['y']-edge['height']/2)<1
+        assert abs(box['x']+box['width']-edge['x'])<1
     x,y=box['x']+box['width']/2,box['y']+box['height']/2
     if session:
         touch('Start',[dict(x=x,y=y)])
@@ -49,20 +56,24 @@ def drag(page,session,cancel=False):
         page.mouse.move(x+56,y,steps=3)
     check_size(56)
     if page.locator('#map[data-ready]').count():
-        # The preview must keep the drawing and its pins in register without
-        # recalculating the map for every intermediate pointer position.
+        # The sheet fills the pane even when the aspect ratio changes.
+        # A scaled screenshot would expose empty bands on two sides.
         page.wait_for_function("""()=>{
-            const ink=canvas.getBoundingClientRect(), pins=$('#markers').getBoundingClientRect();
-            return (w!==frame.clientWidth || h!==frame.clientHeight) &&
-                Math.abs(ink.width-ink.height*w/h)<1 &&
-                ['x','y','width','height'].every(key=>Math.abs(ink[key]-pins[key])<1)
+            const box=frame.getBoundingClientRect(), ink=canvas.getBoundingClientRect();
+            const pins=$('#markers').getBoundingClientRect();
+            return frame.hasAttribute('data-resizing') && w===frame.clientWidth && h===frame.clientHeight &&
+                ['x','y','width','height'].every(k=>Math.abs(ink[k]-box[k])<1 && Math.abs(ink[k]-pins[k])<1)
         }""")
+        during=page.evaluate('typeof sheet==="undefined" ? scale : sheet.s')
     if session:
         touch('Cancel' if cancel else 'End',[])
     else:
         if cancel:page.keyboard.press('Escape')
         page.mouse.up()
     check_size(0 if cancel else 56)
+    if page.locator('#map[data-ready]').count():
+        page.wait_for_function('!frame.hasAttribute("data-resizing")')
+        if not cancel:assert page.evaluate('typeof sheet==="undefined" ? scale : sheet.s')==during
 
 def delayed_map(page, url, resource, session):
     held=[]
@@ -78,6 +89,7 @@ def delayed_map(page, url, resource, session):
     page.locator('#map[data-ready]').wait_for()
     assert page.evaluate('[w,h]')==size
     assert page.locator('#map [role=status]').is_hidden()
+    assert not page.locator('#expand,.map-actions').count()
     assert page.locator(f'.pin.on[data-rank="{rank}"]').count()==1
     assert page.locator('.paging span').inner_text()==f'2 of {count}'
     assert page.locator('#monument').inner_text()==name and page.url==selected
@@ -105,6 +117,7 @@ def detail_resize(page):
         const original=draw,write=inscribe;
         let towns;
         window.paints=[];
+        window.restoreDrawing=()=>{draw=original;inscribe=write};
         inscribe=(...args)=>{
             if(args.at(-1)?.dot)towns++;
             return write(...args)
@@ -117,12 +130,58 @@ def detail_resize(page):
         const key=grip.getAttribute('aria-orientation')==='vertical'?'ArrowLeft':'ArrowDown';
         for(let i=0;i<3;i++)grip.dispatchEvent(new KeyboardEvent('keydown',{key}))
     }""")
-    page.wait_for_function("""paints.length && w===frame.clientWidth && h===frame.clientHeight
+    page.wait_for_function("""paints.length && !frame.hasAttribute('data-resizing') && w===frame.clientWidth && h===frame.clientHeight
         && frame.hasAttribute('data-painted')""")
+    page.evaluate('restoreDrawing()')
     paints=page.evaluate('paints')
     assert len({(w,h) for w,h,_ in paints})==1,paints
     assert all(count>0 for _,_,count in paints),paints
     assert page.evaluate('saveCamera()')==camera
+
+def check_views(page,mobile):
+    def choose(view):
+        button=page.locator(f'#views [data-view={view}]')
+        if mobile:button.tap()
+        else:button.click()
+        page.wait_for_function("!motion && frame.hasAttribute('data-painted')")
+        assert button.get_attribute('aria-pressed')=='true'
+
+    # Start with reduced motion. No intermediate view should be drawn.
+    page.evaluate("""()=>{
+        const render=draw;
+        window.scales=[];
+        draw=()=>{render();scales.push(sheet.s)}
+    }""")
+    choose('all')
+    assert len(set(page.evaluate('scales')))==1
+    home=page.evaluate('saveCamera()')
+    page.emulate_media(reduced_motion='no-preference')
+    for view,direction in [('java',1),('yogya',1),('all',-1)]:
+        page.evaluate('scales=[sheet.s]')
+        choose(view)
+        scales=page.evaluate('scales')
+        assert len(set(scales))>2 and all((b-a)*direction>=-1e-6 for a,b in zip(scales,scales[1:])),scales
+        assert page.evaluate('sheet.detail')==(view!='all')
+    assert page.evaluate('saveCamera()')==home
+
+    # Retarget during the zoom. The first new frame must begin at the
+    # current scale. The pending zoom must never overwrite the last click.
+    page.evaluate("""()=>{
+        const start=sheet.s;
+        $('[data-view=yogya]').click();
+        window.reversed=false;
+        function reverse(){
+            if(sheet.s<=start*1.2){requestAnimationFrame(reverse);return}
+            const before=sheet.s;
+            $('[data-view=all]').click();
+            window.sameScale=before===sheet.s;
+            window.reversed=true
+        }
+        requestAnimationFrame(reverse)
+    }""")
+    page.wait_for_function("reversed && !motion && frame.hasAttribute('data-painted')")
+    assert page.evaluate('sameScale && !journey && !sheet.java')
+    assert page.evaluate('saveCamera()')==home
 
 def check_responsive(browser,url):
     for volume,resource in [('india','geometry.js'),('indonesia','coasts.js')]:
@@ -137,7 +196,9 @@ def check_responsive(browser,url):
                 session=page.context.new_cdp_session(page) if mobile else None
                 delayed_map(page,url+volume+'/',resource,session)
                 live_resize(page,session)
-                if volume=='indonesia':detail_resize(page)
+                if volume=='indonesia':
+                    detail_resize(page)
+                    check_views(page,mobile)
                 assert not errors,errors
                 print(volume,width,'delayed map and live resize passed')
             finally:

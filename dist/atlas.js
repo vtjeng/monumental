@@ -83,7 +83,7 @@ function baseline(){
 }
 function local(evt){const box=frame.getBoundingClientRect();return [evt.clientX-box.left,evt.clientY-box.top]}
 frame.addEventListener('pointerdown',evt=>{
- if(!readyToPrint||evt.target.closest('.zoom,.map-actions')||evt.button!==0)return;
+ if(!readyToPrint||evt.target.closest('.zoom')||evt.button!==0)return;
  if(!pointers.size){stopMotion();dragged=false}
  pointers.set(evt.pointerId,local(evt));gesture=baseline();
  if(pointers.size>1)dragged=true;
@@ -135,9 +135,11 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>
   }
  }
  sizeMap();
+ // Keep a narrow margin for the first drag, while local pen paths warm.
+ const pad=Math.round(40*dpr);
  const ink=inkWorker&&new Promise(resolve=>{
   firstInk=resolve;
-  requestInk({x:cx,y:cy,z:level});
+  requestInk({x:cx,y:cy,z:level},pad);
   // A stalled worker must not block a usable map indefinitely.
   setTimeout(()=>{if(firstInk)useLocalInk()},2000)
  });
@@ -156,7 +158,7 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>
   }
  }
  const image=await ink;
- if(image)openingLines={w,h,dpr,cx,cy,level,image};
+ if(image)openingLines={w,h,dpr,cx,cy,level,scale,width:w+2*pad/dpr,height:h+2*pad/dpr,image};
  readyToPrint=true;
  if(w===frame.clientWidth&&h===frame.clientHeight)draw();
  else measure();

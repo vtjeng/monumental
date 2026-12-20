@@ -298,16 +298,20 @@ function planNames(p){
  names.sort((a,b)=>a.start-b.start);
  return {names,extend}
 }
-function paintWords(p){
+function paintWords(p,view=p,opacity=1){
+ if(!opacity)return;
  c.save();c.imageSmoothingQuality='high';
- for(const item of p.previousNames||p.names){
+ // When width limits the fit, previously fitted names still belong
+ // on the sheet even if the new scale is just below their old threshold.
+ const base=view.previousBase??view.base;
+ for(const item of view.previousNames||view.names){
   const {start,lon,lat,dx,dy,word,color,dot,end}=item;
-  if(start>p.s)break;
+  if(start>Math.max(base,p.s))break;
   if(end<5000&&p.s>=end)continue;
   const l=p.mx+(lon-p.x)*p.s+dx,t=p.my+(p.y-lat)*p.s+dy;
   if(!visible(p,l,t))continue;
   const x=l-dx,y=t-dy;
-  let alpha=start<=p.base?1:reveal(p.s,start);
+  let alpha=opacity*(start<=base?1:reveal(p.s,start));
   if(item.site){
    const button=item.site.button;
    if(!markers.some(m=>m.s===item.site))continue;

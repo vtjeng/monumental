@@ -63,7 +63,7 @@ function mapBlocks(){
   return rulerWidth?furnitureCache.all:blocks
  }
  const blocks=[];
- for(const selector of fold?['.zoom','.map-actions']:['#key','#titleBlock','.zoom','.map-actions']){
+ for(const selector of fold?['.zoom']:['#key','#titleBlock','.zoom']){
   const el=$(selector);
   if(!el?.offsetWidth||el.style.visibility==='hidden')continue;
   const {offsetLeft:x,offsetTop:y,offsetWidth:W,offsetHeight:H}=el;
@@ -612,6 +612,7 @@ function composeNames(inBatches=false){
    sheet.pending=true;
    function batch(){
     if(words!==sheet)return;
+    if(resizePlan){setTimeout(batch,80);return}
     const end=performance.now()+4;
     c.save();
     let done;
@@ -709,10 +710,10 @@ function printNames(){
  // Downsample the engraved strokes with a wider kernel. Bilinear sampling
  // drops parts of thin serifs on 1× screens when reducing the 3× type.
  c.imageSmoothingQuality='high';
- const t=level/ratio,blocks=mapBlocks();
+ const t=level/inkRatio(level),blocks=mapBlocks();
  for(const item of words){
   if(item.t>t)break;
-  const x=item.x*level+tx,y=item.y*level+ty;
+  const x=item.x*layoutZoom+tx,y=item.y*layoutZoom+ty;
   const u=(item.dx||0)*ratio,v=(item.dy||0)*ratio;
   if(item.dot){
    const pad=(item.W+item.fs)*ratio/2+4;

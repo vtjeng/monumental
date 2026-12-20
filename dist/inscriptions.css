@@ -55,7 +55,7 @@ footer .contents,footer #about{flex:1;width:auto;white-space:nowrap;gap:6px;font
 @media(hover:hover){.contents:hover{color:var(--madder);text-decoration:underline;text-underline-offset:3px}}
 
 #zoomLevel{display:block;font:600 12px/19px Source,serif;text-align:center;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--rule)}
-.zoom button,.map-actions button{position:relative}
+.zoom button{position:relative}
 button.hint::before{content:attr(aria-label);position:absolute;right:calc(100% + 7px);top:50%;transform:translateY(-50%);background:var(--paper);border:1px solid var(--line);padding:5px 8px;white-space:nowrap;font-size:.9rem;color:var(--ink);pointer-events:none}
 #map .pin.on{z-index:4;box-shadow:0 0 0 1.5px white,0 0 0 3px var(--ink)}
 #map:not([data-ready]) #views{visibility:hidden}

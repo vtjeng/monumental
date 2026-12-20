@@ -106,7 +106,7 @@ def check_splitter(p,touch=None):
     assert divider.get_attribute('aria-orientation')==('horizontal' if touch else 'vertical')
     axis='height' if touch else 'width'
     def sizes():
-        p.wait_for_function('w===frame.clientWidth && h===frame.clientHeight')
+        p.wait_for_function('!frame.hasAttribute("data-resizing") && w===frame.clientWidth && h===frame.clientHeight')
         return [p.locator(id).bounding_box()[axis] for id in ['#panel','#map']]
     initial=sizes()
     camera=p.evaluate('saveCamera()')
@@ -288,7 +288,7 @@ def check_lettering(page):
     page.wait_for_selector('#map[data-painted]')
     conflicts=page.evaluate("""()=>{
         const frameBox=frame.getBoundingClientRect(),boxes=[],bad=[];
-        for(const el of frame.querySelectorAll('#views,.zoom,.map-actions,#locator:not([hidden]),.pin:not([hidden])')){
+        for(const el of frame.querySelectorAll('#views,.zoom,#locator:not([hidden]),.pin:not([hidden])')){
             const r=el.getBoundingClientRect();
             boxes.push([r.left-frameBox.left,r.top-frameBox.top,r.right-frameBox.left,
                         r.bottom-frameBox.top,el.id||el.textContent])
@@ -407,12 +407,13 @@ def check(browser,url):
     for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
-        p.wait_for_function('w===frame.clientWidth && h===frame.clientHeight')
+        p.wait_for_function('!frame.hasAttribute("data-resizing") && w===frame.clientWidth && h===frame.clientHeight')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
         ranks=set()
         for view,count in [('all',9),('java',41)]:
             if view=='java':
                 p.locator('#locator').press('Enter')
+                p.wait_for_function('!motion')
             assert p.locator('#views [aria-pressed=true]').get_attribute('data-view')==view
             assert p.evaluate('sheet.bottom-sheet.top > h*.85')
             buttons=p.locator('.pin:visible')
@@ -425,6 +426,7 @@ def check(browser,url):
             ranks.update(buttons.evaluate_all("pins=>pins.map(b=>+b.dataset.rank)"))
         assert ranks==set(range(1,51))
         p.locator('[data-view=all]').click()
+        p.wait_for_function('!motion')
         if width==1360:
             print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
         if width in (390,1360):
@@ -489,6 +491,7 @@ def check(browser,url):
     proof.close()
     p.keyboard.press('Escape')
     p.locator('#locator').click()
+    p.wait_for_function('!motion')
     assert p.evaluate('mode==="java" && sheet.z===1')
     pin=p.locator('.pin[data-rank="1"]')
     before=pin.bounding_box()
