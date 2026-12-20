@@ -8,15 +8,6 @@ let dragged=false,mode='all',panes=[],current=0,gesture,scheduled=0;
 const pointers=new Map();
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
-const paths=coasts.map(group=>group.map((line,index)=>{
- const p=new Path2D();let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
- for(let i=0;i<line.length;i+=2){
-  const x=line[i]/1000,y=-line[i+1]/1000;
-  if(i)p.lineTo(x,y);else p.moveTo(x,y);
-  l=Math.min(x,l);r=Math.max(x,r);t=Math.min(y,t);b=Math.max(y,b)
- }
- return {p,l,r,t,b,index}
-}));
 const ranges=[
  [96,4.7,97,3.6,98,2.6,98.9,1,99.8,.1,100.5,-.5,101.3,-1.7,102.6,-3.3,104.1,-4.8],
  [106.74,-6.72,107.1,-6.78,107.58,-6.77,107.73,-7.31,108.4,-6.89,109.22,-7.24,109.92,-7.22,110.07,-7.38,110.44,-7.46,110.44,-7.54,111.19,-7.63,111.76,-7.81,112.3,-7.93,112.59,-7.76,112.92,-7.94,112.92,-8.11,113.57,-7.98,114.05,-8.13,114.24,-8.06,115.38,-8.24,115.5,-8.34,116.46,-8.42,118,-8.24,120.7,-8.8,121.8,-8.77,122.78,-8.6],
@@ -67,27 +58,31 @@ function paintLand(p){
  }
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
  c.lineJoin='round';
+ const scale=2**Math.ceil(Math.log2(s)),accent=reveal(s,48,2);
+ const west=p.x+(p.left-mx-12)/s,east=p.x+(p.right-mx+12)/s;
+ const north=-p.y+(p.top-my-12)/s,south=-p.y+(p.bottom-my+12)/s;
  for(const [group,items] of paths.entries()){
   const opacity=group<2?1:reveal(s,[0,0,24,105,165,360][group],.55);
   if(!opacity)continue;
   c.globalAlpha=opacity;
   for(const a of items){
-   if(a.l>p.x+w/s||a.r<p.x-w/s||a.t>-p.y+h/s||a.b< -p.y-h/s)continue;
+   if(a.l>east||a.r<west||a.t>south||a.b<north)continue;
+   const {p:path}=atScale(a,scale);
    if(group===3||group===5){
-    c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(a.p);
-    c.strokeStyle='#fff8ea';c.lineWidth=(group===3?1:.68)/s;c.stroke(a.p);continue
+    c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(path);
+    c.strokeStyle='#fff8ea';c.lineWidth=(group===3?1:.68)/s;c.stroke(path);continue
    }
    if(group===2||group===4){
     c.strokeStyle=group===2?'#346767cf':'#437b79ae';
-    c.lineWidth=(group===2?1.2+.7*reveal(s,140,.95):1)/s;c.stroke(a.p);continue
+    c.lineWidth=(group===2?1.2+.7*reveal(s,140,.95):1)/s;c.stroke(path);continue
    }
    // Leave the same parchment visible on either side of the shore.
-   const vermilion=a.r-a.l<3&&a.index%4===0;
+   const {vermilion}=a;
    if(group){
     for(const layer of p.washes){
      const alpha=layer.unit===unit?1-blend:blend;
      if(!alpha)continue;
-     const {ribbon,dots}=layer.shapes[a.index]??=wash(coasts[group][a.index],a.index,layer.unit);
+     const {ribbon,dots}=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
      c.globalAlpha=alpha;
      c.fillStyle=vermilion?'#b6382280':'#547645a8';
      c.fill(ribbon,'evenodd');
@@ -95,11 +90,17 @@ function paintLand(p){
     }
     c.globalAlpha=1
    }
-   c.strokeStyle=!group?'#794b263d':vermilion?'#c3432136':'#4b662a38';
-   c.lineWidth=(group?Math.min(5.2,2.2+s*.14):1.8)/s;c.stroke(a.p);
-   c.strokeStyle=!group?'#84633e73':vermilion?'#bb4823c9':'#567847be';
-   c.lineWidth=(group?Math.min(2.7,1+s*.08):1.2)/s;c.stroke(a.p);
-   c.strokeStyle=group?'#36291d':'#503824';c.lineWidth=(group?.84:.57)/s;c.stroke(a.p)
+   if(accent){
+    c.globalAlpha=accent;
+    c.strokeStyle=!group?'#794b263d':vermilion?'#c3432136':'#4b662a38';
+    c.lineWidth=(group?5.2:1.8)/s;c.stroke(path);
+    c.globalAlpha=1
+   }
+   if(group){
+    c.strokeStyle=vermilion?'#bb4823c9':'#567847be';
+    c.lineWidth=Math.min(2.7,1.15+s*.08)/s;c.stroke(path)
+   }
+   c.strokeStyle=group?'#36291d':'#66472b';c.lineWidth=(group?.84:.85)/s;c.stroke(path)
   }
  }
  c.restore()
@@ -301,20 +302,31 @@ function paint(p,prepare=false){
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
 }
 function inset(){return w<=600?6:11}
-function draw(){
+function draw(only){
  if(!w||!h)return;
- markers=[];panes[0].showLocator=false;
- c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
- const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
- for(const p of panes)paint(p);
- locator.hidden=!panes[0].showLocator;
- glaze();
+ // A gesture on one sheet leaves every pixel and marker of the other alone.
+ if(panes.length===2&&panes.includes(only)){
+  markers=markers.filter(m=>m.s.isInset!==only.detail);
+  c.save();c.beginPath();c.rect(only.left-1,only.top-1,only.right-only.left+2,only.bottom-only.top+2);c.clip();
+  c.fillStyle=paper;c.fillRect(0,0,w,h);paint(only);glaze();c.restore()
+ }else{
+  markers=[];panes[0].showLocator=false;
+  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
+  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
+  for(const p of panes)paint(p);
+  locator.hidden=!panes[0].showLocator;
+  glaze()
+ }
  updateZoom();
  const visiblePins=new Set(markers.map(m=>m.s));
  for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true;
 }
-function queueDraw(){
- hideTip();if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw()})
+let queuedPane;
+function queueDraw(p){
+ hideTip();
+ if(scheduled){if(queuedPane!==p)queuedPane=null;return}
+ queuedPane=p;
+ scheduled=requestAnimationFrame(()=>{scheduled=0;draw(queuedPane)})
 }
 const cameras=new Map(),layouts=new Map();
 function saveCamera(){
@@ -398,7 +410,7 @@ function position(p,x,y,z){
  p.x=limit(x,midX-dx,midX+dx);p.y=limit(y,midY-dy,midY+dy)
 }
 function move(p,x,y,z){
- position(p,x,y,z);queueDraw()
+ position(p,x,y,z);queueDraw(p)
 }
 // Ease discrete wheel and keyboard steps in log scale. Interpolating
 // projected translations keeps the place beneath the pointer fixed.
@@ -419,7 +431,7 @@ function tick(time){
  const f=done?1:Math.abs(z-p.z)<1e-9?ease:(next-p.z)/(z-p.z)*z/next;
  position(p,p.x+(x-p.x)*f,p.y+(y-p.y)*f,next);
  if(done)stopMotion();else motion=requestAnimationFrame(tick);
- draw()
+ draw(p)
 }
 function stepZoom(factor,x,y){
  const p=panes[current];
@@ -433,7 +445,7 @@ function stepZoom(factor,x,y){
  position(goal,start.x+(x-p.mx)*k,start.y-(y-p.my)*k,z);
  hideTip();
  if(reduceMotion.matches){
-  position(p,goal.x,goal.y,z);stopMotion();queueDraw()
+  position(p,goal.x,goal.y,z);stopMotion();queueDraw(p)
  }else if(!motion)motion=requestAnimationFrame(tick)
 }
 function panArrow(key){

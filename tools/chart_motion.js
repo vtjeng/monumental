@@ -5,8 +5,22 @@
  const original={inscribe,paintLand,glaze,profile,stroke:c.stroke};
  const results={};
  try{
+  // Repainting one camera must leave both the other chart and its
+  // clickable numbers untouched.
+  if(panes.length===2){
+   const [upper,lower]=panes;
+   const pixels=()=>c.getImageData(0,Math.ceil(lower.top)+3,w,Math.floor(lower.bottom-lower.top)-6).data;
+   const before=pixels(),pins=markers.filter(m=>m.s.isInset);
+   position(upper,upper.x,upper.y,1.5);draw(upper);
+   const after=pixels();
+   check(before.every((v,i)=>v===after[i]),'upper zoom repainted Java');
+   check(pins.length===41&&pins.every(m=>markers.includes(m)),'lost inset marker');
+   switchView('all',true)
+  }
   const rivers=new Map(),ink=[[],[]],hills=[];
-  for(const i of [2,4])for(const a of paths[i])rivers.set(a.p,i===2?0:1);
+  for(const i of [2,4])for(const a of paths[i]){
+   for(const unit of [32,64,128,256])rivers.set(atScale(a,unit).p,i===2?0:1)
+  }
   c.stroke=function(path){
    if(rivers.has(path))ink[rivers.get(path)].push(c.globalAlpha);
   };

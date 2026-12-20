@@ -24,7 +24,7 @@ Java and Bali account for 41 of the 50 structures. On small screens, tap the cou
 
 - The ranking, descriptions, approximate positions and reference links come from [Indonesia before 1800](https://indonesia-before-1800-atlas.grey-otter-8644.chatgpt.site/). Towns are selected from its GeoNames data, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - The additional settlements and summits are selected and adapted from [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `python tools/gazetteer.py ID.zip` with the [Indonesia export](https://download.geonames.org/export/dump/ID.zip) to rebuild the local detail.
-- Coasts, regional rivers and selected roads come from [Natural Earth](https://www.naturalearthdata.com/). Indonesian rivers are selected and simplified from the World Bank and ESMAP’s [Indonesia Small Hydro GIS Database](https://datacatalog.worldbank.org/search/dataset/0042082/indonesia-small-hydro-gis-database) (2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). To rebuild with pyshp and Shapely 2, run `python tools/archipelago.py DIRECTORY` with the extracted 1:10m admin 0 countries, roads and rivers/lake centerlines shapefiles. The first run also downloads and caches the river data in that directory.
+- [Natural Earth](https://www.naturalearthdata.com/) supplies borders, regional rivers, selected roads and the base coastline. [SRTM Water Body Data](https://doi.org/10.5066/F79G5K8R) adds finer shores around Java, Bali, Buton, the Banda Islands and Bengkulu. Indonesian rivers are selected and simplified from the World Bank and ESMAP’s [Indonesia Small Hydro GIS Database](https://datacatalog.worldbank.org/search/dataset/0042082/indonesia-small-hydro-gis-database) (2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). To rebuild with pyshp, Shapely 2 and curl, run `python tools/archipelago.py DIRECTORY` with the extracted 1:10m admin 0 countries, roads and rivers/lake centerlines shapefiles. The first run also caches [shoreline tiles](https://srtm.kurviger.de/SWBD/SWBDeast/) and river data in that directory. Run `node tests/shoreline.cjs` to check close-up geometry and island coverage.
 - [Image credits and licences](indonesia/photographs.js) also appear beside each image. The images are resized and converted to WebP. Preserve their individual terms. In particular, the Sendang Duwur photograph by Panggah Ardiyansyah is [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The cover painting by G. B. Hooijer is in the public domain.
 
 ## Volume I · Monumental India
@@ -32,6 +32,14 @@ Java and Bali account for 41 of the 50 structures. On small screens, tap the cou
 [Open the atlas](https://monumental.vtjeng.com/india/) · [Visit Ellora](https://monumental.vtjeng.com/india/#ellora-kailasa-temple) · [Social card](dist/social-card.png)
 
 Fifty Hindu, Buddhist and Jain monuments built largely before 1500. A visitor can follow a sculpted procession at Sanchi, look for the painted bodhisattvas of Ajanta or see how the builders of Kailasa cut a temple out of a cliff. The ranking gives architectural invention, artistic merit and religious history priority over ease of travel and geographic coverage.
+
+### What to carry forward from India
+
+- **Keep the reader’s place.** Zoom around the pointer. Give small pins generous targets. Keep the map still while paging through notes and restore the reader’s spot in the index.
+- **Fit lettering to geography.** State names sit inside their borders. River names follow bends. A small pilgrimage town like Sanchi deserves prominence.
+- **Keep the sheet steady.** Move pins, names and linework together. Reverse a zoom and the same details should fade away in place.
+- **Inspect borders at maximum zoom.** Use finer source detail so overview outlines don’t turn angular. Preserve junctions and genuinely straight boundaries.
+- **Balance the whole drawing.** Weigh relief and linework alongside labels. Let a Himalayan pass look different from a river plain.
 
 ### Using the atlas
 
