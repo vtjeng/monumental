@@ -120,7 +120,9 @@ function paintLand(p,ctx=c){
 // reveal the neighbouring coast without stretching the islands. Only
 // the geography is cached. The frame, paper and lettering fill the pane.
 let coastPrint;
-function previewLand(p){
+function drawLand(p){
+ const resizing=frame.hasAttribute('data-resizing');
+ if(!resizing&&p.z!==1){coastPrint=null;return paintLand(p)}
  const {s,mx,my,x,y}=p;
  const k=coastPrint?s/coastPrint.s:0;
  if(k>=.72&&k<=1.3){
@@ -131,10 +133,14 @@ function previewLand(p){
   }
  }
  const dx=Math.ceil(w*.23),dy=Math.ceil(h*.23),width=w+2*dx,height=h+2*dy;
- const image=document.createElement('canvas'),ctx=image.getContext('2d');
  const d=Math.min(devicePixelRatio,2,Math.sqrt(3200000/(width*height)));
+ // Keep the fitted coast for the first drag when it can be copied
+ // pixel for pixel. Only a moving preview may use a smaller bitmap.
+ if(!resizing&&(d!==devicePixelRatio||!Number.isInteger(d)))return paintLand(p);
+ const image=document.createElement('canvas'),ctx=image.getContext('2d',{alpha:false});
  image.width=Math.ceil(width*d);image.height=Math.ceil(height*d);
  ctx.scale(image.width/width,image.height/height);
+ ctx.fillStyle=paper;ctx.fillRect(0,0,width,height);
  const region={...p,left:0,right:width,top:0,bottom:height,mx:mx+dx,my:my+dy};
  paintLand(region,ctx);p.washes=region.washes;
  coastPrint={image,width,height,left:x-region.mx/s,top:y+region.my/s,s};
@@ -184,8 +190,7 @@ function paintWater(p,rects=[],prepare=false){
  const [x,y]=project(p,...p.poles[0]);
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
  if(!prepare){
-  if(frame.hasAttribute('data-resizing'))previewLand(p);
-  else paintLand(p);
+  drawLand(p);
   fadeSurveyEdges(p)
  }
  // The compass lines share the chart's projection. Ink spreads a
@@ -428,8 +433,9 @@ function prepareNames(){
  const p=sheet,resizing=frame.hasAttribute('data-resizing');
  // Fit the opening sheet's short list of names in the same frame as
  // its pins. Close-ups keep their previous ink while villages are set.
+ const defer=resizing&&p.previousNames&&p.s>=villageScale;
  const deadline=resizing&&p.z===1?Infinity:performance.now()+5;
- const complete=p.layout.extend(p.s,deadline);
+ const complete=!defer&&p.layout.extend(p.s,deadline);
  if(complete&&p.previousNames){
   if(p.previewInk&&!reduceMotion.matches){
    const now=performance.now();
@@ -446,9 +452,11 @@ function prepareNames(){
   if(p!==sheet)return;
   if(!p.layout.extend(complete?p.s*1.6:p.s,performance.now()+6)){
    nameTimer=setTimeout(batch,0)
-  }else if(!complete)draw()
+  }else if(!complete&&!defer)draw()
  }
- nameTimer=setTimeout(batch,0)
+ // Give the divider two frames to move again before setting thousands
+ // of villages. The final resize draw picks up the work done in a pause.
+ nameTimer=setTimeout(batch,defer?32:0)
 }
 function saveCamera(){
  if(!sheet)return home;

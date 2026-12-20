@@ -52,7 +52,9 @@ function borderIndex(){
  return grid
 }
 let borders,borderPass=0;
-function borderClearance(b,word,start,end){
+// A fixed word can cross several islands with clear water in between.
+// Keep the individual scale intervals so a later fit may start in a gap.
+function borderContacts(b,word,start,end){
  borders??=borderIndex();
  const id=++borderPass;
  const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
@@ -62,7 +64,8 @@ function borderClearance(b,word,start,end){
  // The chart expands around the anchor while the lettering holds its size.
  // Intersect scale intervals on both axes of the word and the segment
  // normal. A tilted strait occupies a much narrower strip than its box.
- let lo,hi,first=Infinity,last=start;
+ let lo,hi;
+ const contacts=[];
  function overlaps(min,max,l,r){
   if(min>0)hi=Math.min(hi,r/min);
   else if(min<0)lo=Math.max(lo,r/min);
@@ -87,12 +90,41 @@ function borderClearance(b,word,start,end){
        overlaps(Math.min(v,t),Math.max(v,t),cy-h,cy+h)){
      const nx=t-v,ny=u-r,d=u*nx+v*ny,m=cx*nx+cy*ny,pad=Math.abs(nx)*a+Math.abs(ny)*h;
      if(overlaps(d,d,m-pad,m+pad)){
-      first=Math.min(first,lo);last=Math.max(last,hi)
+      // Adjacent segments usually meet the word over overlapping scales.
+      const n=contacts.length;
+      if(n&&lo<=contacts[n-1]&&hi>=contacts[n-2]){
+       contacts[n-2]=Math.min(contacts[n-2],lo);
+       contacts[n-1]=Math.max(contacts[n-1],hi)
+      }else contacts.push(lo,hi)
      }
     }
     u=r;v=t
    }
   }
+ }
+ return contacts
+}
+// Only cache the opening chart. At village scales each search covers
+// little ground and there are thousands of different words.
+const villageScale=90,crossings=new Map();
+function borderClearance(b,word,start,end){
+ let contacts;
+ if(start<villageScale){
+  const key=[b.x,b.y,b.dx,b.dy,word.width,word.height,word.angle].join('|');
+  let entry=crossings.get(key);
+  if(!entry||start<entry.from){
+   // Include room to narrow the pane during the same drag.
+   const from=start*.75;
+   entry={from,contacts:borderContacts(b,word,from,Infinity)};
+   if(crossings.size>=1024)crossings.delete(crossings.keys().next().value);
+   crossings.set(key,entry)
+  }
+  contacts=entry.contacts
+ }else contacts=borderContacts(b,word,start,end);
+ let first=Infinity,last=start;
+ for(let i=0;i<contacts.length;i+=2){
+  const lo=Math.max(start,contacts[i]),hi=Math.min(end,contacts[i+1]);
+  if(lo<hi){first=Math.min(first,lo);last=Math.max(last,hi)}
  }
  return {first,last}
 }
@@ -202,11 +234,11 @@ function planNames(p){
  function* localNames(){
   for(const [i,t] of cities.entries()){
    const first=i<24?Math.max(i,12):24+6*Math.sqrt(i-24);
-   if(i%8===0)yield Math.min(90,first);
+   if(i%8===0)yield Math.min(villageScale,first);
    const major=i<24||['Prambanan','Borobudur','Magelang'].includes(t[0]);
    town(t,first,major?0:1)
   }
-  yield 90;
+  yield villageScale;
   // Give the number a caption when there is space to read it. Reserve
   // the same place through a filter change so the villages do not move.
   for(const plan of [p.plan,p.javaPlan]){
@@ -224,7 +256,7 @@ function planNames(p){
    place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
   }
   for(const [i,t] of detailTowns.entries()){
-   const first=90+Math.sqrt(i)*5;
+   const first=villageScale+Math.sqrt(i)*5;
    if(i%32===0)yield first;
    town(t,first,2)
   }

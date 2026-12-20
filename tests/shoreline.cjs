@@ -199,6 +199,14 @@ assert.deepEqual(crossing(offset,label,10,60),{first:22,last:38});
 assert.equal(crossing({...offset,dx:-30},label,10,60).first,Infinity);
 assert.equal(crossing(offset,{...label,angle:Math.PI/2,a:5.5,b:8.5},10,60).last,35);
 
+// The same word crosses two shores at scales 11–19 and 22–38. A
+// divider drag can change either endpoint or start inside the clear gap.
+const shores=borderTest([[1,2].map(x=>({samples:[x,-2,1,x,2,1]})),[]]);
+assert.deepEqual(shores(offset,label,16,17),{first:16,last:17});
+assert.deepEqual(shores(offset,label,19,22),{first:Infinity,last:19});
+assert.deepEqual(shores(offset,label,20,30),{first:22,last:30});
+assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
+
 // Sample the drawn strokes on either side of each Bali confluence.
 // The chart stores negated latitude. Allow .002 degrees for curved bends.
 function riverAt(x,y){

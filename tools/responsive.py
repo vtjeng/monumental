@@ -123,7 +123,10 @@ def detail_resize(page):
             return write(...args)
         };
         draw=()=>{
+            const before=sheet.names.length;
             towns=0;original();
+            if(frame.hasAttribute('data-resizing')&&sheet.names.length!==before)
+                throw Error('close-up resize set new names during the drag frame');
             paints.push([w,h,towns])
         };
         const grip=$('#splitter');
