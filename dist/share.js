@@ -2,6 +2,7 @@
 // The monument identity survives changes of rank. Keep the old photographic
 // links working, and leave explicit map view parameters local to that view.
 function monumentHash(s){
+ if(s.slug)return '#'+s.slug;
  return '#'+(s.town.split(' · ')[0]+' '+s.name).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'')
 }
 const entriesByHash=new Map(sites.map(s=>[monumentHash(s),s]));
