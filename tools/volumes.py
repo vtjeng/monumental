@@ -26,8 +26,17 @@ def refresh(browser, url):
         page.add_style_tag(content='#map>*:not(canvas){visibility:hidden!important}')
         if volume=='indonesia':
             page.evaluate("""() => {
-                const p=panes[0]; p.x=111;p.y=-2.7;p.s=18;p.z=2;
-                c.clearRect(0,0,w,h);paintWater(p);p.fixed=[[215,317,315,405]];paintWords(p);compass(264,366,36);glaze();
+                // Fit the unnumbered crop at its own scale, with the compass
+                // centred on the same geographic origin as the spokes.
+                const p={...panes[0],x:111,y:-2.7,s:18,base:18,z:2,plan:null};
+                const [x,y]=project(p,...p.poles[0]);
+                p.names=planNames(p).filter(n=>!n.dot||n.start>p.s||
+                    borderClearance(block(n.lon,n.lat,n.dx,n.dy),n.word,p.s,p.s+1).first>p.s);
+                p.fixed=[[x-40,y-59,x+40,y+40]];
+                c.clearRect(0,0,w,h);paintWater(p);
+                // Apply the usual label clearance at the edges of the crop.
+                paintWords({...p,left:200,right:720,top:161,bottom:446});
+                compass(x,y,36);glaze();
             }""")
         else:
             page.evaluate('within=[];draw()')

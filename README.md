@@ -18,7 +18,7 @@ Run `npm test` for the data and layout checks. After installing the Python requi
 
 [Visit Borobudur](https://monumental.vtjeng.com/indonesia/#borobudur) · [Social card](indonesia/social-card.png)
 
-The map borrows green coastlines, a compass rose and coastal profiles from [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). It uses modern geography. The parchment grain, uneven washes, stippling and silhouettes are drawn in code with repeatable patterns. Colour along the coast is decorative. The Latin lettering uses Jim Nightshade for the headings, islands and seas, with IM Fell English Italic for towns and marginal notes.
+The map borrows green coastlines, a compass rose and coastal profiles from [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). It uses modern geography. The parchment grain, uneven washes, stippling and silhouettes are drawn in code with repeatable patterns. Colour along the coast is decorative. Headings, islands, seas and monuments use Jim Nightshade. Towns, rivers, straits and marginal notes use IM Fell English Italic. Island names are red, sea names blue and river and strait names teal. Settlements use three sizes of dark ink. Peaks are ochre and monument captions are plum.
 
 Java and Bali account for 41 of the 50 structures. On small screens, tap the count to open their chart, then tap Atlas to return. Larger screens show both charts at once. Each chart has its own camera. Drag, wheel or pinch in either chart, or open the Java and Yogyakarta views. With keyboard focus on the map, Space switches between visible charts, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
 
@@ -36,8 +36,9 @@ Fifty Hindu, Buddhist and Jain monuments built largely before 1500. A visitor ca
 ### What to carry forward from India
 
 - **Keep the reader’s place.** Zoom around the pointer. Give small pins generous targets. Keep the map still while paging through notes and restore the reader’s spot in the index.
-- **Fit lettering to geography.** State names sit inside their borders. River names follow bends. A small pilgrimage town like Sanchi deserves prominence.
-- **Keep the sheet steady.** Move pins, names and linework together. Reverse a zoom and the same details should fade away in place.
+- **Fit lettering to geography.** Keep state names within their borders. Try positions clear of coasts and borders before settling a name. Keep open-water labels level unless the projection calls for a curve. Let straits and rivers follow their course.
+- **Show rank in the lettering.** Use colour for the kind of feature and size for its importance. A small pilgrimage town like Sanchi deserves prominence.
+- **Keep the sheet steady.** Anchor pins, names, compass lines and speckles to the map. Keep each speck on the same bend when the outline changes resolution. Reverse a zoom and the same marks should fade away in place.
 - **Inspect borders at maximum zoom.** Use finer source detail so overview outlines don’t turn angular. Preserve junctions and genuinely straight boundaries.
 - **Follow the river downstream.** Keep smaller tributaries fine. At a confluence the receiving river must be at least as thick as either branch.
 - **Balance the whole drawing.** Weigh relief and linework alongside labels. Let a Himalayan pass look different from a river plain.
