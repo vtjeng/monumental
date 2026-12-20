@@ -44,6 +44,18 @@
    }
   }finally{segment=pen}
   switchView('all',true);
+  // A survey cut must leave no stroke. Test all four cuts on a dark
+  // field, including the long horizontal one across northern Australia.
+  c.save();
+  c.setTransform(1,0,0,1,0,0);
+  c.fillStyle='#000';c.fillRect(0,0,288,190);
+  fadeSurveyEdges({left:0,right:288,top:0,bottom:190,x:119,y:-1.5,mx:144,my:95,s:3});
+  c.restore();
+  const redAt=(x,y)=>c.getImageData(x,y,1,1).data[0];
+  for(const [x,y] of [[33,95],[255,95],[144,27],[144,162]]){
+   check(redAt(x,y)>250,'survey cut visible')
+  }
+  check(redAt(144,95)===0&&redAt(144,155)>50&&redAt(144,155)<200,'missing margin fade');
   // Sample the actual pen at full zoom for a low cone, a large volcano
   // and a summit above the elevation cap.
   for(const [name,metres] of [['Colo',404],['Agung',2997],['Puncak Jaya',4884]]){
