@@ -10,25 +10,29 @@
 *{box-sizing:border-box}
 body{margin:0;background:#faf6eb;color:#30271e;font:17px/1.45 Atlas,serif}
 main{width:min(930px,92%);margin:clamp(18px,5vh,62px) auto}
-header,footer,.value{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header,.layers,.value{display:flex;justify-content:space-between;align-items:center;gap:8px}
 header{border-block:1px solid #664c34;color:#843519;font-size:13px;letter-spacing:.13em;text-transform:uppercase;padding:9px 0}
 h1{font-size:clamp(34px,5.2vw,54px);font-weight:400;line-height:1.08;margin:24px 0 10px}
 p{margin:8px 0 18px}
 figure{margin:0;min-width:0}
 #stroke{margin:0;position:relative;border:1px solid #725639}
-canvas{display:block;width:100%;height:clamp(185px,29vw,264px)}
+canvas{display:block;width:100%;height:clamp(198px,29vw,264px)}
 #stroke figcaption{position:absolute;inset:10px 14px;display:flex;justify-content:space-between;flex-direction:column;pointer-events:none;font-style:italic}
-figcaption span:last-child{line-height:32px}
-figcaption span{display:flex;justify-content:space-between;align-items:baseline}
-fieldset{margin:18px 0 12px;padding:0;border:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4.5%}
+#stroke figcaption>span:nth-child(2){position:absolute;bottom:50px}
+#stroke figcaption>span:last-child{line-height:32px}
+#factor{margin-left:14px}
+figcaption span{display:flex;align-items:baseline}
+fieldset{margin:10px 0 12px;padding:0;border:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4.5%}
 label{cursor:pointer}
 input{accent-color:#305d47;vertical-align:middle}
 input[type=range]{width:100%;height:38px;margin:0;display:block;cursor:ew-resize}
 input[type=checkbox]{margin:0 7px 2px 0;width:18px;height:18px}
 output{font-variant-numeric:tabular-nums;font-size:16px;color:#6d351d}
-footer{flex-wrap:wrap;border-top:1px solid #c5b9a4;padding-top:15px}
+.layers{flex-wrap:wrap;border-bottom:1px solid #c5b9a4;padding:8px 0;gap:0 23px}
+.layers label{display:flex;align-items:center;min-height:42px}
+.layers button{margin-left:auto}
 button{background:#f2e8d5;color:inherit;padding:8px 16px;font:inherit;border:1px solid #8a7057;cursor:pointer}
-button:hover{background:#ebddc3}
+@media(hover:hover){button:hover{background:#ebddc3}}
 :focus-visible{outline:2px solid #12567c;outline-offset:3px}
 a{color:#6d351d;text-underline-offset:3px}
 small{display:block;font-size:15px;color:#625340;margin:20px 0}
@@ -49,8 +53,18 @@ header a:hover{text-decoration:underline}
 @media(max-width:630px){
  .pair{grid-template-columns:1fr}
 
- body{font-size:16px}header{font-size:10px;letter-spacing:.1em}fieldset{grid-template-columns:1fr;gap:5px}
+ body{font-size:16px}header{font-size:10px;letter-spacing:.1em}fieldset{grid-template-columns:1fr;gap:2px}
+ .layers{gap:0 12px}
+ fieldset label{display:grid;align-items:center;grid-template-columns:1fr 1fr;gap:14px}
+ .value{display:block}
+ output{display:block;font-size:14px}
  h1{margin-top:18px}button{padding:8px 10px}figcaption{font-size:15px}
+}
+@media(max-width:410px){
+ .layers{gap:0 6px;justify-content:space-between}
+ .layers button{margin:0;min-height:42px;padding:6px 8px}
+ .layers input{margin-right:4px}
+ .layers span{display:none}
 }
 </style>
 <main>
@@ -62,22 +76,24 @@ header a:hover{text-decoration:underline}
  <figure><figcaption>Pacitan · Monumental Indonesia</figcaption><img src="plates/pacitan.jpg" alt="The modern south coast of Java, with a thin ink line around Pacitan Bay and a soft green inland edge."></figure>
 </div>
 <p>The chart enlarges bays and river mouths for sailors. Our atlas keeps the modern shoreline. These details show the same region at different scales. The offshore marks on the old chart carry navigational information, so we left them out.</p>
-<h2 id="pen">Try the coastline pen</h2>
-<p>Turn on the survey line, then change the nib width, spread and grain. We vary the width of the ink along a fixed path and build up the wash in translucent layers. Finer marks appear in the same places each time you zoom in.</p>
+<h2 id="pen">Try the pen and wash</h2>
+<p>Turn on the survey line and hide the ink. The brush sometimes misses the shore. Switch to ink alone to see where the pen presses harder.</p>
 <figure id="stroke">
- <canvas aria-label="A magnified pen stroke above a strip of the same strokes at map size"></canvas>
+ <canvas aria-label="An enlarged stretch of coast with the same drawing at map size below"></canvas>
  <figcaption><span>Land <i id="factor"></i></span><span>Sea</span><span>Map size</span></figcaption>
 </figure>
-<fieldset aria-label="Pen settings">
+<div class="layers" role="group" aria-label="Visible layers">
+ <label><input id="showInk" type="checkbox" checked>Ink</label>
+ <label><input id="showWash" type="checkbox" checked>Wash</label>
+ <label><input id="trace" type="checkbox">Survey line</label>
+ <button id="reset" type="button" aria-label="Reset pen">Reset<span> pen</span></button>
+</div>
+<fieldset aria-label="Pen and wash settings">
  <label><span class="value">Nib width <output for="nib"></output></span><input id="nib" type="range" min=".4" max="2" step=".05" value="1"></label>
+ <label><span class="value">Ink grain <output for="grain"></output></span><input id="grain" type="range" min="0" max="1.5" step=".05" value="1"></label>
  <label><span class="value">Wash spread <output for="spread"></output></span><input id="spread" type="range" min="0" max="2" step=".05" value="1"></label>
- <label><span class="value">Grain <output for="grain"></output></span><input id="grain" type="range" min="0" max="1.5" step=".05" value="1"></label>
 </fieldset>
-<footer>
- <label><input id="trace" type="checkbox">Show the survey line</label>
- <button id="reset" type="button">Reset pen</button>
-</footer>
-<small>The sample uses the same pen as the atlas. Adjustments stay on this page.</small>
+<small>The sample uses the atlas’s pen and brush. Adjustments stay on this page.</small>
 <h2>Reading the islands</h2>
 <div class="pair islands">
  <figure><figcaption>Bali and Lombok · Bugis chart</figcaption><img src="plates/bugis-bali.jpg" alt="Bali edged in green and Lombok in red, with dark coastal profiles on both islands."></figure>
@@ -109,6 +125,7 @@ header a:hover{text-decoration:underline}
 'use strict';
 const sample=document.querySelector('#stroke canvas'),ctx=sample.getContext('2d');
 const controls=document.querySelectorAll('input[type=range]'),guide=document.querySelector('#trace');
+const inkLayer=document.querySelector('#showInk'),washLayer=document.querySelector('#showWash');
 const unit=1024,span=216;
 // The same test curve is stamped at both sizes. Its coordinates and
 // normal directions stay fixed even as we vary the pressure and grain.
@@ -118,14 +135,14 @@ function specimen(){
   const head=(i-105)/21,inlet=(i-166)/8;
   points.push([i,10*Math.exp(-head*head)-13*Math.exp(-inlet*inlet)])
  }
- const p=new Path2D(),brush=[],rand=pigment(1816);
+ const p=new Path2D(),brush=[];
  for(const [i,[a,b]] of points.entries()){
   const prev=points[Math.max(0,i-1)],next=points[Math.min(points.length-1,i+1)];
   const dx=next[0]-prev[0],dy=next[1]-prev[1];
-  const pressure=(1.4+2.1*rand())/Math.hypot(dx,dy);
+  const length=Math.hypot(dx,dy);
   const x=a/unit,y=b/unit;
   p.lineTo(x,y);
-  brush.push({x,y,ix:x,iy:y,ox:x,oy:y,u:dy*pressure,v:-dx*pressure})
+  brush.push({x,y,ix:x,iy:y,ox:x,oy:y,u:dy/length,v:-dx/length})
  }
  return {p,brush}
 }
@@ -140,21 +157,25 @@ function proof(){
   pen[input.id]=input.valueAsNumber;
   document.querySelector('output[for="'+input.id+'"]').value=pen[input.id].toFixed(2)+'×'
  }
- const shape=wash(line,unit,pen);
- const zoom=w/span;
+ const shape=strokeLayers(line,unit,pen);
+ const zoom=Math.max(2.8,w/span);
  document.querySelector('#factor').textContent=zoom.toFixed(1)+'× detail';
  function strip(scale,y){
   const dx=span*scale;
-  for(let x=scale===1?92:0;x<w-.01;x+=dx){
+  for(let x=scale===1?92:(w-dx)*.66;x<w-.01;x+=dx){
    ctx.save();ctx.translate(x,y);ctx.scale(unit*scale,unit*scale);
-   layWash(ctx,shape,1,pen);inkCoast(ctx,line.p,unit,1,pen);
+   if(washLayer.checked)layWash(ctx,shape,1,pen);
+   if(inkLayer.checked){
+    penEdge(ctx,shape,1,pen);
+    inkCoast(ctx,line.p,unit,1,pen)
+   }
    if(guide.checked){
     ctx.strokeStyle='#ff6135';ctx.lineWidth=1.25/(unit*scale);ctx.stroke(line.p)
    }
    ctx.restore()
   }
  }
- strip(zoom,(h-55)*.52);
+ strip(zoom,(h-55)*.56);
  ctx.save();ctx.beginPath();ctx.rect(92,h-53,w-92,53);ctx.clip();
  strip(1,h-24);ctx.restore();
  ctx.fillStyle='#59341962';ctx.fillRect(0,h-53,w,1);
@@ -163,7 +184,7 @@ function proof(){
 }
 document.querySelector('#reset').onclick=()=>{
  for(const input of controls)input.value=shorePen[input.id];
- guide.checked=false;proof()
+ inkLayer.checked=washLayer.checked=true;guide.checked=false;proof()
 };
 document.addEventListener('input',proof);
 new ResizeObserver(proof).observe(sample);

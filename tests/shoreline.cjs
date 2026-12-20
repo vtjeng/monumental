@@ -14,8 +14,8 @@ const src=[read('monuments'),read('coasts'),read('river-links'),read('river-bank
            paper.slice(paper.indexOf('const shorePen=')),read('linework'),
            lettering.slice(0,lettering.indexOf('function clearance('))].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
-const {paths,sites,bend,atScale,wash,linePens,painter}=new Function('Path2D',src+
-  '\nreturn {paths,sites,bend,atScale,wash,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
+const {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
+  '\nreturn {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
 const junction=bend(0,0,-1,0,0,1,true,.0014);
 assert.equal(junction.cut,0);
@@ -26,8 +26,16 @@ let curves=0,worst=0;
 const runs=[];
 for(const line of coast){
  const {p,brush,samples}=line;
- const ink=wash(line,256);
- for(const {path} of ink.ribbons)assert.equal(path.base,p,'wash left the surveyed curve');
+ // The brush may start a hair inland, but it must still follow the
+ // shore at both ends of a chunk, including around small islands.
+ const ink=strokeLayers(line,256);
+ for(const {path} of ink.ribbons){
+  const q=path.points;
+  for(const [index,v] of [[q.length/2,brush[0]],[q.length-2,brush.at(-1)]]){
+   const x=q[index]-v.ox,y=q[index+1]-v.oy;
+   assert(x*v.u+y*v.v>=-1e-12&&Math.hypot(x,y)*256<1.71,'brush left the shoreline')
+  }
+ }
  curves+=p.bends;
  for(let i=1;i<brush.length;i++){
   const v=brush[i],u=brush[i-1];
@@ -69,23 +77,67 @@ for(const i of [2,3,4,5])assert(paths[i].some(l=>l.p.bends>0),'angular rivers or
 // Zooming in should reveal finer pressure changes at the same locations.
 const straight={p:new Path(),brush:[0,.1].map(x=>({x,ix:x,ox:x,y:0,iy:0,oy:0,u:0,v:2}))};
 const nib=unit=>{
- const {ribbons,edge}=wash(straight,unit);
+ const {ribbons,edge}=strokeLayers(straight,unit);
  assert(ribbons.length>=3);
  for(const [i,{path,density}] of ribbons.entries()){
   assert(density>0&&(!i||density<ribbons[i-1].density),'hard edge on the wash');
-  for(let j=1;j<path.points.length;j+=2)
+  for(let j=1;j<path.points.length/2;j+=2)
    assert(path.points[j]>(i?ribbons[i-1].path.points[j]:0),'pigment must fade inland')
  }
- const samples=new Map();
- for(let i=0;i<edge.points.length/2;i+=2)samples.set(edge.points[i],edge.points[i+1]*unit);
- assert(new Set(samples.values()).size>20,'mechanically uniform pen');
+ const samples=new Map(),outer=ribbons.at(-1).path.points;
+ for(let i=0;i<edge.points.length/2;i+=2){
+  samples.set(edge.points[i],[edge.points[i+1]*unit,outer[i+1]*unit,outer[outer.length-1-i]*unit])
+ }
+ assert(new Set([...samples.values()].map(v=>v[0])).size>20,'mechanically uniform pen');
  return samples
 };
+// Even with constant pen pressure the wash should spread and recede.
+// Check the two outlines separately at the same geographical positions.
+const painted=strokeLayers(straight,2048);
+const broadNib=strokeLayers(straight,2048,{...shorePen,nib:2,grain:0});
+assert.deepEqual(broadNib.ribbons,painted.ribbons,'the brush followed the nib');
+assert.notDeepEqual(broadNib.edge,painted.edge);
+const dry=strokeLayers(straight,2048,{...shorePen,spread:0});
+assert.equal(dry.ribbons.length,0);
+assert.deepEqual(dry.edge,painted.edge,'the pen followed the wash');
+const outer=painted.ribbons.at(-1).path.points;
+const reach=[],gap=[];
+for(let j=1;j<outer.length/2;j+=2){
+ const offset=outer[outer.length-j]*2048;
+ gap.push(offset);reach.push(outer[j]*2048-offset)
+}
+assert(Math.min(...gap)===0&&Math.max(...gap)>.8,'brush never leaves the shore or never returns');
+assert(Math.max(...reach)>2*Math.min(...reach),'uniform wash');
+// Correlate widths on a fixed, straight shore. Turning a layer off would
+// not catch both tools silently taking their pressure from the same noise.
+function correlation(ink,green){
+ const n=ink.length;
+ assert.equal(n,green.length);
+ const mean=values=>values.reduce((a,b)=>a+b,0)/n;
+ const a=mean(ink),b=mean(green);
+ let xx=0,xy=0,yy=0;
+ for(let i=0;i<n;i++){
+  const x=ink[i]-a,y=green[i]-b;
+  xx+=x*x;xy+=x*y;yy+=y*y
+ }
+ return xy/Math.sqrt(xx*yy)
+}
+function widths({points}){
+ const values=[];
+ for(let j=1;j<points.length/2;j+=2)values.push(Math.abs(points[j]-points[points.length-j]));
+ return values
+}
+const control={brush:[0,1].map(x=>({x,y:0,ix:x,iy:0,ox:x,oy:0,u:0,v:1}))};
+const {edge,ribbons}=strokeLayers(control,2048);
+// Allow incidental overlap on the sample. The original shared pressure
+// gave a correlation of 0.99, compared with 0.045 for separate strokes.
+const similarity=correlation(widths(edge),widths(ribbons.at(-1).path));
+assert(Math.abs(similarity)<.3,'wash copies pen pressure: '+similarity);
 // The darker, broken edges share the coastal pen. Keep the green
 // inland wash off roads, rivers, inland banks and neighbouring borders.
 for(const group of [0,2,3,4,5,6]){
  const line=paths[group].find(a=>a.p.bends>5);
- const a=wash(line,512,linePens[group]),b=wash(line,512,linePens[group]);
+ const a=strokeLayers(line,512,linePens[group]),b=strokeLayers(line,512,linePens[group]);
  assert.equal(a.ribbons.length,0);
  assert(a.edge.points.length>line.p.points.length&&a.edge.points.every(Number.isFinite));
  assert.deepEqual(a.edge.points,b.edge.points,'pen changes with repaint')
@@ -93,7 +145,7 @@ for(const group of [0,2,3,4,5,6]){
 assert(linePens[2].nib>linePens[4].nib);
 const light=nib(2048),fine=nib(4096);
 assert(fine.size>light.size);
-for(const [x,y] of light)assert.equal(fine.get(x),y,'ink pressure moved on refinement');
+for(const [x,offsets] of light)assert.deepEqual(fine.get(x),offsets,'ink or wash moved on refinement');
 
 // Follow an actual coastline across every wash transition and back. Each
 // speck must be drawn once, always at its original offset in CSS pixels.

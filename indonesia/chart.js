@@ -58,7 +58,7 @@ function paintLand(p){
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
  c.lineJoin=c.lineCap='round';
  const scale=2**Math.ceil(Math.log2(s)),accent=reveal(s,48,2);
- const pad=18; // maximum reach of the inland wash just before a scale change
+ const pad=22; // maximum reach of the inland wash just before a scale change
  const west=p.x+(p.left-mx-pad)/s,east=p.x+(p.right-mx+pad)/s;
  const north=-p.y+(p.top-my-pad)/s,south=-p.y+(p.bottom-my+pad)/s;
  for(const [group,items] of paths.entries()){
@@ -78,15 +78,21 @@ function paintLand(p){
    const opacity=a.start?reveal(s,a.start,1.06):base;
    if(!opacity)continue;
    const {p:path}=atScale(a,scale);
+   // Finish both levels of the wash before applying the darker edge.
+   let first,second;
    for(const layer of p.washes){
     const alpha=(layer.unit===unit?1-blend:blend)*opacity*edge;
     // Preserve the centreline fade even when the extra edge is fainter
     // than a single step of 8-bit ink after compositing.
     if(!alpha||(!coast&&(layer.unit<128||alpha<.006)))continue;
     const line=coast?atScale(a,layer.unit):a;
-    const shape=layer.shapes[group][a.index]??=wash(line,layer.unit,pen);
-    layWash(c,shape,alpha,pen)
+    const shape=layer.shapes[group][a.index]??=strokeLayers(line,layer.unit,pen);
+    if(coast)layWash(c,shape,alpha,pen);
+    if(layer.unit===unit)first=shape;
+    else second=shape
    }
+   if(first)penEdge(c,first,(1-blend)*opacity*edge,pen);
+   if(second)penEdge(c,second,blend*opacity*edge,pen);
    c.globalAlpha=opacity;
    if(road){
     c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(path);

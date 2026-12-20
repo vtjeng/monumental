@@ -45,13 +45,13 @@ function glaze(){
  c.drawImage(vellum,0,0,w,h);c.restore()
 }
 
-// Shared with pen.html. Bands give the fraction of the brush
-// width reached by each pass and its opacity, strongest at the shore.
+// The atlas and the pen study use the same tools. Each pair gives
+// the fraction of the brush width and the opacity of that layer.
 const shorePen={
- nib:1,spread:1,grain:1,
- ink:'#261c1bc2',edge:'#28201f',green:'#497951',
- fine:[[.74,.41]],medium:[[.3,.36],[.72,.21]],
- full:[[.19,.32],[.42,.24],[.77,.15]]
+ nib:1,spread:1,grain:1,opacity:.83,
+ ink:'#261c1bbd',edge:'#28201f',green:'#3c7959',
+ fine:[[.52,.34]],medium:[[.32,.34],[.72,.18]],
+ full:[[.14,.27],[.30,.22],[.48,.175],[.68,.12],[.91,.07]]
 };
 function inkGrain(x,y){
  const h=Math.sin(x*39437+y*83921)*14783;
@@ -78,37 +78,68 @@ function rulingInk(ctx,color,x,y,scale=1){
  ink.setTransform(new DOMMatrix([scale,0,0,scale,x,y]));
  return ink
 }
-// The pen follows the surveyed curve. Colour pools against it on the
-// land side, then runs out at slightly different distances in the fibres.
-function wash(line,unit,pen=shorePen){
- const brush=line.brush||line.trace();
- // A thin wash resolves into more tones as the paper gets closer.
- const bands=!pen.green?[]:unit<64?pen.fine:unit<512?pen.medium:pen.full;
- const ribbons=bands.map(([width,density])=>({path:new Path2D(line.p),width,density}));
+// Interpolate between fixed points on the map. Distinct seeds keep a
+// slow change in brush load independent of the pen and of camera motion.
+function flow(x,y,frequency,seed){
+ x*=frequency;y*=frequency;
+ const i=Math.floor(x),j=Math.floor(y);
+ const a=x-i,b=y-j,u=a*a*(3-2*a),v=b*b*(3-2*b);
+ function sample(i,j){
+  let n=Math.imul(i,374761393)+Math.imul(j,668265263)+seed;
+  n=Math.imul(n^(n>>>13),1274126177);
+  return ((n^(n>>>16))>>>0)/4294967296
+ }
+ const top=(1-u)*sample(i,j)+u*sample(i+1,j);
+ const bottom=(1-u)*sample(i,j+1)+u*sample(i+1,j+1);
+ return top+(bottom-top)*v
+}
+// The brush can miss the outline, then pick up more pigment and spread
+// inland again. Its near edge, reach and fine fibres have different scales.
+function brushPass(x,y,nx,ny,reach,ribbons,inside){
+ const load=.7*flow(x,y,27,1832)+.3*flow(x,y,95,1735);
+ const gap=reach*Math.max(0,2.65*(flow(x,y,38,3531)-.42)+.32*(inkGrain(x+5,y)-.5));
+ const wet=Math.max(.05,1.5*load-.24);
+ const width=reach*(.55+6.9*wet);
+ inside.push(x+gap*nx,y+gap*ny);
+ for(const r of ribbons){
+  // The outer bristles pick up different fibres with each pass.
+  const tooth=inkGrain(x+r.width,y+4)-.5;
+  const d=gap+(r.width+(.12+.1*r.width)*tooth)*width;
+  r.path.lineTo(x+d*nx,y+d*ny)
+ }
+}
+// Sample the shared survey path once. Only its position and direction
+// are common to the pen and the brush.
+function strokeLayers(line,unit,pen=shorePen){
+ const coast=!!line.brush,brush=line.brush||line.trace();
+ const bands=!pen.green||!pen.spread?[]:unit<64?pen.fine:unit<512?pen.medium:pen.full;
+ const ribbons=bands.map(([width,density])=>({path:new Path2D(),width,density}));
  const edge=unit>=128?new Path2D():null;
- const back=[];
+ const back=[],inside=[];
  const reach=pen.spread*Math.min(1,Math.sqrt(unit/116));
  function touch(x,y,u,v){
-  // A grain belongs to a place. Subdivision adds intermediate grains
-  // without rerolling the nib pressure at existing locations.
-  const grain=.5+pen.grain*(inkGrain(x,y)-.5);
   const len=Math.hypot(u,v)||1;
   const nx=u/(unit*len),ny=v/(unit*len);
-  const width=reach*(1.24+1.23*len+2.7*grain);
-  for(const r of ribbons){
-   const d=r.width*width;
-   r.path.lineTo(x+d*nx,y+d*ny)
-  }
+  if(ribbons.length)brushPass(x,y,nx,ny,reach,ribbons,inside);
   if(edge){
-   const dip=grain*grain;
-   const a=pen.nib*(.11+.105*len+1.14*dip),b=pen.nib*(.2+.14*len+grain);
+   const grain=inkGrain(x,y)-.5;
+   let a,b;
+   if(coast){
+    const pressure=flow(x,y,151,1017)-.5;
+    a=pen.nib*Math.max(.12,.8+pen.grain*(.78*pressure+.52*grain));
+    b=pen.nib*Math.max(.12,.87+pen.grain*(.93*pressure+.46*(inkGrain(x+3,y)-.5)))
+   }else{
+    const dip=.5+pen.grain*grain;
+    a=pen.nib*(.11+.105*len+1.14*dip*dip);
+    b=pen.nib*(.2+.14*len+dip)
+   }
    edge.lineTo(x-a*nx,y-a*ny);
    back.push(x+b*nx,y+b*ny)
   }
  }
  // Thin strokes resolve less grain. On long inland runs, cap the
  // number of intermediate samples even when most of the run is offscreen.
- const step=pen.green?1:2,limit=pen.green?Infinity:16;
+ const step=coast?1:2,limit=coast?Infinity:16;
  const subdivisions=length=>Math.min(limit,2**Math.ceil(Math.log2(length*unit/step)));
  for(let i=brush.length-1;i>=0;i--){
   const {x,y,ix,iy,ox,oy,cut,u,v}=brush[i];
@@ -132,11 +163,12 @@ function wash(line,unit,pen=shorePen){
    touch(ix+t*dx,iy+t*dy,u+t*(prev.u-u),v+t*(prev.v-v))
   }
  }
- for(const r of ribbons)r.path.closePath();
- if(edge){
-  for(let j=back.length-2;j>=0;j-=2)edge.lineTo(back[j],back[j+1]);
-  edge.closePath()
+ function close(path,points){
+  for(let j=points.length-2;j>=0;j-=2)path.lineTo(points[j],points[j+1]);
+  path.closePath()
  }
+ for(const r of ribbons)close(r.path,inside);
+ if(edge)close(edge,back);
  return {ribbons,edge}
 }
 // Same nib and fibres, with the pigment and pressure of each stroke.
@@ -144,16 +176,17 @@ function wash(line,unit,pen=shorePen){
 const linePens=[
  ['#66472b',.77],null,['#215954',1.06],['#935727',1.24],
  ['#39736e',.62],['#935727',.91],['#346762',.56]
-].map(spec=>spec&&({...shorePen,green:null,edge:spec[0],nib:spec[1]}));
-function layWash(ctx,{ribbons,edge},alpha,pen=shorePen){
- if(ribbons.length)ctx.fillStyle=pen.green;
+].map(spec=>spec&&({...shorePen,green:null,edge:spec[0],nib:spec[1],opacity:.66}));
+function layWash(ctx,{ribbons},alpha,pen=shorePen){
+ ctx.fillStyle=pen.green;
  for(const {path,density} of ribbons){
   ctx.globalAlpha=alpha*density;ctx.fill(path)
  }
- if(edge){
-  ctx.globalAlpha=alpha*.66;ctx.fillStyle=pen.edge;ctx.fill(edge)
- }
  ctx.globalAlpha=1
+}
+function penEdge(ctx,{edge},alpha,pen=shorePen){
+ if(!edge)return;
+ ctx.globalAlpha=alpha*pen.opacity;ctx.fillStyle=pen.edge;ctx.fill(edge);ctx.globalAlpha=1
 }
 // Even when two layers of pigment crossfade, draw the coastline once.
 function inkCoast(ctx,path,s,accent,pen=shorePen){
