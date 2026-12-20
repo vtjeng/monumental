@@ -3,22 +3,26 @@ checkout. Requires GDAL and node. Preserve the atlas's selected features, ranks
 and clipping, recovering intermediate vertices from Natural Earth 1:10m.
 """
 import base64, collections, json, math, re, subprocess, sys
+from bisect import bisect_left
 from pathlib import Path
 from osgeo import ogr
 
 ogr.UseExceptions()
 root = Path(sys.argv[1])
 dist = Path('dist')
-source = (dist/'geography.js').read_text() + '\n' + (dist/'network.js').read_text()
+source = '\n'.join((dist/name).read_text() for name in ('geography.js','network.js','waterways.js'))
 data = json.loads(subprocess.check_output(['node'], input=(source +
-    '\nconsole.log(JSON.stringify({...geo,railPaths,lakePath}))').encode()))
+    '\nconsole.log(JSON.stringify({...geo,railPaths,lakePath,waterways}))').encode()))
+
+def vertex(x,y):
+    return round(x*1000),round(y*1000)
 
 def rings(g):
     if g.GetGeometryCount():
         for child in g:
             yield from rings(child)
     else:
-        yield [(round(x*1000),round(y*1000)) for x,y,*_ in g.GetPoints()]
+        yield [vertex(x,y) for x,y,*_ in g.GetPoints()]
 
 def read(d):
     if isinstance(d, dict):
@@ -38,6 +42,30 @@ def lines(d):
         for v in d:
             yield from lines(v)
 
+# Test the original coast against river ends, before any smoothing.
+# A short chord across a narrow inlet can strand a river far inland.
+river_ends = sorted({p for line in lines(read(data['rivers'])) for p in (line[0],line[-1])})
+
+def inlet(path):
+    # Millidegrees. Allow for rounding in the two surveys. A mouth
+    # can lie between coastline vertices, as on the Brahmaputra.
+    left = bisect_left(river_ends,(min(x for x,y in path)-2,))
+    right = bisect_left(river_ends,(max(x for x,y in path)+3,))
+    if left==right:
+        return False
+    low,high = min(y for x,y in path)-2,max(y for x,y in path)+2
+    for x,y in river_ends[left:right]:
+        if not low<=y<=high:
+            continue
+        def distance(a,b):
+            u,v = x-a[0],y-a[1]
+            dx,dy = b[0]-a[0],b[1]-a[1]
+            t = min(1,max(0,(u*dx+v*dy)/(dx*dx+dy*dy or 1)))
+            return math.hypot(u-t*dx,v-t*dy)
+        if distance(path[0],path[-1])>5 and any(distance(a,b)<=2 for a,b in zip(path,path[1:])):
+            return True
+    return False
+
 def expand(d, files, tolerance):
     # Only replace a chord if both ends occur on the same original feature
     # and the entire arc fits the generalisation corridor around it.
@@ -51,13 +79,16 @@ def expand(d, files, tolerance):
             for pts in rings(f.GetGeometryRef()):
                 for j,p in enumerate(pts):
                     if p in wanted:
-                        index[p].append((pts,j))
+                        index[p].append((pts,j,name))
+    coast_edges = {frozenset((a,b)) for line in d.get('coast',[]) for a,b in zip(line,line[1:])}
     def arc(a,b):
         x,y = a
         dx,dy = b[0]-x,b[1]-y
         length = math.hypot(dx,dy)
-        for pts,i in index.get(a,()):
-            for other,j in index.get(b,()):
+        best = None
+        shore = coast_edges and frozenset((a,b)) in coast_edges
+        for pts,i,name in index.get(a,()):
+            for other,j,_ in index.get(b,()):
                 if pts is not other:
                     continue
                 lo,hi = sorted((i,j))
@@ -65,12 +96,18 @@ def expand(d, files, tolerance):
                 if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
                     continue
                 path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
+                if shore and name=='coastline' and inlet(path):
+                    return path[1:-1] if path[0]==a else path[-2:0:-1]
+                if best is not None:
+                    continue
                 if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
                     continue
                 if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
                     continue
-                return path[1:-1] if path[0]==a else path[-2:0:-1]
-        return []
+                best = path[1:-1] if path[0]==a else path[-2:0:-1]
+                if not shore:
+                    return best
+        return best or []
     for line in lines(d):
         updated = [line[0]]
         for a,b in zip(line,line[1:]):
@@ -212,6 +249,57 @@ def encode(d, dedup):
                 last[i] = value
     return base64.b64encode(buf).decode()
 
+def river_timing(layers, waterways):
+    # Match before smoothing. Natural Earth's river numbers follow a
+    # course through lake centre lines and changes of name.
+    fine = layers[-1]
+    by_point = {p:set() for line in fine for p in line}
+    db = ogr.Open(str(root/'ne_10m_rivers_lake_centerlines.shp'))
+    for feature in db.GetLayer():
+        river = feature.GetField('rivernum')
+        for branch in rings(feature.GetGeometryRef()):
+            for p in branch:
+                if p in by_point:
+                    by_point[p].add(river)
+    group = []
+    for line in fine:
+        hits = collections.Counter(r for p in line for r in by_point[p])
+        if not hits:
+            raise ValueError(f'Unmatched river at {line[0]}')
+        group.append(hits.most_common(1)[0][0])
+
+    # Carry the same fade through shared ends even when the river
+    # number changes, as on the Zayü and Luhit.
+    ends = {}
+    for i,line in enumerate(fine):
+        for p in (line[0],line[-1]):
+            if p in ends:
+                a,b = group[i],group[ends[p]]
+                group = [b if r==a else r for r in group]
+            ends[p] = i
+
+    # A fine continuation of a larger river (e.g. the Kollidam in the
+    # Kaveri delta) must be there from the opening view. Spread the rest
+    # around the former 1.65x threshold, longer courses appearing first.
+    trunk_ends = {p for layer in layers[:-1] for line in layer for p in (line[0],line[-1])}
+    length = collections.Counter()
+    always = set()
+    for river,line in zip(group,fine):
+        length[river] += sum(math.dist(a,b) for a,b in zip(line,line[1:]))/1000
+        if trunk_ends.intersection(line):
+            always.add(river)
+    starts = [0 if r in always else round(1+3.6/(1+length[r]),2) for r in group]
+
+    # Require multiple samples so a single confluence cannot delay
+    # a major river's caption until a small tributary appears.
+    names = {}
+    for name,branches in waterways:
+        points = {vertex(x,y) for branch in branches for x,y in branch}
+        hits = [starts[i] for i,line in enumerate(fine) if len(points.intersection(line))>=2]
+        if hits:
+            names[name] = max(hits)
+    return starts,names
+
 result = {}
 for keys,files,tol,limit in [
     (['railPaths'],['railroads'],28,5),
@@ -222,6 +310,12 @@ for keys,files,tol,limit in [
     group = {k:read(data[k]) for k in keys}
     def count():
         return sum(len(l) for l in lines(group))
+    if 'rivers' in group:
+        # The two Yamuna reaches already meet. Drop a zero-area retrace
+        # between them, leaving the mapped loops of real channels intact.
+        streams = group['rivers'][2]
+        streams.remove([(77223,28694),(77223,28689),(77223,28695),(77223,28694)])
+        starts,names = river_timing(group['rivers'],data['waterways'])
     old = count()
     expand(group,files,tol)
     detailed = count()
@@ -229,5 +323,6 @@ for keys,files,tol,limit in [
     print(keys,old,detailed,count(),flush=True)
     result.update(encode(group, "coast" in keys))
 result.update(scales=scales, counts=counts)
+result.update(fineRiverStarts=starts,riverNameStarts=names)
 print(counts)
 (dist/'geometry.js').write_text('// Natural Earth 1:10m. Generated by tools/linework.py.\nconst geometry='+json.dumps(result,separators=(',',':'))+';\n')

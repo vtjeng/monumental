@@ -341,6 +341,15 @@ def check_gestures(browser,url):
     print(f"Borobudur transition {max(jumps):.4f}px, maximum drift {max(shifts):.4f}px across {len(shifts)} samples")
     assert max(jumps)<2 and max(shifts)<1,(max(jumps),max(shifts))
 
+def check_india_rivers(browser,url):
+    for width,height,dpr in [(1360,860,1),(390,844,2)]:
+        p=browser.new_page(viewport=dict(width=width,height=height),device_scale_factor=dpr,
+                           is_mobile=width<500,has_touch=width<500)
+        p.goto(url+'india/')
+        p.wait_for_selector('#map[data-ready]')
+        print('India river coverage',p.evaluate(Path('tools/india_river_density.js').read_text()))
+        p.close()
+
 def check(browser,url):
     errors=[]
     p=browser.new_page(permissions=['clipboard-read','clipboard-write'])
@@ -456,6 +465,7 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
+            check_india_rivers(browser,url)
             check(browser,url)
             interactions(browser,url)
             check_gestures(browser,url)

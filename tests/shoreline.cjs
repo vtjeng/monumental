@@ -227,6 +227,43 @@ for(const u of network.values()){
 assert(contacts>=210&&systems>=450&&detached<=40,'lost Java or Bali river connections');
 console.log(contacts+' bank contacts, '+detached+' of '+systems+' river systems without a mapped outlet in Java and Bali');
 
+// Work backwards from every outlet twice. First find everything connected
+// at maximum zoom. Then admit only neighbours whose fade begins no earlier
+// than the outlet route. Both walks must reach the same water.
+const reaches=[...paths[2],...paths[4],...paths[6]],banks=new Set(paths[6]);
+function fromSea(ordered,seeds=outlets){
+ const wet=new Set(seeds);
+ for(const line of wet)for(const point of joins.get(line)){
+  for(const next of point.channels){
+   if(!ordered||next.start>=line.start)wet.add(next)
+  }
+ }
+ return wet
+}
+const joins=new Map(),outlets=[];
+for(const line of reaches){
+ const q=line.p.points,bank=banks.has(line),points=[];
+ const stride=bank?2:q.length-2;
+ let sea=false;
+ for(let i=0;i<q.length;i+=stride){
+  const x=q[i],y=q[i+1],u=node(x,y);
+  if(!sea&&(bank||u.arms.length===1))sea=reachesSea({x,y});
+  points.push(u);
+  (u.channels??=[]).push(line)
+ }
+ if(sea)outlets.push(line);
+ joins.set(line,points)
+}
+const complete=fromSea(false),timely=fromSea(true);
+console.log(complete.size+' strokes reach the coast, '+(complete.size-timely.size)+' without a timely route');
+assert(complete.size>3400);
+assert.equal(timely.size,complete.size,'an upstream line arrives before its outlet');
+// A path through a neighbouring canal alone is insufficient. The
+// Citarum must connect Saguling to its own mouth north of Karawang.
+const citarum=node(107.09908,5.93770).channels;
+const saguling=node(107.36197,6.90830).channels.find(line=>banks.has(line));
+assert(citarum&&saguling&&fromSea(true,citarum).has(saguling),'Citarum appears to drain only through a side canal');
+
 // Ray crossings on the detailed coast. This also catches a missing island
 // (previously Banda Neira) without tying the test to its index in a file.
 for(const site of sites){

@@ -414,7 +414,6 @@ function composeNames(inBatches=false){
  feature(['Rann of Kachchh'],69.6,24.07,10.84,1.44,-2,false,inks.relief);
  // Interpolate a low-curvature portion of each river. Reject tight bends
  // and use an offset on the bank so that the channel can be followed.
- const minorRivers=new Set(['Tungabhadra','Son','Betwa','Ravi','Indravati','Gandak','Beas','Banas','Wainganga','Palar']);
  function river([str,branches],rank){
   const label=rank>0&&rank<15?'R. '+str:str,fs=rank===0?10.1:rank<15?10.83:10.2,font=fontOf('italic',fs);
   const adv=Array.from(label,ch=>sizeOf(ch,font)),W=adv.reduce((a,b)=>a+b,0);
@@ -467,7 +466,7 @@ function composeNames(inBatches=false){
    }
   }
   if(winner){
-   if(minorRivers.has(str))winner.startZoom=minorRiverZoom;
+   winner.startZoom=geometry.riverNameStarts[str]||0;
    add(winner,winner.rects,winner.t)
   }
  }

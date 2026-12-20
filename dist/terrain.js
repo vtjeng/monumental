@@ -128,19 +128,21 @@ const littleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
 // Open each tier over a doubling of scale. Smaller maps need more zoom
 // to reach the same spacing on paper. Keep this independent of pan and DPR.
 const detailScale=(z,k)=>Math.min(z,k/18);
-const minorRiverZoom=1.65;
-function detailOpacity(z,start){
+function detailOpacity(z,start,duration=start){
  if(!start)return 1;
- const t=Math.max(0,Math.min(1,z/start-1));
+ const t=Math.max(0,Math.min(1,(z-start)/duration));
  return t*t*(3-2*t)
 }
 function penPaths(){
  const result=[];
  const pathsAt=geometry.counts.map(n=>new Float32Array(2*n));
  const used=new Uint32Array(penScales.length);
- function pen(paths,r,g,b,alpha,width,startZoom=0,network=false){
+ function pen(paths,r,g,b,alpha,width,revealAt=0,network=''){
   for(const path of paths){
+   let course=0;
    for(const {points,flags} of segments.get(path)){
+    // All the chunks of a single reach take the same impression.
+    const startZoom=Array.isArray(revealAt)?revealAt[course++]:revealAt;
     let start=0;
     for(let j=1;j<=flags.length;j++){
      const end=j===flags.length||flags[j]&1;
@@ -172,9 +174,9 @@ function penPaths(){
  pen([frontier],146,41,21,255,1.15);
  pen(outlines.map(o=>o[1]),128,59,38,227,.85);
  pen([adjacent],54,56,52,255,.78);
- for(const [i,p] of water.entries())pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?minorRiverZoom:0,true);
+ for(const [i,p] of water.entries())pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
  pen([lakes],34,79,105,225,.61);
- for(const [i,p] of rails.entries())pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],[0,1.25,2.25,3.65][i],true);
+ for(const [i,p] of rails.entries())pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],[0,1.25,2.25,3.65][i],'rail');
  result.pathsAt=pathsAt;
  return result
 }
@@ -230,10 +232,12 @@ function rasterInk(W,H,px,x,y,k,z){
  const sx=k*.00093,sy=k*.001;
  const left=(-3-x)/sx,right=(W/px+3-x)/sx,bottom=(y-H/px-3)/sy,top=(y+3)/sy;
  const detail=detailScale(z,k);
- const weight=.55+.45*detailOpacity(z,1.32);
+ // Ease the extra blue ink in over a wider interval than rail ink.
+ // The opening and close-up impressions keep their original weights.
+ const weights={'':1,rail:.55+.45*detailOpacity(z,1.32),river:.55+.45*detailOpacity(z,1.05,2.5)};
  for(const layer of strokes){
   if(layer.left>right||layer.right<left||layer.bottom>top||layer.top<bottom)continue;
-  const alpha=layer.alpha*detailOpacity(detail,layer.startZoom)*(layer.network?weight:1);
+  const alpha=layer.alpha*detailOpacity(detail,layer.startZoom)*weights[layer.network];
   if(alpha)ruleLines(inkPixels,W,H,x*px-.5,y*px-.5,sx*px,-sy*px,px,layer,p,tier,alpha)
  }
  if(penOnly)return inkImage;
