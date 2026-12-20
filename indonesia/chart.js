@@ -59,8 +59,9 @@ function paintLand(p){
  c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
  c.lineJoin='round';
  const scale=2**Math.ceil(Math.log2(s)),accent=reveal(s,48,2);
- const west=p.x+(p.left-mx-12)/s,east=p.x+(p.right-mx+12)/s;
- const north=-p.y+(p.top-my-12)/s,south=-p.y+(p.bottom-my+12)/s;
+ const pad=18; // maximum reach of the inland wash just before a scale change
+ const west=p.x+(p.left-mx-pad)/s,east=p.x+(p.right-mx+pad)/s;
+ const north=-p.y+(p.top-my-pad)/s,south=-p.y+(p.bottom-my+pad)/s;
  for(const [group,items] of paths.entries()){
   const opacity=group<2?1:reveal(s,[0,0,24,105,165,360][group],.55);
   if(!opacity)continue;
@@ -76,31 +77,23 @@ function paintLand(p){
     c.strokeStyle=group===2?'#346767cf':'#437b79ae';
     c.lineWidth=(group===2?1.2+.7*reveal(s,140,.95):1)/s;c.stroke(path);continue
    }
-   // Leave the same parchment visible on either side of the shore.
-   const {vermilion}=a;
    if(group){
     for(const layer of p.washes){
      const alpha=layer.unit===unit?1-blend:blend;
      if(!alpha)continue;
-     const ribbon=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
-     c.globalAlpha=alpha;
-     c.fillStyle=vermilion?'#b6382280':'#547645a8';
-     c.fill(ribbon,'evenodd')
+     const shape=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
+     layWash(c,shape,alpha)
     }
-    c.globalAlpha=1;
-    stipple(c,a.marks,s)
+    stipple(c,a.marks,s);
+    inkCoast(c,path,s,accent);
+    continue
    }
    if(accent){
     c.globalAlpha=accent;
-    c.strokeStyle=!group?'#794b263d':vermilion?'#c3432136':'#4b662a38';
-    c.lineWidth=(group?5.2:1.8)/s;c.stroke(path);
+    c.strokeStyle='#794b263d';c.lineWidth=1.8/s;c.stroke(path);
     c.globalAlpha=1
    }
-   if(group){
-    c.strokeStyle=vermilion?'#bb4823c9':'#567847be';
-    c.lineWidth=Math.min(2.7,1.15+s*.08)/s;c.stroke(path)
-   }
-   c.strokeStyle=group?'#36291d':'#66472b';c.lineWidth=(group?.84:.85)/s;c.stroke(path)
+   c.strokeStyle='#66472b';c.lineWidth=.85/s;c.stroke(path)
   }
  }
  c.restore()
@@ -150,12 +143,21 @@ const labels=[
  ['Papua',137.75,-3.9,0],['Maluku',128,-2.2,0],['Laut Jawa',110.2,-4.75,0,1],
  ['Samudra Hindia',104.5,-11.35,0,1],['Laut Banda',127.55,-5.65,0,1],
  ['Samudra Pasifik',135.8,5.1,0,1],['Laut Timor',126.8,-11.6,0,1],
- ['Selat Makassar',118.5,-1.05,-1.38,1],['Laut Sulawesi',122,3.3,0,1],
+ ['Laut Sulawesi',122,3.3,0,1],
  ['Laut Arafura',136,-8.8,0,1],['Laut Cina Selatan',109,5.1,0,1],
  ['Malaysia',102.5,4.05,.7,2],['Filipina',123.9,10.6,0,2],
  ['Timor Leste',126,-8.92,0,2],['Australia',134,-14.7,0,2],
- ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3],['Selat Sunda',105.65,-6.05,-1,1],
- ['Selat Bali',114.49,-8.32,-1.35,1],['Laut Jawa',111.27,-5.98,0,4],['Samudra Hindia',108.8,-8.87,0,4]
+ ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3],
+ ['Laut Jawa',111.27,-5.98,0,4],['Samudra Hindia',108.8,-8.87,0,4]
+];
+// Longitude, latitude, channel direction and earliest readable scale.
+// Give each bay one water anchor even on a chart with little room.
+const coastalNames=[
+ ['Selat Makassar',118.5,-1.05,-1.38,34],['Selat Sunda',105.71,-6.14,-1,110],
+ ['Selat Bali',114.415,-8.35,-1.35,350],['Selat Madura',113.38,-7.42,0,115],
+ ['Selat Lombok',115.795,-8.47,-1.38,155],['Teluk Jakarta',106.86,-6.02,0,420],
+ ['Teluk Palabuhanratu',106.43,-7.02,0,720],['Teluk Banten',106.17,-5.98,0,850],
+ ['Teluk Benoa',115.201,-8.75,0,3100]
 ];
 function collides(rects,x,y,a,b){
  return rects.some(([l,t,r,d])=>x+a>l&&x-a<r&&y+b>t&&y-b<d)

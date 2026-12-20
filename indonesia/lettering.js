@@ -172,7 +172,10 @@ function planNames(p){
      cost+=base*.4*(1-clearance(p,x,y,word.a,word.b,12,controls))
     }
    }else if(last>s*1.62){
-    cost=s*(first===s?2.65:1.62);show=s
+    // A coastal village can wait longer for an inland position than
+    // a city needed for orientation on the fitted map.
+    cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
+    show=s
    }
    if(cost<score){
     choice=b;start=show;score=cost;
@@ -197,25 +200,28 @@ function planNames(p){
  for(const [name,lon,lat,angle,kind] of labels){
   if((kind>=3&&!p.detail)||(p.detail&&kind===1&&name==='Laut Jawa'))continue;
   const sea=kind===1||kind===4,other=kind===2;
-  const strait=name.startsWith('Selat ');
-  const size=Math.round(Math.min(28,Math.max(14,p.detail?20+base*.1:8+base)));
+  const size=Math.round(Math.min(28,Math.max(18,p.detail?20+base*.1:8+base)));
   const island=name==='Maluku'?Math.min(22,size):size;
   const font=other?note(Math.max(13,Math.round(size*.56))):
-             strait?note(15):hand(sea?Math.max(13,size-5):island);
-  const color=other?inks.country:strait?inks.river:sea?inks.sea:inks.island;
+             hand(sea?Math.max(16,size-5):island);
+  const color=other?inks.country:sea?inks.sea:inks.island;
   const word=nameInk(name,font,angle);
 
-  const threshold=strait?34:(!kind||kind===1)?0:10;
+  const threshold=(!kind||kind===1)?0:10;
   // A regional caption retires before it would fill the local chart.
   const end=p.detail?520:p.insetPlan?.base||180;
   const at=Math.max(base,threshold);
   if(at>=end)continue;
-  // Constrain geographic adjustments most tightly in narrow channels.
-  const range=strait ? .06 : kind>=3 ? .22 : sea ? 1.6 : .75;
+  const range=kind>=3 ? .22 : sea ? 1.6 : .75;
   const gap=Math.min(range,word.b*1.6/at);
   const offsets=[[0,0],[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,1],[1,-1],[-1,-1]];
   const boxes=offsets.map(([x,y])=>block(lon+x*gap,lat+y*gap,0,0,word.a,word.b));
   place(word,boxes,at,color,{end,region:true})
+ }
+ // Keep the blue of the sea, in a smaller italic hand for local water.
+ for(const [name,lon,lat,angle,at] of coastalNames){
+  const word=nameInk(name,note(15),angle);
+  place(word,[block(lon,lat,0,0,word.a,word.b)],Math.max(at,base),inks.sea,{region:true})
  }
  for(const [name,lon,lat,start] of peaks){
   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
