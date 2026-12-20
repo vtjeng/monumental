@@ -3,7 +3,7 @@ const $ = s=>document.querySelector(s);
 const frame = $('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w,h,dpr,scale,base,cx=82.15,cy=21.45,level=1,pinSize,small,active=null,within=sites;
 let markers=[],redrawId,hover=null,inset,fold,blockWidth;
-let rulerWidth=0,mapBox=null;
+let rulerWidth=0;
 const titleBlock=$('#titleBlock'),ruler=$('#ruler');
 // Plan the plate once in the coordinates of the opening view.
 const principal=21.45;
@@ -87,7 +87,6 @@ function queueDraw(){if(!redrawId)redrawId=requestAnimationFrame(()=>{redrawId=0
 function measure(){
  if(!readyToPrint)return;
  degrees.clear();
- mapBox=frame.getBoundingClientRect();
  furnitureCache=null;
  w=frame.clientWidth;h=frame.clientHeight;
  dpr=Math.min(Math.max(devicePixelRatio||1,1),2);
@@ -133,7 +132,7 @@ function draw(ink){
  c.save();c.beginPath();c.rect(inset,inset,w-inset*2,h-inset*2);c.clip();
  leaders();printNames();c.restore();
  scaleBar();
- $('#plus').disabled=level>=24;$('#minus').disabled=level<=1;
+ zoomStatus(level,24);
 }
 // Print coordinates at the actual intersections of the projected graticule
 // with the four sides of the neatline, keeping them aligned while panning.

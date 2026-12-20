@@ -27,7 +27,7 @@ def refresh(browser, url):
         if volume=='indonesia':
             page.evaluate("""() => {
                 const p=panes[0]; p.x=111;p.y=-2.7;p.s=18;p.z=2;
-                c.clearRect(0,0,w,h);paintWater(p);paintWords(p,[[215,317,315,405]]);rose(264,366,36);
+                c.clearRect(0,0,w,h);paintWater(p);paintWords(p,[[215,317,315,405]]);compass(264,366,36);glaze();
             }""")
         else:
             page.evaluate('within=[];draw()')
@@ -62,6 +62,100 @@ def refresh(browser, url):
         subprocess.run(['convert',path,'-colors','256','-strip',path],check=True)
     page.close()
     stage()
+
+def interactions(browser,url):
+    for volume in ['india','indonesia']:
+        path=url+volume+'/'
+        p=browser.new_page(viewport=dict(width=390,height=844),has_touch=True,reduced_motion='reduce')
+        p.set_default_timeout(8000)
+        errors=[]
+        p.on('pageerror',lambda e:errors.append(str(e)))
+        p.goto(path)
+        p.wait_for_selector('#map[data-ready]')
+        p.locator('.filters button').nth(1).click()
+        p.locator('.filters button').nth(1).press('Enter')
+        assert p.locator('.row:visible').count()==50
+        row=p.locator('.row').nth(32)
+        row.press('Enter')
+        p.wait_for_selector('#entry')
+        before=p.evaluate('scrollTopBefore')
+        assert before>0
+        p.locator('#next').click()
+        location=p.url
+        p.go_back()
+        p.wait_for_selector('#index')
+        assert p.url==path and row.evaluate('r=>r===document.activeElement')
+        # Fractional row edges round to an integer on scrollTop assignment.
+        assert abs(p.evaluate('list.scrollTop')-before)<=1
+        p.go_forward()
+        p.wait_for_selector('#entry')
+        assert p.url==location
+        p.keyboard.press('Escape')
+        p.wait_for_url(path)
+        p.locator('#map').focus()
+        p.keyboard.press('+')
+        zoom='level' if volume=='india' else 'panes[current].z'
+        p.wait_for_function(zoom+'>1.5')
+        p.set_viewport_size(dict(width=390,height=730))
+        p.wait_for_function('h===frame.clientHeight && h<400')
+        assert abs(p.evaluate(zoom)-1.55)<.001
+        if volume=='indonesia':
+            p.keyboard.press('Space')
+            assert p.evaluate(zoom)==1
+            p.keyboard.press('+')
+            p.keyboard.press('ArrowRight')
+            snapshot=p.evaluate('panes.map(({x,y,z})=>[x,y,z])')
+            p.locator('[data-view=java]').click()
+            p.locator('[data-view=all]').click()
+            assert p.evaluate('panes.map(({x,y,z})=>[x,y,z])')==snapshot
+        p.locator('#map').press('0')
+        p.wait_for_function(zoom+'===1')
+        session=p.context.new_cdp_session(p)
+        def touch(event,*xs):
+            points=[dict(x=x,y=135,id=n) for n,x in enumerate(xs)]
+            session.send('Input.dispatchTouchEvent',dict(type='touch'+event,touchPoints=points))
+        touch('Start',150,220)
+        touch('Move',130,240)
+        touch('Move',100,270)
+        touch('End')
+        p.wait_for_function(zoom+'>2')
+        center='cx' if volume=='india' else 'panes[current].x'
+        old=p.evaluate(center)
+        touch('Start',170)
+        touch('Move',190)
+        touch('Move',235)
+        touch('End')
+        p.wait_for_function(center+'!=='+str(old))
+        assert p.url==path and not p.locator('#entry').is_visible()
+        p.locator('#home').click()
+        p.wait_for_function(zoom+'===1')
+        p.set_viewport_size(dict(width=568,height=320))
+        p.wait_for_function('h===320')
+        assert p.locator('#search').bounding_box()['width']>=160
+        p.set_viewport_size(dict(width=390,height=330))
+        p.wait_for_function('h===frame.clientHeight && h<320')
+        assert p.evaluate('list.clientHeight')>=100
+        if volume=='indonesia':assert p.locator('.pin:visible').count()==50
+        p.set_viewport_size(dict(width=1040,height=750))
+        p.wait_for_function('h===750')
+        p.locator('#plus').click()
+        p.wait_for_function(zoom+'>1.5')
+        p.locator('#search').fill('a')
+        p.locator('.filters button').nth(1).click()
+        p.locator('#list').evaluate('list=>list.scrollTop=200')
+        p.locator('.contents').click()
+        p.wait_for_url(url)
+        p.go_back()
+        p.wait_for_selector('#map[data-ready]')
+        assert p.evaluate('search.value==="a" && tradition!=="all" && list.scrollTop===200')
+        assert abs(p.evaluate(zoom)-1.55)<.001
+        p.reload()
+        p.wait_for_selector('#map[data-ready]')
+        assert p.evaluate('search.value==="" && tradition==="all" && list.scrollTop===0')
+        assert p.evaluate(zoom)==1
+        assert not errors,errors
+        p.close()
+        print(volume,'navigation, resize and touch passed')
 
 def check(browser,url):
     errors=[]
@@ -134,5 +228,6 @@ if __name__=='__main__':
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
             check(browser,url)
+            interactions(browser,url)
             browser.close()
         server.shutdown()

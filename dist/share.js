@@ -10,7 +10,10 @@ const notice=$('#notice');
 let noticeTimer;
 function shareEntry(s,pane){
  const hash=s?monumentHash(s):'';
- if(location.hash!==hash)history.replaceState(history.state,'',location.pathname+location.search+hash);
+ // One history entry for the reader. Paging changes the current entry.
+ if(hash&&!location.hash)history.pushState({reader:true},'',hash);
+ else if(!hash&&history.state?.reader&&location.hash)history.back();
+ else if(hash!==location.hash&&!(s&&location.hash==='#plate-'+s.num))history.replaceState(history.state,'',location.pathname+location.search+hash);
  clearTimeout(noticeTimer);notice.textContent='';
  if(!s)return;
  const button=node('button','copyLink',pane.querySelector('.kind'));
@@ -36,13 +39,13 @@ function openFragment(){
  if($('#print').open)$('#print').close();
  if(!s){
   if(active)back();
-  else if(location.hash)shareEntry(null);
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
   return
  }
  if(!within.includes(s)){
-  search.value='';document.querySelector('[data-f=all]').click()
+  search.value='';setFilter('all')
  }
- lastFocus=s.button;
- select(s);
+ if(!active&&!lastFocus)lastFocus=s.button;
+ if(s!==active)select(s,history.state?.reader===true);
  if(photo)enlarge(illustration(s),entry.querySelector('.plate img'))
 }

@@ -1,14 +1,13 @@
 'use strict';
 const list=$('#list'),panel=$('#panel'),index=$('#index'),entry=$('#entry'),tip=$('#tip'),search=$('#search');
-let tradition='all',lastFocus=null,scrollTopBefore=0;
+let tradition='all',lastFocus=null,scrollTopBefore=0,rowOffset=null;
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
 const formLabel=s=>s.num+'. '+s.name+', '+s.town+', '+faiths[s.faith];
 const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=cls;parent.append(el);return el};
-let tipOpen=0,tipClose=0,tipSource=null,pointedPin=null;
+let tipClose=0,pointedPin=null;
 function showTip(s,mouseTarget=null){
- clearTimeout(tipOpen);dismissTip();
+ dismissTip();
  const m=markers.find(m=>m.s===s);if(!m||s.button.hidden)return;
- tipSource=mouseTarget;
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
  tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
@@ -18,26 +17,20 @@ function showTip(s,mouseTarget=null){
 }
 function hideTip(){
  pointPin(null);
- clearTimeout(tipOpen);
  dismissTip()
 }
 function dismissTip(){
  clearTimeout(tipClose);
  if(!hover)return;
- tipSource=null;
  tip.hidden=true;tip.classList.remove('visible');
  hover.button.classList.remove('hot');hover.row.classList.remove('hot');hover=null
 }
 // Let a brief excursion reverse the fade without measuring or moving the tip.
 function queueTip(s,target){
- clearTimeout(tipOpen);
  if(hover===s){clearTimeout(tipClose);tip.classList.add('visible');return}
- // The outgoing pin stays active across the small gap until its fade ends.
- if(hover&&tipSource===hover.button&&target===s.button)return showTip(s,target);
- tipOpen=setTimeout(()=>showTip(s,target),120)
+ showTip(s,target)
 }
 function leaveTip(s){
- clearTimeout(tipOpen);
  if(hover!==s)return;
  tip.classList.remove('visible');
  tipClose=setTimeout(dismissTip,110)
@@ -124,6 +117,7 @@ function initPins(){
  }
 }
 function applyFilter(){
+ hideTip();
  const normal=str=>str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
  const q=normal(search.value);
  within=sites.filter(s=>{
@@ -134,7 +128,7 @@ function applyFilter(){
  if(list.querySelector('.empty'))list.querySelector('.empty').remove();
  if(!within.length){
   const box=node('div','empty',list);box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
-  box.querySelector('button').onclick=()=>{search.value='';document.querySelector('[data-f=all]').click();search.focus({preventScroll:true})};
+  box.querySelector('button').onclick=()=>{search.value='';setFilter('all');search.focus({preventScroll:true})};
  }
  list.scrollTop=0;syncEdges(list);draw();
 }
@@ -166,7 +160,10 @@ function select(s,focus=false){
  if(typeof stopMotion==='function')stopMotion();
  hideTip();
  const opening=!active;
- if(opening)scrollTopBefore=list.scrollTop;
+ if(opening){
+  scrollTopBefore=list.scrollTop;
+  rowOffset=lastFocus?.classList.contains('row')?lastFocus.getBoundingClientRect().top-list.getBoundingClientRect().top:null
+ }
  if(active){active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false')}
  active=s;s.button.classList.add('on');s.button.setAttribute('aria-pressed','true');
  const pos=within.indexOf(s);
@@ -197,6 +194,10 @@ function back(){
  active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false');active=null;
  if(typeof shareEntry==="function")shareEntry(null);
  entry.hidden=true;index.hidden=false;list.scrollTop=scrollTopBefore;
+ if(rowOffset!==null&&lastFocus?.getClientRects().length){
+  const top=Math.min(rowOffset,Math.max(0,list.clientHeight-lastFocus.offsetHeight));
+  list.scrollTop+=lastFocus.getBoundingClientRect().top-list.getBoundingClientRect().top-top
+ }
  placeholder();syncEdges(list);
  if(lastFocus?.getClientRects().length)lastFocus.focus({preventScroll:true});
  else search.focus({preventScroll:true})

@@ -82,7 +82,7 @@ function baseline(){
  const view=requestedView();
  return {x,y,dist:b?Math.hypot(a[0]-b[0],a[1]-b[1]):0,cx:view?.x??cx,cy:view?.y??cy,level:view?.z??level}
 }
-function local(evt){const box=mapBox||frame.getBoundingClientRect();return [evt.clientX-box.left,evt.clientY-box.top]}
+function local(evt){const box=frame.getBoundingClientRect();return [evt.clientX-box.left,evt.clientY-box.top]}
 frame.addEventListener('pointerdown',evt=>{
  if(evt.target.closest('.zoom,.map-actions')||evt.button!==0)return;
  if(!pointers.size){stopMotion();dragged=false}
@@ -107,22 +107,25 @@ function end(evt){if(!pointers.delete(evt.pointerId))return;gesture=baseline();i
 window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
 window.addEventListener('blur',()=>{pointers.clear();gesture=null;frame.style.cursor='grab'});
 frame.addEventListener('wheel',evt=>{
+ if(evt.ctrlKey||evt.metaKey)return;
  evt.preventDefault();
- const speed=evt.ctrlKey?.012:evt.deltaMode===1?.038:.00165;
+ const speed=evt.deltaMode===1?.038:.00165;
  stepZoom(Math.exp(-Math.min(1,Math.max(-1,evt.deltaY*speed))),...local(evt))
 },{passive:false});
-frame.addEventListener('dblclick',evt=>{if(!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.65,...local(evt))});
-$('#plus').onclick=()=>stepZoom(1.55);$('#minus').onclick=()=>stepZoom(1/1.55);$('#home').onclick=restore;
+frame.addEventListener('dblclick',evt=>{if(!evt.target.closest('button')&&!pinAt(evt))stepZoom(1.55,...local(evt))});
+
 new ResizeObserver(()=>{
  placeholder();
  if(!readyToPrint||frame.clientWidth===w&&frame.clientHeight===h)return;
  stopMotion();measure()
 }).observe(frame);
+function saveCamera(){return {cx,cy,level}}
 const mapFonts=['13px Source','italic 14px Source','600 13px Source','700 15px Standard',...fontLoads];
 Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(()=>{
  // A link to a particular detail can supply latitude, longitude and zoom.
  // The normal opening plate and all pin selections keep their own camera.
  const view=new URLSearchParams(location.search).get('view')?.split(',').map(Number);
+ if(returning?.view&&!view)({cx,cy,level}=returning.view);
  if(view?.length===3&&view.every(Number.isFinite)){
   const [lat,lon,z]=view;
   if(lat>=6&&lat<=37&&lon>=67&&lon<=98&&z>1&&z<=24){
@@ -131,9 +134,10 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(()=>{
    constrain()
   }
  }
- readyToPrint=true;measure();frame.dataset.ready='';panel.dataset.ready='';syncEdges(list);
- openFragment();
+ readyToPrint=true;measure();openFragment();
+ frame.dataset.ready='';panel.dataset.ready='';syncEdges(list);
  window.addEventListener('hashchange',openFragment);
+ document.documentElement.classList.remove('loading');
 });
 function panArrow(key){
   stopMotion();

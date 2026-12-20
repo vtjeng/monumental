@@ -10,7 +10,7 @@
 #views button{font:600 14px Source,serif;padding:6px 14px;min-height:32px}
 #views button+button{border-left:1px solid #9d9781}
 #views button[aria-pressed=true]{background:#244c43;color:#fffced}
-#views button:hover:not([aria-pressed=true]){background:#ede5d1}
+@media(hover:hover){#views button:hover:not([aria-pressed=true]){background:#ede5d1}}
 #views button:focus-visible{outline-offset:1px}
 #map .pin{width:var(--diameter);height:var(--diameter);font-size:calc(var(--diameter) * .65);border-width:1.2px}
 #map .zoom,#map .map-actions{right:calc(var(--inset) + 6px)}
@@ -30,3 +30,9 @@ main:has(#map.short) .folio{display:none}
 main:has(#map.short) .shortTitle{display:block;font:700 18px/1.1 Standard,serif;text-transform:uppercase}
 main:has(#map.short) .shortTitle span{display:none}
 @media(max-height:540px) and (min-width:500px){#map .zoom button,#map .map-actions button{width:27px;height:27px}#map .zoom{bottom:42px}}
+#zoomLevel[data-pane=upper]::before{content:'↑'}
+#zoomLevel[data-pane=lower]::before{content:'↓'}
+#zoomLevel{font-size:11px}
+#map .pin:not(.on,.near,.hot,:focus-visible){background:#ffedcb;border-radius:47% 52% 50% 46%;box-shadow:0 0 0 1px #fff4d3b3}
+#map :is(#views,.zoom,.map-actions){background:#faeccf;border-color:#58412c}
+#views button[aria-pressed=true]{background:#453728;color:#fff0d0}

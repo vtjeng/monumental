@@ -32,7 +32,7 @@ main:has(#map.fold:not(.compact)) .folio{display:block}
 #tools:has(+.more-above)::after,.more-below+footer::before{right:17px}
 #titleBlock h1 img[src="monumental.svg"]{width:97%}
 #panel .copyLink{display:flex;align-items:center;gap:4px;min-height:36px;margin:-7px 0;font:400 .91rem Source,serif;color:var(--blue);letter-spacing:0;white-space:nowrap}
-.copyLink:hover{text-decoration:underline;text-underline-offset:3px}
+@media(hover:hover){.copyLink:hover{text-decoration:underline;text-underline-offset:3px}}
 #notice:not(:empty){position:fixed;bottom:calc(57px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:5;background:var(--ink);color:var(--paper);padding:8px 18px;border:1px solid var(--paper);pointer-events:none}
 #manual{width:min(90vw,395px);height:auto;padding:20px}
 #manual input{display:block;width:100%;padding:8px;border:1px solid var(--rule);margin-block:12px}
@@ -54,4 +54,21 @@ main:has(#map.fold:not(.compact)) .folio{display:block}
 footer{display:flex;align-items:stretch}
 footer .contents,footer #about{flex:1;width:auto;white-space:nowrap;gap:6px;font-size:clamp(.8rem,4.35cqw,.95rem)}
 .contents{display:flex;align-items:center;justify-content:center;border-top:1px solid var(--line);color:var(--ink);text-decoration:none}
-.contents:hover{color:var(--madder);text-decoration:underline;text-underline-offset:3px}
+@media(hover:hover){.contents:hover{color:var(--madder);text-decoration:underline;text-underline-offset:3px}}
+
+#zoomLevel{display:block;font:600 12px/19px Source,serif;text-align:center;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--rule)}
+.zoom button,.map-actions button{position:relative}
+button.hint::before{content:attr(aria-label);position:absolute;right:calc(100% + 7px);top:50%;transform:translateY(-50%);background:var(--paper);border:1px solid var(--line);padding:5px 8px;white-space:nowrap;font-size:.9rem;color:var(--ink);pointer-events:none}
+#map .pin.on{z-index:4;box-shadow:0 0 0 1.5px white,0 0 0 3px var(--ink)}
+#map:not([data-ready]) #views{visibility:hidden}
+#retry,html:has(noscript a) main{display:none}
+.loading.delayed #retry,noscript:has(a){display:block;background:var(--paper);text-align:center;padding:16px;position:fixed;inset:0 0 auto;z-index:10;border-bottom:1px solid var(--line)}
+@media(max-height:540px) and (min-width:500px){
+ #tools .search{width:100%}
+}
+@media(max-height:500px) and (max-width:499px){
+ main{grid-template-rows:minmax(240px,1fr) minmax(230px,46%);height:max(100dvh,470px)}
+ #index header{padding:5px 0 1px}
+ #index .shortTitle span{display:none}
+}
+#retry button{color:var(--blue);text-decoration:underline}
