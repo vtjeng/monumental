@@ -27,7 +27,7 @@ def refresh(browser, url):
         if volume=='indonesia':
             page.evaluate("""() => {
                 const p=panes[0]; p.x=111;p.y=-2.7;p.s=18;p.z=2;
-                c.clearRect(0,0,w,h);paintWater(p);paintWords(p,[[215,317,315,405]]);compass(264,366,36);glaze();
+                c.clearRect(0,0,w,h);paintWater(p);p.fixed=[[215,317,315,405]];paintWords(p);compass(264,366,36);glaze();
             }""")
         else:
             page.evaluate('within=[];draw()')
@@ -199,35 +199,71 @@ def check_lettering(page):
     }""")
     assert not conflicts,conflicts
 
-def check_motion(page):
-    # Measure offsets from the moving map, so normal camera motion is free.
-    result=page.evaluate("""()=>{
-        const p=panes[0],sides=new Map();
-        let previous=new Map(),largest=0,comparisons=0;
-        for(let frame=0;frame<=35;frame++){
-            position(p,110.55,-7.47,1+frame*.015);
-            draw();
-            const next=new Map();
-            for(const {s,X,Y} of markers){
-                const [x,y]=project(p,s.lon,s.lat);
-                const dx=X-x,dy=Y-y,old=previous.get(s);
-                if(old){
-                    largest=Math.max(largest,Math.hypot(dx-old[0],dy-old[1]));
-                    comparisons++
-                }
-                next.set(s,[dx,dy])
+def check_gestures(browser,url):
+    p=browser.new_page(viewport=dict(width=390,height=844),has_touch=True,is_mobile=True,
+                       device_scale_factor=2,reduced_motion='no-preference')
+    p.set_default_timeout(8000)
+    p.goto(url+'indonesia/#borobudur')
+    p.wait_for_selector('#map[data-ready] .pin.on')
+    def sample():
+        p.wait_for_function("!scheduled && !motion")
+        # Compare the visible DOM centres to projected ground coordinates.
+        return p.evaluate("""()=>{
+            const cam=panes[0],box=frame.getBoundingClientRect(),offsets={};
+            for(const {s} of markers){
+                const r=s.button.getBoundingClientRect(),[x,y]=project(cam,s.lon,s.lat);
+                offsets[s.num]=[r.left+r.width/2-box.left-x,r.top+r.height/2-box.top-y]
             }
-            previous=next;
-            for(const [town,side] of p.sides){
-                if(sides.has(town)&&sides.get(town)!==side)throw Error(town+' changed side');
-                sides.set(town,side)
-            }
-        }
-        position(p,110.55,-7.47,1);draw();
-        return [comparisons,largest,sides.size]
-    }""")
-    comparisons,largest,towns=result
-    assert comparisons>1000 and largest<5 and towns>0,result
+            return {z:cam.z,x:cam.x,offsets}
+        }""")
+    def drift(a,b):
+        return ((a[0]-b[0])**2+(a[1]-b[1])**2)**.5
+    # Keep the selected pin in frame as Java expands and collapses repeatedly.
+    box=p.locator('.pin.on').bounding_box()
+    p.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+    def wheel(delta):
+        old=p.evaluate('panes[0].z')
+        p.mouse.wheel(0,delta)
+        p.wait_for_function('old=>panes[0].z!==old',arg=old)
+        return sample()
+    import math
+    # Chromium can scale wheel deltas by the emulated device pixel ratio.
+    first=wheel(-550)
+    speed=math.log(first['z'])/550
+    last=wheel(-round(math.log(3.836/first['z'])/speed))
+    step=round(.006/speed)
+    jumps=[]
+    for delta in [-step,step]*4:
+        now=wheel(delta)
+        assert min(last['z'],now['z'])<3.848<max(last['z'],now['z'])
+        jumps.append(drift(last['offsets']['1'],now['offsets']['1']))
+        last=now
+    p.locator('#back').click()
+    p.locator('[data-view=java]').click()
+    session=p.context.new_cdp_session(p)
+    def touch(event,*xs):
+        points=[dict(x=x,y=190,id=i) for i,x in enumerate(xs)]
+        session.send('Input.dispatchTouchEvent',dict(type='touch'+event,touchPoints=points))
+    start=sample()
+    touch('Start',135,215)
+    frames=[]
+    for distance in range(45,141,5):
+        touch('Move',175-distance,175+distance)
+        frames.append(sample())
+    touch('End')
+    pinch=frames[-1]
+    touch('Start',150)
+    for x in range(160,251,10):
+        touch('Move',x)
+        frames.append(sample())
+    touch('End')
+    p.close()
+    assert pinch['z']>3 and frames[-1]['x']<pinch['x']
+    shifts=[drift(offset,start['offsets'][num]) for frame in frames
+            for num,offset in frame['offsets'].items()]
+    assert len(shifts)>500
+    print(f"Borobudur transition {max(jumps):.4f}px, maximum drift {max(shifts):.4f}px across {len(shifts)} samples")
+    assert max(jumps)<2 and max(shifts)<1,(max(jumps),max(shifts))
 
 def check(browser,url):
     errors=[]
@@ -248,7 +284,7 @@ def check(browser,url):
         p.wait_for_url(url)
     p.locator('nav a').last.click()
     p.wait_for_selector('#map[data-ready]')
-    for width,height in [(320,568),(390,844),(568,320),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
+    for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
@@ -267,8 +303,9 @@ def check(browser,url):
             ranks.update(buttons.evaluate_all("pins=>pins.map(b=>+b.dataset.rank)"))
         assert ranks==set(range(1,51))
         if compact:
-            if width==390:check_motion(p)
             p.locator('[data-view=all]').click()
+        if width in (390,1360):
+            print(width,'motion and town counts (min, median, max)',p.evaluate(Path('tools/chart_motion.js').read_text()))
         print(width,height,len(ranks))
     p.locator('#map').press('Space')
     assert p.evaluate('current===1')
@@ -320,5 +357,6 @@ if __name__=='__main__':
             if args.refresh:refresh(browser,url)
             check(browser,url)
             interactions(browser,url)
+            check_gestures(browser,url)
             browser.close()
         server.shutdown()

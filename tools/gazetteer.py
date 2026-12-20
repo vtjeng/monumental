@@ -1,0 +1,110 @@
+"""Build close-up names from https://download.geonames.org/export/dump/ID.zip.
+
+Run from the repository root with python tools/gazetteer.py ID.zip.
+The optional second argument overrides the output path.
+Generated from the 2026-12-20 dump, SHA-256:
+e21da96ddc73f5716fc29e0efbbc1b063095f1d4e11dd822e5f73961c050aee3
+"""
+from collections import defaultdict
+from io import TextIOWrapper
+import json, math, re, sys
+from pathlib import Path
+from zipfile import ZipFile
+
+LOCAL_GAP = 1.18
+source = Path('indonesia/monuments.js').read_text(encoding='utf8')
+monuments = json.loads(source.split('const structures = ')[1].split('];')[0]+']')
+cities = json.loads(source.split('const cities=')[1].split(';')[0])
+# Degree spacing is appropriate here because the chart uses equal horizontal
+# and vertical scales. The grid is just a shortcut for finding close points.
+def key(x, y):
+    return math.floor(4*x), math.floor(4*y)
+
+def around(grid, x, y):
+    i, j = key(x, y)
+    for a in range(i-1,i+2):
+        for b in range(j-1,j+2):
+            yield from grid.get((a,b), ())
+
+targets = defaultdict(list)
+for m in monuments:
+    targets[key(m['lon'],m['lat'])].append((m['lon'],m['lat'],(m['name']+' '+m['place']).lower()))
+
+def proximity(name, x, y):
+    d, match = 1000, False
+    for u,v,label in around(targets,x,y):
+        km = 111*math.hypot(x-u,y-v)
+        d = min(d,km)
+        if km < 5 and name.lower() in label:
+            match = True
+    return d, match
+
+def sample(candidates, existing):
+    grid = defaultdict(list)
+    def add(row, gap):
+        name,x,y = row
+        stem = re.sub(r'^(kota|desa|kelurahan) | (city|kota)$', '', name.lower()).replace(' ','')
+        for u,v,other in around(grid,x,y):
+            if 111*math.hypot(x-u,y-v) < (max(18,gap) if other == stem else gap):
+                return False
+        grid[key(x,y)].append((x,y,stem))
+        return True
+    for row in existing:
+        add(row,0)
+    selected = []
+    for _,gap,row in sorted(candidates):
+        if gap == LOCAL_GAP:
+            # Coastal sites have less land in view. Fill in nearer villages
+            # if the final 8 km phone view would otherwise be sparse.
+            for x,y,_ in around(targets,row[1],row[2]):
+                if math.hypot(x-row[1],y-row[2])*111 < 4 and sum(
+                        math.hypot(x-u,y-v)*111 < 4 for u,v,_ in around(grid,x,y)) < 6:
+                    gap = 1.15
+                    break
+        if add(row,gap):
+            selected.append(row)
+    return selected
+
+towns, peaks = [], []
+seats = {'PPLC':0,'PPLA':1,'PPLA2':2,'PPLA3':3,'PPLA4':4,'PPL':5}
+with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
+    for line in TextIOWrapper(raw,encoding='utf8'):
+        r = line.split('\t')
+        code = r[7]
+        if code not in seats and code not in ('PK','MT','VLC'):
+            continue
+        name = ' '.join(r[1].split())
+        if not name or len(name)>24 or re.search(r'[0-9<>]',name):
+            continue
+        x,y = round(float(r[5]),4),round(float(r[4]),4)
+        dist,match = proximity(name,x,y)
+        if code in seats:
+            pop = int(r[14])
+            # First preserve administrative centres and populated towns.
+            # Fill gaps with villages, using closer spacing around the sites.
+            local = LOCAL_GAP if dist<8 else 3.3 if dist<15 else 6 if dist<27 else 12
+            rank = min(seats[code], 2 if pop>=50000 else 3 if pop>=500 else 5)
+            gap = 1 if match else min((1,1,1,2,5,12)[rank],local)
+            aliases = r[3].count(',')
+            order = (rank,-pop,not match,-aliases,int(r[0]))
+            towns.append((order,gap,[name,x,y]))
+        else:
+            height = int(r[15] or r[16])
+            if height < (350 if dist<20 else 1200) and code!='VLC':
+                continue
+            name = re.sub(r'^(Gunung|Mount) ', '', name)
+            gap = 7 if dist<25 or height>2200 else 22
+            # Promote named volcanic features and well-attested summits
+            # above nearby secondary peaks on the same massif. Bromo
+            # and Merbabu are classified as mountains in this extract.
+            volcano = code=='VLC' or r[0] in ('1648047','1635383')
+            order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
+            peaks.append((order,gap,[name,x,y]))
+
+path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
+with path.open('w',encoding='utf8') as f:
+    f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')
+    f.write('// https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/\n')
+    for var, rows in [('detailTowns',sample(towns,cities)),('detailPeaks',sample(peaks,[]))]:
+        f.write('const '+var+'='+json.dumps(rows,ensure_ascii=False,separators=(',',':'))+';\n')
+        print(var,len(rows))

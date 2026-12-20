@@ -1,0 +1,125 @@
+// Run inside the staged Indonesian chart. Record individual place identities,
+// including names that disappear completely, even when two towns share a name.
+()=>{
+ const check=(ok,message)=>{if(!ok)throw Error(message)};
+ const original={inscribe,paintLand,glaze,profile,stroke:c.stroke};
+ const results={};
+ try{
+  const rivers=new Map(),ink=[[],[]],hills=[];
+  for(const i of [2,4])for(const a of paths[i])rivers.set(a.p,i===2?0:1);
+  c.stroke=function(path){
+   if(rivers.has(path))ink[rivers.get(path)].push(c.globalAlpha);
+  };
+  profile=()=>hills.push(c.globalAlpha);
+  const p=panes[0];
+  for(const s of [15,30,60,205,310]){
+   const camera={...p,s,x:110.4,y:-7.5};
+   paintLand(camera);paintRelief(camera)
+  }
+  for(const layer of [...ink,hills]){
+   check(layer.includes(1)&&layer.some(v=>v>.1&&v<.9),'missing river or ridge fade')
+  }
+  c.stroke=original.stroke;
+  // Exercise the real layout, clipping, marker and opacity code without
+  // rasterizing the same coast, paper and glyphs hundreds of times.
+  paintLand=glaze=profile=()=>{};
+  let seen;
+  inscribe=(word,x,y,color,halo,item)=>{
+   if(item&&paneAt(y)===0)seen.set(item,{alpha:c.globalAlpha,x,y})
+  };
+  function frameAt(p,x,y,z){
+   seen=new Map();
+   position(p,x,y,z);
+   draw();
+   return seen
+  }
+  let faded=0,observations=0,largest=0;
+  for(const view of ['java','yogya']){
+   seen=new Map();switchView(view,true);
+   const cam=panes[0],zoom=cam.z,frames=[];
+   for(let i=0;i<=160;i++){
+    const z=view==='java'?4.5:zoom*1.005**i;
+    const x=110.354+(view==='java'?(i-80)*2/(cam.base*z):0);
+    const next=frameAt(cam,x,-7.765,z);
+    const prev=frames.at(-1);
+    frames.push(next);
+    for(const [item,at] of next){
+     if(!item.dot)continue;
+     observations++;
+     if(at.alpha>.1&&at.alpha<.9)faded++;
+     const [a,b]=project(cam,item.lon,item.lat);
+     check(Math.hypot(at.x-a-item.dx,at.y-b-item.dy)<.001,'moving '+item.word.label);
+    }
+    if(!prev)continue;
+    for(const item of new Set([...next.keys(),...prev.keys()])){
+     if(!item.dot)continue;
+     const change=Math.abs((prev.get(item)?.alpha||0)-(next.get(item)?.alpha||0));
+     largest=Math.max(largest,change);
+     check(change<.5,view+' abrupt change for '+item.word.label+' '+change);
+     const [x,y]=project(cam,item.lon,item.lat);
+     // Away from edges and controls the same label can only gain ink
+     // during zoom-in. A pan at constant scale cannot take it away.
+     if(clearance(cam,x,y,item.dot,item.dot,16)===1&&
+        clearance(cam,x+item.dx,y+item.dy,item.word.a,item.word.b,16)===1){
+      check((next.get(item)?.alpha||0)>=(prev.get(item)?.alpha||0),'lost '+item.word.label);
+     }
+    }
+   }
+   // Reverse the very same gesture. No dependence on which label was
+   // visible last, including at the halfway point of a fade.
+   for(let i=159;i>=0;i-=3){
+    const z=view==='java'?4.5:zoom*1.005**i;
+    const x=110.354+(view==='java'?(i-80)*2/(cam.base*z):0);
+    const back=frameAt(cam,x,-7.765,z);
+    check(frames[i].size===back.size&&[...back].every(([k,v])=>v.alpha===frames[i].get(k)?.alpha),
+          'different labels on reversal at '+view+' '+i)
+   }
+  }
+  check(observations>1200&&faded>30,'motion path missed towns or intermediate opacity');
+  Object.assign(results,{observations,faded,largest:+largest.toFixed(3)});
+  let wobble=0,prior;
+  switchView('all',true);
+  for(let i=0;i<=20;i++){
+   const here=frameAt(panes[0],111.5,-5,1.02+.005*(i%2));
+   if(prior)for(const key of new Set([...here.keys(),...prior.keys()])){
+    if(key.dot)wobble=Math.max(wobble,Math.abs((here.get(key)?.alpha||0)-(prior.get(key)?.alpha||0)))
+   }
+   prior=here
+  }
+  check(wobble<.22,'small wheel reversals caused a flash: '+wobble);
+  results.wobble=+wobble.toFixed(4);
+  const counts=new Map([400,900,1800,3200,5000].map(s=>[s,[]]));
+  let captions=0;
+  for(const view of ['all','java']){
+   switchView(view,true);
+   const cam=panes[0];
+   for(const site of sites.filter(s=>s.isInset===(view==='java'))){
+    for(const [s,list] of counts){
+     const names=frameAt(cam,site.lon,site.lat,s/cam.base);
+     let towns=0;
+     for(const [item,at] of names){
+      if(at.alpha<.5)continue;
+      if(item.dot)towns++;
+      if(s===5000&&item.site===site)captions++
+     }
+     list.push(towns)
+    }
+   }
+  }
+  const mobile=w<620;
+  for(const [s,list] of counts){
+   list.sort((a,b)=>a-b);
+   const median=(list[24]+list[25])/2;
+   check(list.length===50&&median>=(mobile?4:22)&&median<=(mobile?19:110),
+         'unexpected town density at '+s+': '+list);
+   check(list[0]>0,'empty close-up at '+s);
+   results[s]=[list[0],median,list[49]]
+  }
+  results.captions=captions;
+  check(captions>15,'missing local monument captions');
+  return results
+ }finally{
+  ({inscribe,paintLand,glaze,profile}=original);c.stroke=original.stroke;
+  switchView('all',true);cameras.clear()
+ }
+}
