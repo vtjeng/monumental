@@ -25,8 +25,12 @@ function check(){
  }
  // A simplified chord used to close these inlets across the river mouth.
  // Allow .005 degrees for independent rounding and smoothed banks.
- for(const [name,lon,lat] of [['Kaladan',93.073,20.555],['Brahmaputra',90.25,23.462]]){
+ for(const [name,lon,lat] of [
+  ['Kaladan',93.073,20.555],['Brahmaputra',90.25,23.462],
+  ['Dhaka',90.476,23.583],['Barishal',90.394,22.775],['Sundarbans',89.476,22.295]
+ ]){
   const [x,y]=conic(lon,lat).map(v=>1000*v);
+  assert(ends.has(Math.fround(x)+','+Math.fround(y)),name+' river is missing');
   let closest=Infinity;
   for(const {points:q} of segments.get(land)){
    for(let j=2;j<q.length;j+=2){

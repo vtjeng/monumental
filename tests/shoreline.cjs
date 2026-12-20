@@ -231,8 +231,8 @@ console.log(contacts+' bank contacts, '+detached+' of '+systems+' river systems 
 // at maximum zoom. Then admit only neighbours whose fade begins no earlier
 // than the outlet route. Both walks must reach the same water.
 const reaches=[...paths[2],...paths[4],...paths[6]],banks=new Set(paths[6]);
-function fromSea(ordered){
- const wet=new Set(outlets);
+function fromSea(ordered,seeds=outlets){
+ const wet=new Set(seeds);
  for(const line of wet)for(const point of joins.get(line)){
   for(const next of point.channels){
    if(!ordered||next.start>=line.start)wet.add(next)
@@ -258,6 +258,11 @@ const complete=fromSea(false),timely=fromSea(true);
 console.log(complete.size+' strokes reach the coast, '+(complete.size-timely.size)+' without a timely route');
 assert(complete.size>3400);
 assert.equal(timely.size,complete.size,'an upstream line arrives before its outlet');
+// A path through a neighbouring canal alone is insufficient. The
+// Citarum must connect Saguling to its own mouth north of Karawang.
+const citarum=node(107.09908,5.93770).channels;
+const saguling=node(107.36197,6.90830).channels.find(line=>banks.has(line));
+assert(citarum&&saguling&&fromSea(true,citarum).has(saguling),'Citarum appears to drain only through a side canal');
 
 // Ray crossings on the detailed coast. This also catches a missing island
 // (previously Banda Neira) without tying the test to its index in a file.

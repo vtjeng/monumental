@@ -3,6 +3,7 @@ checkout. Requires GDAL and node. Preserve the atlas's selected features, ranks
 and clipping, recovering intermediate vertices from Natural Earth 1:10m.
 """
 import base64, collections, json, math, re, subprocess, sys
+from bisect import bisect_left
 from pathlib import Path
 from osgeo import ogr
 
@@ -41,10 +42,29 @@ def lines(d):
         for v in d:
             yield from lines(v)
 
-# Two chords of the old plate span navigable inlets. Preserve the
-# surveyed shoreline to the mouths of the Kaladan and Brahmaputra in
-# both the wash and the coincident country outline.
-estuaries = {((93041,20332),(92995,20287)), ((90552,23385),(90259,23445))}
+# Test the original coast against river ends, before any smoothing.
+# A short chord across a narrow inlet can strand a river far inland.
+river_ends = sorted({p for line in lines(read(data['rivers'])) for p in (line[0],line[-1])})
+
+def inlet(path):
+    # Millidegrees. Allow for rounding in the two surveys. A mouth
+    # can lie between coastline vertices, as on the Brahmaputra.
+    left = bisect_left(river_ends,(min(x for x,y in path)-2,))
+    right = bisect_left(river_ends,(max(x for x,y in path)+3,))
+    if left==right:
+        return False
+    low,high = min(y for x,y in path)-2,max(y for x,y in path)+2
+    for x,y in river_ends[left:right]:
+        if not low<=y<=high:
+            continue
+        def distance(a,b):
+            u,v = x-a[0],y-a[1]
+            dx,dy = b[0]-a[0],b[1]-a[1]
+            t = min(1,max(0,(u*dx+v*dy)/(dx*dx+dy*dy or 1)))
+            return math.hypot(u-t*dx,v-t*dy)
+        if distance(path[0],path[-1])>5 and any(distance(a,b)<=2 for a,b in zip(path,path[1:])):
+            return True
+    return False
 
 def expand(d, files, tolerance):
     # Only replace a chord if both ends occur on the same original feature
@@ -60,10 +80,13 @@ def expand(d, files, tolerance):
                 for j,p in enumerate(pts):
                     if p in wanted:
                         index[p].append((pts,j,name))
+    coast_edges = {frozenset((a,b)) for line in d.get('coast',[]) for a,b in zip(line,line[1:])}
     def arc(a,b):
         x,y = a
         dx,dy = b[0]-x,b[1]-y
         length = math.hypot(dx,dy)
+        best = None
+        shore = coast_edges and frozenset((a,b)) in coast_edges
         for pts,i,name in index.get(a,()):
             for other,j,_ in index.get(b,()):
                 if pts is not other:
@@ -73,16 +96,18 @@ def expand(d, files, tolerance):
                 if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
                     continue
                 path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
-                if (a,b) in estuaries:
-                    if name=='coastline':
-                        return path[1:-1] if path[0]==a else path[-2:0:-1]
+                if shore and name=='coastline' and inlet(path):
+                    return path[1:-1] if path[0]==a else path[-2:0:-1]
+                if best is not None:
                     continue
                 if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
                     continue
                 if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
                     continue
-                return path[1:-1] if path[0]==a else path[-2:0:-1]
-        return []
+                best = path[1:-1] if path[0]==a else path[-2:0:-1]
+                if not shore:
+                    return best
+        return best or []
     for line in lines(d):
         updated = [line[0]]
         for a,b in zip(line,line[1:]):

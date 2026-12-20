@@ -213,7 +213,7 @@ def branch_scales(ordered, downstream, distance, lengths, shown, major, gap):
     return starts
 
 
-def coastal_reveals(channels, starts, surfaces, coast):
+def coastal_reveals(channels, starts, surfaces, coast, major):
     """Give every seaward course a visible route out from its first frame."""
     # A broad channel or reservoir is one drawable feature, regardless
     # of the number of reaches entering it. Use negative IDs for banks.
@@ -241,23 +241,25 @@ def coastal_reveals(channels, starts, surfaces, coast):
             for i in features:
                 graph[i].update(features - {i})
 
-    # Trace from all mouths. In a delta prefer the route already visible
-    # earliest, breaking ties by hop count. Only use near-coast candidates
-    # for networks with no closer outlet. Leave inland systems alone.
+    # Trace from all mouths. Prefer the fewest minor links before the
+    # main stem, then the earliest existing route. Otherwise the Citarum
+    # can drain through a side canal while its own mouth is still blank.
+    # Use more distant outlets only for networks without a closer one.
     receiver = {}
     for tolerance in (.005, .025):
         queue = []
         for i, gap in outlets.items():
             if gap <= tolerance and i not in receiver:
-                heappush(queue, (scale[i], 0, i, i))
+                heappush(queue, (0, scale[i], 0, i, i))
         while queue:
-            at, hops, i, parent = heappop(queue)
+            minor, at, hops, i, parent = heappop(queue)
             if i in receiver:
                 continue
             receiver[i] = parent
+            minor += i >= 0 and i not in major
             for j in graph[i]:
                 if j not in receiver:
-                    heappush(queue, (max(at, scale[j]), hops + 1, j, i))
+                    heappush(queue, (minor, max(at, scale[j]), hops + 1, j, i))
 
     # Work back toward the coast. Advance only the receiving path, never
     # an entire basin. An earlier reach also needs its bank at either end.
@@ -348,5 +350,5 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
                         shown_banks.add(j)
                         surface_zoom[j] = min(surface_zoom[j], starts[i])
     surfaces = [(bodies[j][0].exterior, surface_zoom[j]) for j in sorted(shown_banks)]
-    surfaces = coastal_reveals(channels, starts, surfaces, coast)
+    surfaces = coastal_reveals(channels, starts, surfaces, coast, major)
     return major, starts, surfaces
