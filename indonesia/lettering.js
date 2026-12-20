@@ -226,11 +226,8 @@ function planNames(p){
  }
  // A neighbour that emerges later must not grow through a caption.
  const summits=p.detail?peaks.filter(({lon,lat})=>lon>=102&&lon<=119&&lat<=0&&lat>=-14):peaks;
- for(const {name,lon,lat,start,half,height} of summits){
-  reserve(block(lon,lat,0,-height*.25,half+1,height*.5+1),Math.max(base,start),name?5000:183)
- }
+ for(const peak of summits)reserve(peakBox(peak),Math.max(base,peak.start));
  for(const {name,lon,lat,start,height} of summits){
-  if(!name)continue;
   const at=Math.max(base,start);
   const word=nameInk(name,note(14));
   place(word,[-height*.75-word.b-2,height*.25+word.b+3].map(dy=>block(lon,lat,0,dy,word.a,word.b)),Math.max(at*1.3,240),inks.peak)
@@ -332,45 +329,34 @@ function paintWords(p,view=p,opacity=1){
 
 // Exaggerate elevation in the rise of the silhouette, with less change
 // in its footprint. Cap the tallest peaks so they still fit the lettering.
-const peaks=[];
 function peakShape(metres){
  const t=Math.min(1,metres/4000);
  return {half:9+7*t,height:6+17*t}
 }
-function preparePeaks(){
- // A distant ridge is an illustration. Borrow the silhouette of a nearby
- // summit when possible, without assigning an elevation to the ridge.
- for(const line of ranges)for(let i=0;i<line.length;i+=2){
-  const lon=line[i],lat=line[i+1];
-  let distance=.22,metres=1000;
-  for(const [,x,y,h] of detailPeaks){
-   const d=Math.hypot(lon-x,lat-y);
-   if(d<distance){distance=d;metres=h}
-  }
-  peaks.push({name:'',lon,lat,start:12+(i%7)*3,...peakShape(metres)})
- }
- const named=[];
- for(const [name,lon,lat,metres] of detailPeaks){
-  const {half,height}=peakShape(metres);
-  let start=64+Math.sqrt(named.length)*11;
-  for(const a of named){
-   const rise=lat>a.lat?a.height:height;
-   const foot=lat>a.lat?height:a.height;
-   start=Math.max(start,Math.min((half+a.half+2)/Math.abs(lon-a.lon),
-                                (.75*rise+.25*foot+2)/Math.abs(lat-a.lat)))
-  }
-  named.push({name,lon,lat,start,half,height})
- }
- peaks.push(...named)
+function peakBox({lon,lat,half,height}){
+ return block(lon,lat,0,-height*.25,half+1,height*.5+1)
 }
+// One surveyed anchor and one reveal per summit, from the atlas to the
+// closest view. Give earlier peaks first choice of space at full size.
+function planPeaks(){
+ const {reserve,clearFrom}=reservations();
+ return detailPeaks.map(([name,lon,lat,metres],i)=>{
+  const peak={name,lon,lat,...peakShape(metres)};
+  const box=peakBox(peak);
+  peak.start=clearFrom(box,12+i/2);
+  reserve(box,peak.start);
+  return peak
+ })
+}
+const peaks=planPeaks();
 function paintRelief(p){
  c.save();
  const size=Math.min(1,(4+p.s*.041)/13);
- for(const {name,lon,lat,start,half,height} of peaks){
+ for(const {lon,lat,start,half,height} of peaks){
   if(p.s<=start)continue;
   const [x,y]=project(p,lon,lat);
   if(!visible(p,x,y,-24))continue;
-  c.globalAlpha=reveal(p.s,start,.5)*(name?1:1-reveal(p.s,96,.9));
+  c.globalAlpha=reveal(p.s,start,.5);
   if(c.globalAlpha)profile(x,y,half*size,height*size,Math.round(lon*100000))
  }
  c.restore()

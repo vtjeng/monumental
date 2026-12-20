@@ -73,10 +73,28 @@
   }
   check(peakShape(404).height<peakShape(2997).height&&peakShape(2997).height<peakShape(4000).height&&
         peakShape(4000).height===peakShape(4884).height,'missing elevation scale or cap');
+  // Keep every summit in frame. In particular the old ridge near Merapi
+  // vanished between 183 and 234 px/degree. Names alone are not unique.
+  const panorama={...sheet,x:0,y:0,mx:0,my:0,left:-Infinity,right:Infinity,top:-Infinity,bottom:Infinity};
+  let priorPeaks=new Map();
+  for(const s of [18,40,80,100,150,183,200,234,300,400,800,1600,3200,5000]){
+   const visiblePeaks=new Map();
+   profile=(x,y)=>{
+    const anchor=[(x/s).toFixed(4),(-y/s).toFixed(4)].join(',');
+    check(!visiblePeaks.has(anchor),'duplicate summit at '+anchor);
+    visiblePeaks.set(anchor,c.globalAlpha)
+   };
+   paintRelief({...panorama,s});
+   for(const [anchor,alpha] of priorPeaks){
+    check(visiblePeaks.get(anchor)>=alpha,'lost summit at '+anchor+' at scale '+s)
+   }
+   priorPeaks=visiblePeaks
+  }
+  check(priorPeaks.size===detailPeaks.length,'missing close-up summits');
   // A caption must clear every summit throughout its fade, including
   // lower peaks that occur later in the gazetteer.
   const relief=reservations();
-  for(const {name,lon,lat,half,height,start} of peaks)if(name){
+  for(const {lon,lat,half,height,start} of peaks){
    relief.reserve(block(lon,lat,0,-height*.25,half+1,height*.5+1),start)
   }
   for(const {word,lon,lat,dx,dy,start,color} of sheet.names)if(color===inks.peak){

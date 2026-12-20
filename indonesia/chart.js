@@ -8,12 +8,6 @@ let dragged=false,mode='all',sheet=null,gesture,scheduled=0;
 const pointers=new Map();
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
-const ranges=[
- [96,4.7,97,3.6,98,2.6,98.9,1,99.8,.1,100.5,-.5,101.3,-1.7,102.6,-3.3,104.1,-4.8],
- [106.74,-6.72,107.1,-6.78,107.58,-6.77,107.73,-7.31,108.4,-6.89,109.22,-7.24,109.92,-7.22,110.07,-7.38,110.44,-7.46,110.44,-7.54,111.19,-7.63,111.76,-7.81,112.3,-7.93,112.59,-7.76,112.92,-7.94,112.92,-8.11,113.57,-7.98,114.05,-8.13,114.24,-8.06,115.38,-8.24,115.5,-8.34,116.46,-8.42,118,-8.24,120.7,-8.8,121.8,-8.77,122.78,-8.6],
- [119.9,-4.8,120.1,-3.5,120.3,-2.4,120.6,-1.7,124.8,1.35,127.3,.8,129.87,-4.52,130,-3.2,136.1,-4.1,137.2,-4.1,138.6,-4.1,140,-4.3],
- [114.5,1.4,115.6,2.4,116.6,5.9,110.6,-.5,112,.4,114.5,-.3]
-];
 function segment(x,y,u,v,color,width=1){
  c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=width;c.stroke()
 }
@@ -683,7 +677,6 @@ frame.addEventListener('monumentchange',()=>{if(mode==='all')draw()});
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode,true));
 document.addEventListener('DOMContentLoaded',async()=>{
  const fonts=Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
- preparePeaks();
  await linesReady;
  borders=borderIndex();
  vellum=await vellum;
