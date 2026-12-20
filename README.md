@@ -18,19 +18,30 @@ Run `npm test` for the data and layout checks. After installing the Python requi
 
 ## Drawing the maps
 
-- **Read the source at two scales.** Compare a whole sheet and a close crop side by side with the atlas. Check which side of a line takes colour, how far it spreads and where the pen grows faint. Vary the ink while keeping the surveyed line fixed.
-- **Reconstruct the gesture.** Rule the bearings, draw the curls by hand and brush colour into the points. A stamp loses ink at its rim while the type stays true. Keep stains quieter than the finest useful stroke.
-- **Give differences a meaning.** A second colour suggests a second class. Use it only when the atlas can explain the distinction. Never invent soundings, flags or boundaries to fill space.
-- **Keep the reader’s place.** Use one map with remembered views for crowded regions. Zoom around the pointer. Give small pins generous targets. Keep the map still while paging through notes and restore the reader’s spot in the index.
-- **Fit lettering to geography.** Keep state names within their borders. Try positions clear of coasts and borders before settling a name. Keep open-water labels level unless the projection calls for a curve. Let straits and rivers follow their course.
-- **Show rank in the lettering.** Use colour for the kind of feature and size for its importance. A small pilgrimage town like Sanchi deserves prominence.
-- **Keep the sheet steady.** Anchor pins, names, compass lines and speckles to the map. Keep each speck on the same bend when the outline changes resolution. Run a slow zoom in both directions. Detail should fade in and out at the same locations.
-- **Inspect borders at maximum zoom.** Use finer source detail so overview outlines don’t turn angular. Preserve junctions and genuinely straight boundaries. Check the widest and tallest views so the edge of a survey never reads as a border.
-- **Follow the river downstream.** Keep smaller tributaries fine. At a confluence the receiving river must appear at least as early and be at least as thick as either branch. If a course reaches the sea at full detail, its route to the sea must be visible from its first appearance. Follow it through short links, reservoirs and both banks of broad channels. Preserve real inland endings. Check direction and a second source before closing a gap. Proximity alone can connect two different catchments.
-- **Reveal whole features.** Use more reveal levels than pen widths. Stagger the arrival of individual courses by their importance. Measure ink coverage through intermediate zooms in both directions. A gradual fade applied to a whole class at once can still flood the page.
-- **Balance the whole drawing.** Exaggerate relief within bounds. Reserve space for the tallest silhouette before placing any neighbouring caption. Check a crowded coast and a quiet interior at the same scale. Let a Himalayan pass look different from a river plain.
+### Sources and drawing tools
 
-For both volumes we checked river connections against [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers) (HydroSHEDS, [Lehner & Grill, 2013](https://doi.org/10.1002/hyp.9740)). The generators record the reviewed joins. The Bhima meets the Krishna at the HydroRIVERS junction. Where surveys disagree we retain the local channels and use the flow network to identify the receiving river.
+- **Identify the sources.** Name the historical map that guides the drawing and the datasets that supply borders, names and locations. Compare whole sheets side by side, then inspect the same stretch of coast on both.
+- **Give each drawing tool its own layer.** The pen and brush follow the same coast. Pen pressure changes the width of the ink line. The brush can miss the line, run dry or spread farther inland. Vary these strokes independently.
+- **Check the layers alone and together.** [Hide the ink or wash](https://monumental.vtjeng.com/indonesia/pen#pen). Adjusting the hidden layer must leave the visible one unchanged. On a straight shore, [check that the two strokes don’t widen and narrow together](tests/shoreline.cjs).
+- **Keep ruled lines straight and stamped letters intact.** On the [atlas stamp](dist/mark.svg), wear leaves gaps in the ink around the rim. Keep paper stains faint enough to read the finest lines.
+- **Explain colour differences.** If similar features have different colours, say what distinguishes them. Never invent soundings, flags or boundaries to fill space.
+
+### Labels and zoom
+
+- **Size names by importance to the atlas.** Use colour to distinguish feature types. Sanchi gets the lettering and placement priority of a larger town because it draws pilgrims.
+- **Fit names to geography.** Keep state names inside their borders. Try positions clear of coasts and boundaries. Set open-water names along lines of latitude. Align river and strait names with their channels.
+- **Leave room for peaks.** Exaggerate relative heights up to a maximum symbol size. Reserve space for every silhouette, even those that appear later, before placing captions.
+- **Keep the reader’s place.** Use one map with remembered views. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
+- **Zoom slowly in both directions.** Anchor pins, names, compass lines and speckles to the map. Return to the same view and check positions and opacity. Compare a crowded coast and a sparse interior at the same scale.
+- **Inspect borders at maximum zoom.** Use finer source detail to preserve bends, junctions and genuinely straight boundaries. Check wide and tall views for survey edges that look like borders.
+
+### Rivers
+
+- **Trace each river downstream.** Keep minor tributaries fine. The receiving river must appear at least as early and be at least as thick as either branch. If a river reaches the sea at full detail, show its whole route from its first appearance, through reservoirs and broad channels.
+- **Verify gaps before joining them.** Check flow direction against a second source. Nearby streams can drain into different basins. Preserve real inland endings.
+- **Stagger rivers of equal width.** Fade in each course as a unit across changes of name. At fixed locations, measure how much rivers darken a white background. Check for jumps between nearby zoom levels and repeat on the way back. See the [India](tools/india_river_density.js) and [Indonesia](tools/river_density.js) tests.
+
+Both volumes use [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers) (HydroSHEDS, [Lehner & Grill, 2013](https://doi.org/10.1002/hyp.9740)) to check connections. [India’s generator](tools/linework.py) uses the HydroRIVERS junction for the Bhima and Krishna and retains local river courses in Punjab. [Indonesia’s generator](tools/archipelago.py) records two inferred links in West Java.
 
 ## Volume II · Monumental Indonesia
 
@@ -40,7 +51,7 @@ Java and Bali account for 41 of the 50 structures. Choose the count on the map o
 
 ### Cartography and sources
 
-The compass rose, coastal profiles and inked shores draw on [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). Compare southern Java in the [digitised chart](https://objects.library.uu.nl/reader/1874-214137) with the coast near Pacitan. The dark pen follows modern geography. Its pressure varies and the green wash fades inland. All islands share this treatment. Compare the [two charts](https://monumental.vtjeng.com/indonesia/pen) and try the coastline pen on a straight shore, a headland and an inlet. Toggle the survey line to check that varying nib width, spread and grain leaves the geography in place. Step through the [compass rose](https://monumental.vtjeng.com/indonesia/pen#rose) from its bearings to its final wash. The atlas omits the chart’s red island classification, flags and soundings.
+The compass rose, coastal profiles and inked shores draw on [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). Compare southern Java in the [digitised chart](https://objects.library.uu.nl/reader/1874-214137) with the coast near Pacitan. The dark pen follows modern geography. Its pressure varies and the green wash fades inland. All islands share this treatment. Compare the [two charts](https://monumental.vtjeng.com/indonesia/pen) and try the pen and wash on a straight shore, a headland and an inlet. Turn on the survey line and vary nib width, ink grain and wash spread. The coastline stays in place. Step through the [compass rose](https://monumental.vtjeng.com/indonesia/pen#rose) from its bearings to its final wash. The atlas omits the chart’s red island classification, flags and soundings.
 
 Headings, islands, open seas and monuments use Jim Nightshade. Towns, straits, bays, rivers and marginal notes use IM Fell English Italic. Island names are red. Marine names are blue, with smaller lettering for straits and bays. Rivers are teal. Settlements use three sizes of dark ink. Peaks are ochre and monument captions are plum.
 

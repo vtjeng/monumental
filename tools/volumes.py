@@ -440,12 +440,34 @@ def check(browser,url):
         canvas=proof.locator('#stroke canvas')
         def impression():
             return canvas.evaluate('el=>el.toDataURL()')
+        ink,wash,trace=[proof.locator('#'+name) for name in ['showInk','showWash','trace']]
+        reset=proof.locator('#reset')
+        assert ink.is_checked() and wash.is_checked() and not trace.is_checked()
         initial=impression()
         for setting in ['nib','spread','grain']:
             proof.locator('#'+setting).press('End')
-            assert impression()!=initial
-            proof.get_by_role('button',name='Reset pen').click()
+            assert impression()!=initial,setting
+            reset.click()
             assert impression()==initial
+        # Each layer must ignore the other layer's settings.
+        wash.uncheck()
+        ink_only=impression()
+        proof.locator('#spread').press('End')
+        assert impression()==ink_only
+        ink.uncheck()
+        paper=impression()
+        wash.check()
+        wash_only=impression()
+        for setting in ['nib','grain']:
+            proof.locator('#'+setting).press('End')
+            assert impression()==wash_only,setting
+        wash.uncheck()
+        assert impression()==paper
+        trace.check()
+        assert len({initial,ink_only,wash_only,paper,impression()})==5
+        reset.click()
+        assert ink.is_checked() and wash.is_checked() and not trace.is_checked()
+        assert impression()==initial
         # A fresh wash must register on exactly the same pen drawing.
         rose=proof.locator('#roseProof')
         def plate():
