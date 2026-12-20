@@ -7,7 +7,7 @@ const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=
 let tipClose=0,pointedPin=null;
 function showTip(s,mouseTarget=null){
  dismissTip();
- if(!frame.hasAttribute('data-ready')||canvas.parentElement.style.transform)return;
+ if(!frame.hasAttribute('data-ready')||frame.hasAttribute('data-resizing'))return;
  const m=markers.find(m=>m.s===s);if(!m||s.button.hidden)return;
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];

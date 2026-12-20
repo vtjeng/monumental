@@ -1,5 +1,4 @@
 'use strict';
-$('#expand').onclick=()=>window.open(location.href,'_blank','noopener');
 $('#about').onclick=()=>{$('#info').showModal();$('.inside').scrollTop=0};
 document.querySelectorAll('dialog').forEach(d=>{
  d.querySelector('.close')?.addEventListener('click',()=>d.close());
@@ -59,7 +58,7 @@ function zoomStatus(z,max,target=''){
  $('#plus').disabled=z>=max;
  $('#minus').disabled=z<=1
 }
-for(const btn of document.querySelectorAll('.zoom button,.map-actions button')){
+for(const btn of document.querySelectorAll('.zoom button')){
  const hint=()=>{hideTip();btn.classList.add('hint')};
  const clear=()=>btn.classList.remove('hint');
  btn.addEventListener('focus',()=>{if(btn.matches(':focus-visible'))hint()});

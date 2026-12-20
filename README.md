@@ -16,6 +16,21 @@ The contents page lives in `series/`. The original India atlas remains independe
 
 Run `npm test` for the data and layout checks. After installing the Python requirements and Chromium, run `python tools/volumes.py` for the staged navigation, all 50 Indonesian pins across the map views at eleven sizes, resizing, wheel and touch gestures, label stability, fades, river ink across 13 Indian and nine Java and Bali views, close-up density, chart lettering, image viewer, keyboard, filters and clipboard checks. Use `--refresh` to regenerate the map details and social images with ImageMagick. The optional `CHROMIUM` variable selects a local executable.
 
+### Benchmark loading and resizing
+
+After installing the [Python requirements](tools/requirements.txt) and Chromium, run the [benchmark](tools/benchmark.py) from the checkout root.
+
+```sh
+npm run build
+python tools/benchmark.py --runs 3 --json test-results/benchmark.json
+```
+
+To compare two builds, add `--compare /path/to/other/public`. Each directory must contain both staged volumes. The script alternates the order of the builds, opens a fresh browser context for each run and drags the divider in 20 steps with a mouse or emulated touch. Run on the same idle machine. Local serving leaves out internet latency.
+
+The table reports medians in milliseconds. Index and map mark the first frame callbacks that see each pane ready. Load gap is the longest interval between callbacks before the drag. Drag p95 is the 95th percentile during the drag. Live counts runs where the pane changed size before release.
+
+After release, layout measures when the map dimensions settle and detail measures when the renderer marks the drawing complete. Paint uses Chromium’s next presentation time for the release event. Chromium can omit short events, so the table counts reported events under Seen and uses a dash for missing data. The JSON includes each run’s frame times.
+
 ## Drawing the maps
 
 ### Sources and drawing tools
@@ -31,7 +46,8 @@ Run `npm test` for the data and layout checks. After installing the Python requi
 - **Size names by importance to the atlas.** Use colour to distinguish feature types. Sanchi gets the lettering and placement priority of a larger town because it draws pilgrims.
 - **Fit names to geography.** Keep state names inside their borders. Try positions clear of coasts and boundaries. Set open-water names along lines of latitude. Align river and strait names with their channels.
 - **Leave room for peaks.** Exaggerate relative heights up to a maximum symbol size. Reserve space for every silhouette, even those that appear later, before placing captions.
-- **Keep the index usable while the map draws.** Try searching, opening an entry and dragging the divider with the map data still loading. Resize the map, pins and legend together during a drag. Redraw at the new size when the drag ends.
+- **Keep the index usable while the map draws.** Try searching, opening an entry and dragging the divider with the map data still loading. Move the map, pins and legend together.
+- **Keep the map frame at the edges.** As the pane gets shorter, reveal more geography or paper at the sides. Compare the last frame of the drag with the first one after release. The scale and centre should match.
 - **Keep the reader’s place.** Use one map with remembered views. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
 - **Zoom slowly in both directions.** Anchor pins, names, compass lines and speckles to the map. Return to the same view and check positions and opacity. Compare a crowded coast and a sparse interior at the same scale.
 - **Inspect borders at maximum zoom.** Use finer source detail to preserve bends, junctions and genuinely straight boundaries. Check wide and tall views for survey edges that look like borders.
@@ -48,7 +64,7 @@ Both volumes use [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydroriv
 
 [Visit Borobudur](https://monumental.vtjeng.com/indonesia/#borobudur) · [Social card](indonesia/social-card.png)
 
-Java and Bali account for 41 of the 50 structures. Choose the count on the map or zoom in to see them. Atlas, Java & Bali and Yogyakarta share one chart and each remembers its own position. With keyboard focus on the map, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
+Java and Bali account for 41 of the 50 structures. Choose the count on the map or zoom in to see them. Atlas, Java & Bali and Yogyakarta share one chart and each remembers its own position. You can interrupt a zoom by choosing another view or dragging the map. With reduced motion enabled, the view changes immediately. With keyboard focus on the map, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
 
 ### Cartography and sources
 

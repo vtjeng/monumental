@@ -17,6 +17,7 @@ const planPoint=(lon,lat)=>{
 };
 const inkRatio=z=>1+.38*(1-Math.pow(z,-.7));
 let ratio=1, tx=0,ty=0, pinBase,layoutKey='',words=[],readyToPrint=false;
+let resizePlan=null,layoutZoom=1;
 const screen=(u,v)=>[w/2+(u-cx)*scale*.93,h/2+(cy-v)*scale];
 const project=(lon,lat)=>screen(...conic(lon,lat));
 const cities=[
@@ -60,9 +61,10 @@ function sendView(view){
  inFlight=view;
  requestInk(view)
 }
-function requestInk(view){
+function requestInk(view,pad=0){
  const k=base*view.z;
- inkWorker.postMessage({W:canvas.width,H:canvas.height,dpr,k,z:view.z,x:w/2-view.x*k*.93,y:h/2+view.y*k})
+ inkWorker.postMessage({W:canvas.width+2*pad,H:canvas.height+2*pad,dpr,k,z:view.z,
+  x:w/2+pad/dpr-view.x*k*.93,y:h/2+pad/dpr+view.y*k})
 }
 function useLocalInk(){
  const view=requestedView();
@@ -101,23 +103,39 @@ function sizeMap(){
  blockWidth=Math.min(365,Math.max(255,Math.round(w*.322)));
  frame.style.setProperty('--inset',inset+'px');
  frame.style.setProperty('--block',blockWidth+'px');
- canvas.width=Math.round(dpr*w);canvas.height=Math.round(dpr*h);
+ const W=Math.round(dpr*w),H=Math.round(dpr*h);
+ if(canvas.width!==W)canvas.width=W;
+ if(canvas.height!==H)canvas.height=H;
  base=Math.max(5.5,Math.min((w-2*inset-16)/28.25,(h-2*inset-9)/29.55));
  if(level===1)cx=centreLon();
 }
 function measure(){
+ resizePlan=null;
+ sizeMap();draw()
+}
+// The old label and pin plan is expressed in opening-sheet coordinates.
+// Reproject those coordinates into the changing frame until the grip stops.
+function previewResize(){
+ if(!resizePlan){
+  stopMotion();
+  resizePlan={w,h,base,lon:centreLon(),lines:openingLines}
+ }
  sizeMap();draw()
 }
 function planSheet(){
  scale=base*level;
- ratio=inkRatio(level);
- tx=w/2*(1-level)+(centreLon()-cx)*scale*.93;ty=h/2*(1-level)+(cy-principal)*scale;
+ const fit=resizePlan?base/resizePlan.base:1;
+ layoutZoom=level*fit;
+ ratio=inkRatio(level)*Math.min(1,fit);
+ tx=(w-(resizePlan?.w??w)*layoutZoom)/2+((resizePlan?.lon??centreLon())-cx)*scale*.93;
+ ty=(h-(resizePlan?.h??h)*layoutZoom)/2+(cy-principal)*scale;
  hideTip();
  const folded=w<800||h<645||level>1;
  if(folded!==fold){
   fold=folded;frame.classList.toggle('fold',fold);furnitureCache=null
  }
  frame.classList.toggle('compact',w<800||h<645);
+ if(resizePlan){pinSize=pinBase*ratio;return}
  pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
  pinSize=pinBase*ratio;
  const key=[w,h,within.map(s=>s.num).join('.')].join('/');
@@ -147,7 +165,7 @@ function draw(ink){
  leaders();printNames();c.restore();
  scaleBar();
  zoomStatus(level,24);
- frame.toggleAttribute('data-painted',level>1.9?matches(detail)&&covers(detail)&&!words.pending:matches(overview)&&!overview.preview);
+ frame.toggleAttribute('data-painted',!resizePlan&&(level>1.9?matches(detail)&&covers(detail)&&!words.pending:matches(overview)&&!overview.preview));
 }
 // Print coordinates at the actual intersections of the projected graticule
 // with the four sides of the neatline, keeping them aligned while panning.
@@ -353,7 +371,7 @@ function layout(){
 function movePins(){
  for(const m of markers){
   const el=m.s.button;
-  m.x=m.a*level+tx;m.y=m.b*level+ty;
+  m.x=m.a*layoutZoom+tx;m.y=m.b*layoutZoom+ty;
   m.X=m.x+m.dx*ratio;m.Y=m.y+m.dy*ratio;
   const edge=inset+1;
   const visible=m.X>edge&&m.Y>edge&&m.X<w-edge&&m.Y<h-edge;
@@ -378,11 +396,11 @@ function leaders(){
 
 // Cache only the colour wash. Carry a margin for panning and prepare the
 // next area during the gesture, so stopping never triggers a restyle.
-let overview=null,detail=null,press=null,wet=null,openingLines=null;
+let overview=null,detail=null,press=null,wet=null,openingLines=null,extension=null;
 function plateSpec(home=false,target=null){
  const z=home?1:target?.z??level,u=home?centreLon():target?.x??cx,v=home?principal:target?.y??cy;
- const px=Math.ceil(home?Math.max(12,base*16-w/2+10):Math.min(232,.23*w));
- const py=Math.ceil(home?Math.max(12,base*17-h/2+10):Math.min(225,.23*h));
+ const px=Math.ceil(home?Math.max(40,base*16-w/2+10):Math.min(232,.23*w));
+ const py=Math.ceil(home?Math.max(40,base*17-h/2+10):Math.min(225,.23*h));
  const width=w+2*px,height=h+2*py;
  const density=Math.min(home?2:1.5,Math.sqrt((home?5200000:4000000)/(width*height)));
  const W=Math.round(width*density),H=Math.round(height*density);
@@ -414,7 +432,7 @@ function replaceDetail(spec,image){
 // Print ahead of the current view. A single job is in flight at a time,
 // so repeated input never queues up a backlog of obsolete views.
 function requestDetail(){
- if(!press||wet)return;
+ if(!press||wet||resizePlan)return;
  // The opening wash and close-ups share a worker. During a resize the
  // current image stays registered to the land until its replacement arrives.
  if(level<=1.9&&(!matches(overview)||overview.preview)){
@@ -487,25 +505,50 @@ function drawRoads(){
  }
  c.restore()
 }
+// Cache a margin of ink while dragging. Rebuild it only when the exposed
+// area exceeds the margin or the stroke weights would change substantially.
+function resizeLines(){
+ let lines=resizePlan.lines;
+ if(!covers(lines)||scale<lines.scale*.78||scale>lines.scale*1.24){
+  const px=Math.min(dpr,Math.sqrt(2600000/(w*h*1.4*1.4)));
+  const W=Math.ceil(w*1.4*px),H=Math.ceil(h*1.4*px);
+  const width=W/px,height=H/px;
+  const image=rasterInk(W,H,px,width/2-cx*scale*.93,height/2+cy*scale,scale,level);
+  lines=resizePlan.lines={cx,cy,scale,width,height,image}
+ }
+ c.drawImage(lines.image,...locate(lines))
+}
 function drawLand(ink){
  // The flat colours, outlines and labels are interactive immediately.
  // Generate the variable tints and hachures only once, in the worker.
- const needsPlate=press?!matches(overview)&&!covers(overview):!matches(overview)||overview.preview;
- if(needsPlate){
+ if(!overview||!resizePlan&&!press&&(!matches(overview)||overview.preview)){
   const spec=plateSpec(true);
   replaceOverview(spec,printHere(spec,!!press),!!press)
  }
- if(!press&&level>1.9&&(!matches(detail)||!covers(detail)||scale>detail.scale*2)){
+ if(!resizePlan&&!press&&level>1.9&&(!matches(detail)||!covers(detail)||scale>detail.scale*2)){
   const spec=plateSpec();replaceDetail(spec,printHere(spec))
  }
  const plate=level>1.9&&covers(detail)?detail:overview;
+ // Fill newly exposed margins with the same underlying land/sea colours.
+ // Keep the previous texture over them until the full-size wash arrives.
+ if(!covers(plate)){
+  if(!covers(extension)){
+   const px=Math.ceil(w*.35),py=Math.ceil(h*.35),width=w+2*px,height=h+2*py;
+   const spec={w,h,px,py,cx,cy,scale,width,height,W:width,H:height};
+   extension={...spec,image:printHere(spec,true)}
+  }
+  c.drawImage(extension.image,...locate(extension))
+ }else extension=null;
  c.drawImage(plate.image,...locate(plate));
+ if(level>1.9&&detail&&plate!==detail&&(resizePlan||!matches(detail)))c.drawImage(detail.image,...locate(detail));
+ if(resizePlan){resizeLines();return}
  // Keep the opening pen pass for the return of the background wash.
  // A change of camera or frame releases that single bitmap.
- if(openingLines){
-  if(matches(openingLines)&&cx===openingLines.cx&&cy===openingLines.cy&&level===openingLines.level)ink=openingLines.image;
-  else{openingLines.image.close();openingLines=null}
+ if(openingLines&&matches(openingLines)&&cx===openingLines.cx&&cy===openingLines.cy&&level===openingLines.level){
+  c.drawImage(openingLines.image,...locate(openingLines))
+ }else{
+  if(openingLines){openingLines.image.close();openingLines=null}
+  linework(c,...screen(0,0),scale,ink,level)
  }
- linework(c,...screen(0,0),scale,ink,level);
  requestDetail()
 }

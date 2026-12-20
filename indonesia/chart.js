@@ -48,15 +48,15 @@ function inscribe(word,x,y,color=ink,halo=2,item=null){
 }
 function project(p,x,y){return [p.mx+(x-p.x)*p.s,p.my+(p.y-y)*p.s]}
 function visible(p,x,y,pad=0){return x>p.left+pad&&x<p.right-pad&&y>p.top+pad&&y<p.bottom-pad}
-function paintLand(p){
+function paintLand(p,ctx=c){
  const {s,mx,my}=p;
  // Crossfade adjacent pen widths, keeping both impressions during a zoom.
  const unit=Math.max(16,2**Math.floor(Math.log2(s)));
  if(p.washes?.[0].unit!==unit){
   p.washes=[unit,2*unit].map(u=>p.washes?.find(a=>a.unit===u)||{unit:u,shapes:paths.map(()=>[])})
  }
- c.save();c.translate(mx-p.x*s,my+p.y*s);c.scale(s,s);
- c.lineJoin=c.lineCap='round';
+ ctx.save();ctx.translate(mx-p.x*s,my+p.y*s);ctx.scale(s,s);
+ ctx.lineJoin=ctx.lineCap='round';
  const scale=2**Math.ceil(Math.log2(s)),accent=reveal(s,48,2);
  const pad=22; // maximum reach of the inland wash just before a scale change
  const west=p.x+(p.left-mx-pad)/s,east=p.x+(p.right-mx+pad)/s;
@@ -87,39 +87,63 @@ function paintLand(p){
     if(!alpha||(!coast&&(layer.unit<128||alpha<.006)))continue;
     const line=coast?atScale(a,layer.unit):a;
     const shape=layer.shapes[group][a.index]??=strokeLayers(line,layer.unit,pen);
-    if(coast)layWash(c,shape,alpha,pen);
+    if(coast)layWash(ctx,shape,alpha,pen);
     if(layer.unit===unit)first=shape;
     else second=shape
    }
-   if(first)penEdge(c,first,(1-blend)*opacity*edge,pen);
-   if(second)penEdge(c,second,blend*opacity*edge,pen);
-   c.globalAlpha=opacity;
+   if(first)penEdge(ctx,first,(1-blend)*opacity*edge,pen);
+   if(second)penEdge(ctx,second,blend*opacity*edge,pen);
+   ctx.globalAlpha=opacity;
    if(road){
-    c.strokeStyle=group===3?'#8f572c98':'#a56a3e78';c.lineWidth=(group===3?2:1.45)/s;c.stroke(path);
-    c.strokeStyle='#fff8ea';c.lineWidth=(group===3?1:.68)/s;c.stroke(path);continue
+    ctx.strokeStyle=group===3?'#8f572c98':'#a56a3e78';ctx.lineWidth=(group===3?2:1.45)/s;ctx.stroke(path);
+    ctx.strokeStyle='#fff8ea';ctx.lineWidth=(group===3?1:.68)/s;ctx.stroke(path);continue
    }
    if(group===6){
-    c.fillStyle='#4e888452';c.fill(path);
-    c.strokeStyle='#32676398';c.lineWidth=.72/s;c.stroke(path);continue
+    ctx.fillStyle='#4e888452';ctx.fill(path);
+    ctx.strokeStyle='#32676398';ctx.lineWidth=.72/s;ctx.stroke(path);continue
    }
    if(group===2||group===4){
-    c.strokeStyle=group===2?'#346767b8':'#437b798f';
-    c.lineWidth=(group===2?1.1+.31*reveal(s,170,2):.7)/s;c.stroke(path);continue
+    ctx.strokeStyle=group===2?'#346767b8':'#437b798f';
+    ctx.lineWidth=(group===2?1.1+.31*reveal(s,170,2):.7)/s;ctx.stroke(path);continue
    }
    if(coast){
-    stipple(c,a.marks,s);
-    inkCoast(c,path,s,accent);
+    stipple(ctx,a.marks,s);
+    inkCoast(ctx,path,s,accent);
     continue
    }
    if(accent){
-    c.globalAlpha=accent;
-    c.strokeStyle='#794b263d';c.lineWidth=1.8/s;c.stroke(path);
-    c.globalAlpha=1
+    ctx.globalAlpha=accent;
+    ctx.strokeStyle='#794b263d';ctx.lineWidth=1.8/s;ctx.stroke(path);
+    ctx.globalAlpha=1
    }
-   c.strokeStyle='#66472b';c.lineWidth=.85/s;c.stroke(path)
+   ctx.strokeStyle='#66472b';ctx.lineWidth=.85/s;ctx.stroke(path)
   }
  }
- c.restore()
+ ctx.restore()
+}
+// A little extra ink beyond each edge lets a taller or wider view
+// reveal the neighbouring coast without stretching the islands. Only
+// the geography is cached. The frame, paper and lettering fill the pane.
+let coastPrint;
+function previewLand(p){
+ const {s,mx,my,x,y}=p;
+ const k=coastPrint?s/coastPrint.s:0;
+ if(k>=.72&&k<=1.3){
+  const {image,left,top,width,height}=coastPrint;
+  const l=mx+(left-x)*s,t=my+(y-top)*s;
+  if(l<=0&&t<=0&&l+width*k>=w&&t+height*k>=h){
+   c.drawImage(image,l,t,width*k,height*k);return
+  }
+ }
+ const dx=Math.ceil(w*.23),dy=Math.ceil(h*.23),width=w+2*dx,height=h+2*dy;
+ const image=document.createElement('canvas'),ctx=image.getContext('2d');
+ const d=Math.min(devicePixelRatio,2,Math.sqrt(3200000/(width*height)));
+ image.width=Math.ceil(width*d);image.height=Math.ceil(height*d);
+ ctx.scale(image.width/width,image.height/height);
+ const region={...p,left:0,right:width,top:0,bottom:height,mx:mx+dx,my:my+dy};
+ paintLand(region,ctx);p.washes=region.washes;
+ coastPrint={image,width,height,left:x-region.mx/s,top:y+region.my/s,s};
+ c.drawImage(image,-dx,-dy,width,height)
 }
 // The extent in tools/archipelago.py closes neighbouring countries with
 // straight segments. On tall or very wide sheets the cuts can be visible.
@@ -143,17 +167,13 @@ function fadeSurveyEdges(p){
  if(north+span>top)edge(left,north,0,span);
  if(south-span<bottom)edge(left,south,0,-span)
 }
-function paintWater(p,rects=[],prepare=false){
+function bearings(p,view,opacity){
+ if(!opacity)return;
  const {left,right,top,bottom,s}=p;
- const rose=!p.detail&&mode==='all';
- const [[x,y],second]=p.poles.map(([lon,lat])=>project(p,lon,lat));
- c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
- if(!prepare){paintLand(p);fadeSurveyEdges(p)}
- // The compass lines share the chart's projection. Ink spreads a
- // little as the paper enlarges, then recedes behind local lettering.
- const scale=s/p.base,weight=Math.min(1.5,scale**.24);
+ const [[x,y],second]=view.poles.map(([lon,lat])=>project(p,lon,lat));
+ const scale=s/view.base,weight=Math.min(1.5,scale**.24);
  c.save();c.globalCompositeOperation='multiply';
- c.globalAlpha=.65-.4*reveal(scale,1,6);
+ c.globalAlpha=opacity*(.65-.4*reveal(scale,1,6));
  const tint=color=>rulingInk(c,color,x,y,s/110);
  const ordinary=tint('#81501f51'),cardinal=tint('#b83b1e66');
  for(const [a,b] of [[x,y],second]){
@@ -164,8 +184,23 @@ function paintWater(p,rects=[],prepare=false){
   }
  }
  c.restore();
+}
+function paintWater(p,rects=[],prepare=false){
+ const {left,right,top,bottom,s}=p;
+ const rose=!p.detail;
+ const [x,y]=project(p,...p.poles[0]);
+ c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
+ if(!prepare){
+  if(frame.hasAttribute('data-resizing'))previewLand(p);
+  else paintLand(p);
+  fadeSurveyEdges(p)
+ }
+ // The compass lines share the chart's projection. Ink spreads a
+ // little as the paper enlarges, then recedes behind local lettering.
+ bearings(p,p,1-(p.javaFade||0));
+ if(p.java)bearings(p,p.java,p.javaFade);
  if(!prepare)paintRelief(p);
- const frameOpacity=p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):1-reveal(p.z,1,.22);
+ const frameOpacity=(1-(p.javaFade||0))*(p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):1-reveal(p.z,1,.22));
  if(rose&&frameOpacity>0){
   c.save();c.globalAlpha=frameOpacity;
   const radius=Math.min(42,p.base*1.79);
@@ -270,7 +305,8 @@ function placePin(p,s,dx,dy,alpha){
 let controls=[];
 const locator=$('#locator');
 function placePins(p){
- projectPins(p,p.plan);
+ const fade=p.javaFade||0;
+ projectPins(p,p.plan,1-fade);
  if(!p.javaPlan)return;
  const plan=p.javaPlan,ratio=p.s/plan.base;
  const group=within.filter(s=>s.isInset);
@@ -286,12 +322,16 @@ function placePins(p){
    p.fixed.push([x+dx*f-r,y+dy*f-r,x+dx*f+r,y+dy*f+r])
   }
  }
- if(ratio>=1){projectPins(p,plan,reveal(ratio,1,.19),selected);return}
+ // Near the fitted Java view the leaders just fit. Earlier in the
+ // flight there is no room to show the whole group.
+ const arriving=Math.max(fade*smooth((ratio-.92)/.08),reveal(ratio,1,.19));
+ if(arriving)projectPins(p,plan,arriving,selected);
+ if(ratio>=1)return;
  if(group.length<2)return;
  const [x,y]=project(p,110.55,-9.15);
  const width=150,height=36;
  const X=Math.max(p.left+width/2+3,Math.min(p.right-width/2-48,x)),Y=y+34;
- const opacity=(1-reveal(ratio,.78,.28))*clearance(p,X,Y,width/2,height/2,6)*
+ const opacity=(1-fade)*(1-reveal(ratio,.78,.28))*clearance(p,X,Y,width/2,height/2,6)*
   smooth(Math.min(x-p.left,p.right-x)/12);
  if(!opacity)return;
  p.showLocator=true;
@@ -310,7 +350,11 @@ function paint(p,prepare=false){
  const width=right-left,height=bottom-top;
  c.save();c.beginPath();c.rect(left,top,width,height);c.clip();
  const rects=controls.slice();
- paintWater(p,rects,prepare);
+ if(!prepare)paintWater(p,rects);
+ else if(!detail){
+  const [x,y]=project(p,...p.poles[0]),r=Math.min(42,p.base*1.79);
+  rects.push([x-r,y-1.86*r,x+r,y+r])
+ }
 
  if(!detail&&h>=410){
   const size=Math.round(Math.min(38,Math.max(25,w*.036)));
@@ -320,23 +364,31 @@ function paint(p,prepare=false){
   const start=controls[0][3]+3;
   const end=start+title.b*2+subtitle.b*2;
   const tx=w/2;
-  rects.push([tx-half,start,tx+half,end]);
-  c.save();c.translate(tx,(start+end)/2);c.scale(half*1.45,(end-start)*.88);
-  const fade=c.createRadialGradient(0,0,.48,0,0,1);
-  fade.addColorStop(0,paper);fade.addColorStop(1,'#fffefa00');
-  c.fillStyle=fade;c.fillRect(-1,-1,2,2);c.restore();
-  inscribe(title,tx,start+title.b,ink,3);
-  inscribe(subtitle,tx,end-subtitle.b,red)
+  const opacity=1-(p.javaFade||0);
+  rects.push([tx-half,start,tx+half,end,opacity]);
+  if(!prepare){
+   c.save();c.globalAlpha=opacity;
+   c.save();c.translate(tx,(start+end)/2);c.scale(half*1.45,(end-start)*.88);
+   const fade=c.createRadialGradient(0,0,.48,0,0,1);
+   fade.addColorStop(0,paper);fade.addColorStop(1,'#fffefa00');
+   c.fillStyle=fade;c.fillRect(-1,-1,2,2);c.restore();
+   inscribe(title,tx,start+title.b,ink,3);
+   inscribe(subtitle,tx,end-subtitle.b,red);c.restore()
+  }
  }
  const km=[1,2,5,10,20,50,100,200,500,1000].filter(v=>v/111*p.s<Math.min(120,w*.18)).pop();
- if(km&&(p.detail||mode!=='all'||w>530)){
+ const bar=p.detail||w>530?1:p.javaFade;
+ if(km&&bar){
   const len=km/111*p.s,l=left+12,b=bottom-18;
   const scale=lettering(km+' km',note(13));
   const middle=Math.max(l+len/2,left+scale.a+4);
-  rects.push([left,b-22,l+Math.min(120,w*.18)+8,bottom]);
-  segment(l,b,l+len,b,ink,1.2);
-  for(let i=0;i<=4;i++)segment(l+len*i/4,b-4,l+len*i/4,b+1,ink,1);
-  inscribe(scale,middle,b-12)
+  rects.push([left,b-22,l+Math.min(120,w*.18)+8,bottom,bar]);
+  if(!prepare){
+   c.save();c.globalAlpha=bar;
+   segment(l,b,l+len,b,ink,1.2);
+   for(let i=0;i<=4;i++)segment(l+len*i/4,b-4,l+len*i/4,b+1,ink,1);
+   inscribe(scale,middle,b-12);c.restore()
+  }
  }
  if(prepare)p.plan=pinPlan(p,rects);
  else{
@@ -348,21 +400,24 @@ function paint(p,prepare=false){
    const r=pinSize/2+1;
    for(const {X,Y} of markers)rects.push([X-r,Y-r,X+r,Y+r])
   }
-  paintWords(p)
+  paintWords(p,p,1-(p.javaFade||0));
+  if(p.java)paintWords(p,p.java,p.javaFade)
  }
- c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
+ c.restore();
+ if(!prepare){c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)}
 }
 function inset(){return w<=600?6:11}
 function draw(){
  if(!sheet||!w||!h)return;
- prepareNames();
+ if(!journey&&!frame.hasAttribute('data-resizing'))prepareNames();
  markers=[];sheet.showLocator=false;
  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
  paint(sheet);
  locator.hidden=!sheet.showLocator;
  glaze();
- zoomStatus(sheet.z,5000/sheet.base,sheet.detail?'Java and Bali':'Archipelago');
+ const view=journey?.to||sheet;
+ zoomStatus(view.z,5000/view.base,view.detail?'Java and Bali':'Archipelago');
  const visiblePins=new Set(markers.map(m=>m.s));
  for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true
 }
@@ -378,7 +433,7 @@ function prepareNames(){
  clearTimeout(nameTimer);
  const p=sheet;
  const complete=p.layout.extend(p.s,performance.now()+5);
- if(complete)p.previousNames=null;
+ if(complete){p.previousNames=null;p.previousBase=null}
  frame.toggleAttribute('data-painted',complete);
  // Finish a batch before repainting. A new camera supersedes this job.
  function batch(){
@@ -391,21 +446,27 @@ function prepareNames(){
 }
 function saveCamera(){
  if(!sheet)return {mode};
- const {x,y,z}=sheet;
+ const {x,y,z}=journey?.to||sheet;
  return {mode,x,y,z}
 }
-function measure(saved=saveCamera()){
+// A moving divider uses the same camera, paper and neatline as a settled
+// view. Reuse the existing lettering while the available area changes.
+function previewResize(){stopMotion();measure(saveCamera(),true)}
+function measure(saved=saveCamera(),preview=false,deferDraw=false){
  stopMotion();hideTip();
+ if(!preview)coastPrint=null;
  w=frame.clientWidth;h=frame.clientHeight;
  // The tabs and zoom stack change size with the panel layout, even when
  // two breakpoints happen to leave the same width for the chart.
  const box=frame.getBoundingClientRect();
- controls=['#views','.zoom','.map-actions'].map(selector=>{
+ controls=['#views','.zoom'].map(selector=>{
   const r=$(selector).getBoundingClientRect();
   return [r.left-box.left-3,r.top-box.top-3,r.right-box.left+3,r.bottom-box.top+3]
  });
  const dpr=Math.min(2.5,window.devicePixelRatio||1);
- canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);c.setTransform(dpr,0,0,dpr,0,0);
+ if(canvas.width!==Math.round(w*dpr))canvas.width=Math.round(w*dpr);
+ if(canvas.height!==Math.round(h*dpr))canvas.height=Math.round(h*dpr);
+ c.setTransform(dpr,0,0,dpr,0,0);
  pinSize=w<620||h<460?Math.round(Math.min(24,Math.max(17,Math.min(w/17,h/16)))):Math.max(16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
  frame.classList.toggle('short',h<410);
  frame.style.setProperty('--diameter',pinSize+'px');
@@ -429,31 +490,92 @@ function measure(saved=saveCamera()){
  // Only the visible view owns a camera, drawing surface and controls.
  const prior=sheet;
  sheet=fitted(mode!=='all');
- if(prior&&saved.mode===mode&&prior.s>=90)sheet.previousNames=prior.previousNames||prior.names;
+ if(prior&&saved.mode===mode){
+  sheet.previousNames=prior.previousNames||prior.names;
+  sheet.previousBase=prior.previousBase??prior.base
+ }
  if(!sheet.detail)sheet.javaPlan=fitted(true).plan;
  const {plan,javaPlan,base,detail}=sheet;
- const key=JSON.stringify([pinSize,detail,base,javaPlan?.base,
-  ...[plan,javaPlan].flatMap(a=>a?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
- if(!layouts.has(key)){
-  if(layouts.size===3)layouts.delete(layouts.keys().next().value);
-  layouts.set(key,planNames({...sheet,previousNames:null}))
+ if(preview){
+  clearTimeout(nameTimer);
+  sheet.layout=prior.layout
+ }else{
+  const key=JSON.stringify([pinSize,detail,base,javaPlan?.base,
+   ...[plan,javaPlan].flatMap(a=>a?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
+  if(!layouts.has(key)){
+   if(layouts.size===3)layouts.delete(layouts.keys().next().value);
+   layouts.set(key,planNames({...sheet,previousNames:null}))
+  }
+  sheet.layout=layouts.get(key)
  }
  sheet.washes=prior?.washes;
- sheet.layout=layouts.get(key);
  sheet.names=sheet.layout.names;
  // Honour history entries made before the two charts were combined.
  const old=saved.panes?.[0]||saved;
  if(old.z)position(sheet,old.x,old.y,old.z);
  else if(mode==='yogya')position(sheet,110.354,-7.765,Math.min(w/.53,h/.48)/base);
- draw()
+ if(!deferDraw)draw()
 }
-function switchView(view,reset=false){
- if(view!==mode&&sheet)cameras.set(mode,saveCamera());
- mode=view;hideTip();
- document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)));
- measure(reset?{}:cameras.get(mode)||{})
+function showView(view){
+ mode=view;
+ document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)))
 }
-function restore(){switchView('all',true)}
+function switchView(view,reset=false,animate=false){
+ const from=sheet;
+ if(view!==mode&&from){
+  const {x,y,z}=journey?.to||from;
+  cameras.set(mode,{mode,x,y,z})
+ }
+ stopMotion(true);showView(view);
+ const travel=animate&&from&&!reduceMotion.matches;
+ measure(reset?{}:cameras.get(mode)||{},false,travel);
+ if(travel)fly(from,sheet)
+}
+function restore(){switchView('all',true,true)}
+// Work in pixels per degree. The same zoom number on the two sheets
+// describes different scales, and Java has a different optical centre.
+let journey=null;
+function fly(from,to){
+ const ratio=to.s/from.s;
+ const centre=p=>[p.x+(w/2-p.mx)/p.s,p.y-(h/2-p.my)/p.s];
+ const [x,y]=centre(from),[u,v]=centre(to);
+ if(Math.abs(Math.log(ratio))<.001&&Math.hypot(x-u,y-v)*to.s<1){draw();return}
+ const duration=Math.min(820,360+110*Math.abs(Math.log(ratio)));
+ clearTimeout(nameTimer);
+ frame.removeAttribute('data-painted');
+ const atlas=from.detail?to:from;
+ const java=to.detail?to:from.detail?from:from.java;
+ const initial=from.javaFade??Number(from.detail);
+ journey={to};
+ // A slow first draw should never skip the middle of a long zoom.
+ let last=performance.now(),elapsed=0;
+ function advance(time){
+  elapsed+=Math.min(72,Math.max(0,time-last));last=time;
+  const t=smooth(elapsed/duration);
+  if(t===1||reduceMotion.matches){
+   sheet=to;journey=null;motion=0;draw();return
+  }
+  // Interpolate displacement in projected space to keep the destination
+  // in sight even during the long flight from the archipelago to Yogya.
+  const s=from.s*ratio**t;
+  const k=Math.abs(1-ratio)<.0001?t:(1-from.s/s)/(1-1/ratio);
+  const p={...atlas,s,z:s/atlas.base,washes:sheet.washes,
+           previousNames:null,previousBase:null};
+  p.x=x+(u-x)*k-(w/2-p.mx)/s;
+  p.y=y+(v-y)*k+(h/2-p.my)/s;
+  if(!p.detail&&java){
+   p.java=java;
+   p.javaFade=initial+(Number(to.detail)-initial)*smooth((t-.22)/.68)
+  }
+  sheet=p;
+  to.layout.extend(to.s,performance.now()+4);
+  if(p.layout!==to.layout&&p.javaFade!==1)p.layout.extend(s,performance.now()+3);
+  draw();
+  motion=requestAnimationFrame(advance)
+ }
+ sheet=from;
+ motion=requestAnimationFrame(advance)
+}
 function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
 function position(p,x,y,z){
  p.z=Math.min(5000/p.base,Math.max(1,z));p.s=p.z*p.base;
@@ -470,7 +592,21 @@ function move(p,x,y,z){
 // projected translations keeps the place beneath the pointer fixed.
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let motion=0,goal=null,lastTick=0;
-function stopMotion(){
+function stopMotion(retarget=false){
+ if(journey){
+  journey=null;
+  // A new destination continues from the exact frame on screen. For a
+  // manual gesture, keep its projection but return to one label layout.
+  if(!retarget){
+   if(sheet.javaFade>=.5&&sheet.s>=sheet.java.base){
+    const {java,x,y,mx,my,s}=sheet;
+    sheet={...java,x:x+(java.mx-mx)/s,y:y-(java.my-my)/s,z:s/java.base,s}
+   }
+   delete sheet.java;delete sheet.javaFade;
+   showView(sheet.detail?(mode==='all'?'java':mode):'all');
+   queueDraw()
+  }
+ }
  if(motion)cancelAnimationFrame(motion);
  motion=0;goal=null;lastTick=0
 }
@@ -488,6 +624,7 @@ function tick(time){
  draw()
 }
 function stepZoom(factor,x,y){
+ if(journey)stopMotion();
  const p=sheet;
  x??=p.mx;y??=p.my;
  if(goal&&goal.p!==p)stopMotion();
@@ -514,7 +651,7 @@ function baseline(){
  return {x:b?(a[0]+b[0])/2:a[0],y:b?(a[1]+b[1])/2:a[1],dist:b?Math.hypot(b[0]-a[0],b[1]-a[1]):0,cx:p.x,cy:p.y,z:p.z,s:p.s}
 }
 frame.addEventListener('pointerdown',e=>{
- if(!sheet||e.target.closest('.zoom,.map-actions,#views,#locator')||e.button!==0)return;
+ if(!sheet||e.target.closest('.zoom,#views,#locator')||e.button!==0)return;
  const xy=local(e);
  if(!pointers.size){
   stopMotion();dragged=false
@@ -541,9 +678,9 @@ frame.addEventListener('wheel',e=>{
  stepZoom(Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode===1?.038:.00165)))),x,y)
 },{passive:false});
 frame.addEventListener('dblclick',e=>{if(sheet&&!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
-locator.onclick=()=>{switchView('java',true);$('#views [data-view=java]').focus({preventScroll:true})};
+locator.onclick=()=>{switchView('java',true,true);$('#views [data-view=java]').focus({preventScroll:true})};
 frame.addEventListener('monumentchange',()=>{if(mode==='all')draw()});
-document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode,true));
 document.addEventListener('DOMContentLoaded',async()=>{
  const fonts=Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  preparePeaks();
@@ -567,7 +704,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
  }else measure();
  frame.dataset.ready='';
  document.documentElement.classList.remove('loading');
- const fixed=[$('#views'),$('.zoom'),$('.map-actions')];
+ const fixed=[$('#views'),$('.zoom')];
  observeMapResize(measure,fixed,()=>fixed.some((el,i)=>{
   const r=el.getBoundingClientRect(),old=controls[i];
   return Math.abs(old[2]-old[0]-6-r.width)>.1||Math.abs(old[3]-old[1]-6-r.height)>.1

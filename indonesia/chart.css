@@ -15,26 +15,23 @@
 @media(hover:hover){#views button:hover:not([aria-pressed=true]){background:#ede5d1}}
 #views button:focus-visible{outline-offset:1px}
 #map .pin{width:var(--diameter);height:var(--diameter);font-size:calc(var(--diameter) * .67);border-width:1.2px}
-#map .zoom,#map .map-actions{right:calc(var(--inset) + 6px)}
-#map .zoom{bottom:calc(var(--inset) + 49px)}
-#map .map-actions{bottom:calc(var(--inset) + 6px)}
+#map .zoom{right:calc(var(--inset) + 6px);bottom:calc(var(--inset) + 6px)}
 @container (max-width:330px){.filters button{font-size:13px;gap:3px}}
 @media(max-width:760px),(max-width:930px) and (orientation:portrait){
  :root{--inset:5px}
  .filters{gap:4px}.filters button:not(:first-child):before{display:none}
  .filters button,.filters button:first-child{font-size:clamp(12px,3.6vw,15px)}
  #views button{font-size:13px;padding:3px 10px;min-height:28px}
- #map .zoom{bottom:calc(var(--inset) + 39px)}
  .search{width:29%}
 }
 #views{margin:0}
 main:has(#map.short) .folio{display:none}
 main:has(#map.short) .shortTitle{display:block;font:700 18px/1.1 Standard,serif;text-transform:uppercase}
 main:has(#map.short) .shortTitle span{display:none}
-@media(max-height:540px) and (min-width:500px){#map .zoom button,#map .map-actions button{width:27px;height:27px}#map .zoom{bottom:42px}}
+@media(max-height:540px) and (min-width:500px){#map .zoom button{width:27px;height:27px}}
 #zoomLevel{font-size:11px}
 #map .pin:not(.on,.near,.hot,:focus-visible){background:#ffedcb;border-radius:47% 52% 50% 46%;box-shadow:0 0 0 1px #fff4d3b3}
-#map :is(#views,.zoom,.map-actions){background:#faeccf;border-color:#58412c}
+#map :is(#views,.zoom){background:#faeccf;border-color:#58412c}
 #views button[aria-pressed=true]{background:#453728;color:#fff0d0}
 #locator{position:absolute;left:0;top:0;width:150px;height:36px;border:1px solid #835022;color:#752b19;background:#faeccf;font:600 15px Source,serif;white-space:nowrap;box-shadow:inset 0 0 0 2px #faeccf,inset 0 0 0 3px #a2794b}
 #map:not([data-ready]) #locator{visibility:hidden}

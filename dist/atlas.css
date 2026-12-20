@@ -68,15 +68,13 @@ footer button{display:flex;align-items:center;justify-content:center;gap:9px;wid
 #map,#markers,main{overflow:clip;overflow-anchor:none}
 .map-sheet,#chart,#markers{position:absolute;inset:0}
 #chart{width:100%;height:100%}
-#map:not([data-ready]) :is(#chart,#markers,.zoom,.map-actions,#key,#titleBlock){visibility:hidden}
+#map:not([data-ready]) :is(#chart,#markers,.zoom,#key,#titleBlock){visibility:hidden}
 #map[data-ready] .map-loading,main:has(#map:not([data-ready])) #centre{display:none}
 .map-loading{position:absolute;inset:0;display:flex;gap:.6em;align-items:center;justify-content:center;font:italic 18px Source,Georgia,serif;color:var(--dim)}
 @media(prefers-reduced-motion:no-preference){
  .map-loading::before{content:"";width:.8em;height:.8em;border:1.5px solid;border-right-color:transparent;border-radius:50%;animation:turn 1s linear infinite}
  @keyframes turn{to{transform:rotate(1turn)}}
 }
-.map-sheet{transform-origin:0 0}
-.map-sheet[style]{will-change:transform}
 #markers{pointer-events:none}
 .pin{display:grid;place-items:center;position:absolute;top:0;left:0;pointer-events:auto;
  font:600 14px/1 Source,serif;letter-spacing:-.025em;will-change:transform;
@@ -108,13 +106,11 @@ h1{font-size:calc(var(--block) * .098);text-transform:uppercase;font-weight:700;
 #key .capital:before{width:3px;height:3px;background:var(--ink);border:2px solid var(--paper);box-shadow:0 0 0 1px var(--ink)}
 #key .federal:before{width:100%;border-top:1px solid #693e35}
 #key .border:before{width:100%;border-top:2px solid #ad3c29}
-.zoom,.map-actions{position:absolute;right:calc(var(--inset) + 12px);background:var(--paper);border:1px solid var(--line)}
-.zoom{bottom:calc(var(--inset) + 61px)}
-.zoom button,.map-actions button{display:grid;place-items:center;width:35px;height:35px}
+.zoom{position:absolute;right:calc(var(--inset) + 12px);background:var(--paper);border:1px solid var(--line)}
+.zoom{bottom:calc(var(--inset) + 12px)}
+.zoom button{display:grid;place-items:center;width:35px;height:35px}
 .zoom button+button{border-top:1px solid var(--rule)}
-@media(hover:hover){.zoom button:not(:disabled):hover,.map-actions button:hover,.close:hover{background:#dfe8e9}}
-.map-actions{bottom:calc(var(--inset) + 12px)}
-.map-actions svg{width:17px;height:17px}
+@media(hover:hover){.zoom button:not(:disabled):hover,.close:hover{background:#dfe8e9}}
 nav,.paging{display:flex;align-items:center;justify-content:space-between;margin:0 var(--edge);height:56px;flex:none}
 nav{border-bottom:1px solid var(--line)}
 nav button,.paging button{display:flex;align-items:center;gap:8px;font-size:.95rem;padding:8px 1px;line-height:1.2}
@@ -161,10 +157,10 @@ header{padding:11px var(--edge) 7px}
 .search input{font-size:16px}.search svg{width:14px}
 .heading{display:none}
 #list{margin:0;padding:0 var(--edge)}.row{padding-block:8px}.row strong{font-size:1rem}.row em{margin-top:1px}.row:first-child{border-top:0}footer button{height:36px;font-size:.92rem}
-.zoom,.map-actions{right:calc(var(--inset) + 6px)}
-.zoom{bottom:calc(var(--inset) + 45px)}.map-actions{bottom:calc(var(--inset) + 6px)}
-.zoom button,.map-actions button{height:30px;width:30px}
-.zoom svg,.map-actions svg{height:16px;width:16px}
+.zoom{right:calc(var(--inset) + 6px)}
+.zoom{bottom:calc(var(--inset) + 6px)}
+.zoom button{height:30px;width:30px}
+.zoom svg{height:16px;width:16px}
 .page{padding:15px var(--edge) 19px;margin-right:0}
 nav,.paging{height:41px}.paging button,nav button{font-size:.92rem}nav .close{width:32px;height:32px}
 .kind{font-size:.74rem}.kind .number{font-size:.95rem}.location{font-size:1rem}h2{font-size:1.72rem;margin:9px 0 3px}.dates{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin:10px 0;padding:7px 0}.dates strong{font-size:1rem}p{font-size:1rem;line-height:1.42}.inside{padding:37px 23px 22px}
@@ -222,33 +218,29 @@ main:has(#map.fold) .shortTitle{display:flex;gap:12px;align-items:center;justify
 }
 @media(max-height:540px) and (min-width:500px){.shortTitle span{font-size:.8rem}}
 
-/* A hairline at the seam with a wider finger target around its grip. */
+/* The grip belongs to the index. Its centre follows the middle of the
+   adjoining map edge, with a larger transparent target for touch. */
 #splitter{
  position:absolute;z-index:4;display:grid;place-items:center;
  cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none;
  -webkit-tap-highlight-color:transparent;outline:none;
- inset:0 -7px 0 auto;width:12px;
- background:linear-gradient(to right,transparent 5px,var(--rule) 5px 6px,transparent 6px)
+ inset:0 0 0 auto;width:14px;color:var(--dim)
 }
 #splitter::before,#splitter::after{content:"";position:absolute}
-#splitter::before{width:34px;height:84px}
-#splitter::after{
- width:12px;height:54px;border:1px solid var(--line);border-radius:7px;
- background:linear-gradient(90deg,transparent 4px,currentColor 4px 5px,transparent 5px 7px,currentColor 7px 8px,transparent 8px) center/100% 29px no-repeat var(--paper);
- box-shadow:0 1px 2px #301d0f26
-}
+#splitter::before{width:34px;height:80px}
+#splitter::after{width:5px;height:48px;border-inline:1.5px solid}
 #splitter:focus-visible::after{outline:2px solid var(--blue);outline-offset:2px}
-#splitter.moving{--rule:var(--ink);filter:drop-shadow(0 0 2px var(--paper))}
-#splitter.moving::after{background-color:var(--ink);color:var(--paper)}
-@media(hover:hover){#splitter:hover:not(.moving)::after{background-color:#e1ebe4}}
+#splitter.moving{color:var(--blue)}
+@media(hover:hover){#splitter:hover{color:var(--blue)}}
 @media(max-width:499px),(min-height:541px) and (max-width:760px),(min-height:541px) and (max-width:930px) and (orientation:portrait){
- #panel{border-top-color:transparent}
- #splitter{
-  inset:-6px 0 auto;width:auto;height:12px;cursor:row-resize;
-  background:linear-gradient(transparent 5px,var(--rule) 5px 6px,transparent 6px)
- }
- #splitter::before{width:88px;height:36px}
- #splitter::after{transform:rotate(90deg)}
+ #panel{border-top:none;padding-top:16px}
+ #panel header{padding-top:3px}
+ #splitter{inset:0 0 auto;width:auto;height:16px;cursor:row-resize}
+ #splitter::before{width:86px;height:36px}
+ #splitter::after{height:5px;width:48px;border:0;border-block:1.5px solid}
+}
+@media(min-width:761px) and (orientation:landscape),(min-width:931px),(max-height:540px) and (min-width:500px){
+ #list,.page{margin-right:14px;padding-right:max(0px,calc(var(--edge) - 14px))}
 }
 @container (max-width:299px){
  #panel :is(header,#tools,footer){padding-inline:12px}

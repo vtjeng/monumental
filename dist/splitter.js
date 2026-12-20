@@ -1,32 +1,28 @@
 'use strict';
-// Move the grid with the pointer. Keep the current sheet in proportion
-// until the last resize, then lay out names and pins at the new dimensions.
+// Reproject onto the available paper once per frame. Defer the expensive
+// lettering pass until the last change in a drag or a run of resize events.
 function observeMapResize(measure,extras=[],changed=()=>false){
- const grip=$('#splitter'),sheetLayer=$('.map-sheet');
+ const grip=$('#splitter');
  let timer;
  function finish(){
   clearTimeout(timer);timer=0;
-  sheetLayer.removeAttribute('style');
-  if(w!==frame.clientWidth||h!==frame.clientHeight||changed())measure()
+  if(!frame.hasAttribute('data-resizing'))return;
+  frame.removeAttribute('data-resizing');
+  measure()
  }
  function preview(){
   clearTimeout(timer);timer=0;
-  const width=frame.clientWidth,height=frame.clientHeight;
-  if(w===width&&h===height){
-   sheetLayer.removeAttribute('style');
-   if(!changed())return
-  }else{
-   hideTip();
-   const fit=Math.min(width/w,height/h);
-   const dx=(width-w*fit)/2,dy=(height-h*fit)/2;
-   sheetLayer.style.cssText='width:'+w+'px;height:'+h+'px;transform:translate('+dx+'px,'+dy+'px) scale('+fit+')'
+  const resized=w!==frame.clientWidth||h!==frame.clientHeight;
+  if(resized||changed()){
+   frame.dataset.resizing='';
+   frame.removeAttribute('data-painted');
+   hideTip();previewResize()
   }
-  if(!grip.classList.contains('moving'))timer=setTimeout(finish,100)
+  if(frame.hasAttribute('data-resizing')&&!grip.classList.contains('moving'))timer=setTimeout(finish,100)
  }
  const observer=new ResizeObserver(preview);
  for(const el of [frame,...extras])observer.observe(el);
  grip.addEventListener('splitend',preview);
- // A map gesture immediately after a resize must use the new projection.
  for(const type of ['pointerdown','wheel','keydown']){
   frame.addEventListener(type,()=>{if(timer)finish()},{capture:true,passive:true})
  }
