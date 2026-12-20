@@ -1,11 +1,11 @@
 #titleBlock,#key{background:#fcfbf4;border-color:#242525}
 #titleBlock{padding:13px 8px 8px}
 #titleBlock h1 img{display:block;width:91%;height:auto;margin:0 auto}
-#titleBlock .subtitle{font:600 calc(var(--block) * .0405)/1.2 Source,serif;font-variant:small-caps;letter-spacing:.055em;margin:4px 0 5px}
+#titleBlock .subtitle{font:700 calc(var(--block) * .042)/1.2 Standard,serif;font-variant:small-caps;letter-spacing:.055em;margin:4px 0 5px}
 #ruler{height:30px}
-#key{padding:10px 14px 10px;font-size:.76rem}
+#key{padding:10px 14px 10px;font:400 .81rem/1.3 Standard,serif}
 #key>div{gap:12px;line-height:1.39}
-#key .keytitle{font-size:.83rem;letter-spacing:.145em;margin-bottom:6px}
+#key .keytitle{font:700 .84rem/1.3 Standard,serif;letter-spacing:.145em;margin-bottom:6px}
 #key .federal:before{border-color:#8b4126;box-shadow:0 0 0 .85px #f8d7b8}
 #key .border:before{border-top:1px solid #922915;box-shadow:0 1.7px 0 1px #edb292}
 #key .track:before{width:100%;border-top:1px solid #393a38}

@@ -1,3 +1,5 @@
+@font-face{font-family:ChartHand;src:url(fonts/jimnightshade.woff2);font-display:swap}
+@font-face{font-family:ChartNote;src:url(fonts/imfellenglishItalic.woff2);font-display:swap}
 :root{--paper:#faf7ed;--ink:#202e2a;--dim:#4f5145;--inset:9px}
 [data-f=sacred]{--color:#973521}
 [data-f=gate]{--color:#885708}
@@ -12,7 +14,7 @@
 #views button[aria-pressed=true]{background:#244c43;color:#fffced}
 @media(hover:hover){#views button:hover:not([aria-pressed=true]){background:#ede5d1}}
 #views button:focus-visible{outline-offset:1px}
-#map .pin{width:var(--diameter);height:var(--diameter);font-size:calc(var(--diameter) * .65);border-width:1.2px}
+#map .pin{width:var(--diameter);height:var(--diameter);font-size:calc(var(--diameter) * .67);border-width:1.2px}
 #map .zoom,#map .map-actions{right:calc(var(--inset) + 6px)}
 #map .zoom{bottom:calc(var(--inset) + 49px)}
 #map .map-actions{bottom:calc(var(--inset) + 6px)}

@@ -157,6 +157,31 @@ def interactions(browser,url):
         p.close()
         print(volume,'navigation, resize and touch passed')
 
+def check_lettering(page):
+    # Repaint into the real canvas and check the transformed ink against
+    # the visible buttons. Exclude the two pixels of padding on each side.
+    conflicts=page.evaluate("""()=>{
+        const frameBox=frame.getBoundingClientRect(),boxes=[],bad=[];
+        for(const el of frame.querySelectorAll('#views,.zoom,.map-actions,.pin:not([hidden])')){
+            const r=el.getBoundingClientRect();
+            boxes.push([r.left-frameBox.left,r.top-frameBox.top,r.right-frameBox.left,
+                        r.bottom-frameBox.top,el.id||el.textContent])
+        }
+        const original=inscribe;
+        inscribe=(word,x,y,...args)=>{
+            const a=word.a-2,b=word.b-2,p=panes[paneAt(y)];
+            if(x-a<p.left||x+a>p.right||y-b<p.top||y+b>p.bottom)bad.push(word.label+' clipped');
+            for(const [l,t,r,d,label] of boxes){
+                if(x+a>l&&x-a<r&&y+b>t&&y-b<d)bad.push(word.label+' overlaps '+label)
+            }
+            boxes.push([x-a,y-b,x+a,y+b,word.label]);
+            original(word,x,y,...args)
+        };
+        try{ draw() }finally{ inscribe=original }
+        return bad
+    }""")
+    assert not conflicts,conflicts
+
 def check(browser,url):
     errors=[]
     p=browser.new_page(permissions=['clipboard-read','clipboard-write'])
@@ -168,18 +193,22 @@ def check(browser,url):
     for volume in ['india','indonesia']:
         p.locator(f'nav a[href="{volume}/"]').press('Enter')
         p.wait_for_selector('#map[data-ready]')
+        expected=['AtlasBold','AtlasRoman','AtlasSloped'] if volume=='india' else ['ChartHand','ChartNote']
+        loaded=p.evaluate("[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family)")
+        assert all(f in loaded for f in expected),loaded
         assert p.locator('.row').count()==50
         p.locator('.contents').click()
         p.wait_for_url(url)
     p.locator('nav a').last.click()
     p.wait_for_selector('#map[data-ready]')
-    for width,height in [(320,568),(390,844),(768,1024),(1024,768),(1360,860)]:
+    for width,height in [(320,568),(390,844),(568,320),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
         count=p.locator('.pin:visible').count()
         print(width,height,count)
         assert count==50
+        check_lettering(p)
         assert p.evaluate("""[...document.querySelectorAll('.pin')].every(b=>{
            const r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b
         })""")

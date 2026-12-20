@@ -145,7 +145,7 @@ function printDegree(value,x,y){
   label=document.createElement('canvas');
   label.width=Math.ceil(36*dpr);label.height=Math.ceil(18*dpr);
   const ctx=label.getContext('2d',{willReadFrequently:true});
-  ctx.font=(small?'9.5px':'11.5px')+' Source';
+  ctx.font=(small?'9.5px':'11.5px')+' Standard,serif';
   ctx.fillStyle='#152630';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.setTransform(dpr,0,0,dpr,label.width/2,label.height/2);
   ctx.fillText(value+'°',0,0);
@@ -250,8 +250,8 @@ function scaleBar(){
  if(rulerLength===lengthPx&&rulerSpan===span&&rulerSize===available&&rulerParts===parts)return;
  const center=available/2,x=center-lengthPx/2;
  if(rulerSpan!==span||rulerSize!==available||rulerParts!==parts){
-  ruler.innerHTML='<svg viewBox="0 0 '+available+' 34" preserveAspectRatio="none" text-anchor="middle"><text x="'+center+'" y="11" style="font:italic 12px Source,serif">Kilometres</text><path stroke="#192427" stroke-width="1"/>'+
-   Array.from({length:parts+1},(_,i)=>'<text y="31" style="font:11px Source,serif">'+i*span/parts+'</text>').join('')+'</svg>';
+  ruler.innerHTML='<svg viewBox="0 0 '+available+' 34" preserveAspectRatio="none" text-anchor="middle"><text x="'+center+'" y="11" style="font:italic 12px Standard,serif">Kilometres</text><path stroke="#192427" stroke-width="1"/>'+
+   Array.from({length:parts+1},(_,i)=>'<text y="31" style="font:11px Standard,serif">'+i*span/parts+'</text>').join('')+'</svg>';
   rulerSpan=span;rulerSize=available;rulerParts=parts
  }
  rulerLength=lengthPx;
@@ -343,7 +343,10 @@ function movePins(){
   const edge=inset+1;
   const visible=m.X>edge&&m.Y>edge&&m.X<w-edge&&m.Y<h-edge;
   if(el.hidden===visible)el.hidden=!visible;
-  if(visible)el.style.transform='translate('+(m.X-pinBase/2)+'px,'+(m.Y-pinBase/2)+'px) scale('+ratio+')'
+  if(visible){
+   const px=x=>Math.round((x-pinBase/2)*dpr)/dpr;
+   el.style.transform='translate('+px(m.X)+'px,'+px(m.Y)+'px) scale('+ratio+')'
+  }
  }
 }
 function leaders(){
