@@ -384,12 +384,6 @@ function paint(p,prepare=false){
  else{
   p.fixed=rects;
   placePins(p);
-  // While resizing a close-up, reproject the previous lettering until
-  // its replacement is complete. The new pin offsets can differ.
-  if(p.previousNames){
-   const r=pinSize/2+1;
-   for(const {X,Y} of markers)rects.push([X-r,Y-r,X+r,Y+r])
-  }
   paintWords(p)
  }
  c.restore();
@@ -398,7 +392,7 @@ function paint(p,prepare=false){
 function inset(){return w<=600?6:11}
 function draw(){
  if(!sheet||!w||!h)return;
- if(!journey&&!frame.hasAttribute('data-resizing'))prepareNames();
+ if(!journey)prepareNames();
  markers=[];sheet.showLocator=false;
  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
@@ -431,10 +425,22 @@ function matchingView(camera){
 let nameTimer=0;
 function prepareNames(){
  clearTimeout(nameTimer);
- const p=sheet;
- const complete=p.layout.extend(p.s,performance.now()+5);
- if(complete){p.previousNames=null;p.previousBase=null}
- frame.toggleAttribute('data-painted',complete);
+ const p=sheet,resizing=frame.hasAttribute('data-resizing');
+ // Fit the opening sheet's short list of names in the same frame as
+ // its pins. Close-ups keep their previous ink while villages are set.
+ const deadline=resizing&&p.z===1?Infinity:performance.now()+5;
+ const complete=p.layout.extend(p.s,deadline);
+ if(complete&&p.previousNames){
+  if(p.previewInk&&!reduceMotion.matches){
+   const now=performance.now();
+   p.fadeStart??=now;
+   p.blend=smooth((now-p.fadeStart)/160);
+   if(p.blend<1){queueDraw();return}
+  }
+  p.previousNames=null;p.previousBase=null;p.previewInk=null
+ }
+ frame.toggleAttribute('data-painted',complete&&!resizing);
+ if(complete&&resizing)return;
  // Finish a batch before repainting. A new camera supersedes this job.
  function batch(){
   if(p!==sheet)return;
@@ -450,12 +456,12 @@ function saveCamera(){
  const {x,y,z}=camera;
  return {x,y,z,view:matchingView(camera)}
 }
-// A moving divider uses the same camera, paper and neatline as a settled
-// view. Reuse the existing lettering while the available area changes.
-function previewResize(){measure(saveCamera(),true)}
-function measure(saved=saveCamera(),preview=false){
+// The last drag frame already owns the final layout. Only replace the
+// cached coast with full-resolution ink when the divider settles.
+function previewResize(){measure()}
+function finishResize(){coastPrint=null;draw()}
+function measure(saved=saveCamera()){
  stopMotion();hideTip();
- if(!preview)coastPrint=null;
  w=frame.clientWidth;h=frame.clientHeight;
  // The shortcuts and zoom stack change size with the panel layout, even when
  // two breakpoints happen to leave the same width for the chart.
@@ -498,10 +504,7 @@ function measure(saved=saveCamera(),preview=false){
   sheet.previousBase=prior.previousBase??prior.base;
   sheet.washes=prior.washes
  }
- if(preview){
-  clearTimeout(nameTimer);
-  sheet.layout=prior.layout
- }else sheet.layout=planNames(sheet);
+ sheet.layout=planNames(sheet);
  sheet.names=sheet.layout.names;
  const {x,y,z}=views[saved.view]||saved;
  position(sheet,x,y,z);
@@ -541,6 +544,10 @@ function switchView(view,animate=true){
 }
 function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
 function position(p,x,y,z){
+ // A snapshot in screen coordinates cannot follow a new gesture.
+ if(p.previewInk){
+  p.previewInk=null;p.fadeStart=null;p.blend=null
+ }
  p.z=Math.min(chartLimit/p.base,Math.max(1,z));p.s=p.z*p.base;
  const limit=(a,l,r)=>Math.max(l,Math.min(r,a));
  const factor=1-1/p.z;
@@ -651,7 +658,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
  frame.dataset.ready='';
  document.documentElement.classList.remove('loading');
  const fixed=[$('#views'),$('.zoom')];
- observeMapResize(measure,fixed,()=>fixed.some((el,i)=>{
+ observeMapResize(finishResize,fixed,()=>fixed.some((el,i)=>{
   const r=el.getBoundingClientRect(),old=controls[i];
   return Math.abs(old[2]-old[0]-6-r.width)>.1||Math.abs(old[3]-old[1]-6-r.height)>.1
  }))

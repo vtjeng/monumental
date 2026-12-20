@@ -213,7 +213,52 @@ def check_views(page,mobile):
     assert page.evaluate('sameScale && sheet.layout===atlasLayout')
     assert page.evaluate('saveCamera()')==home
 
+def check_resize_ink(browser,url):
+    # Cross the major-town type change at 24 pixels per degree in both
+    # directions. Makassar is close enough to a pin to expose extra masking.
+    page=browser.new_page(viewport=dict(width=1720,height=900))
+    try:
+        page.goto(url+'indonesia/')
+        page.wait_for_selector('#map[data-painted]')
+        page.evaluate("""()=>{
+            const render=draw,write=inscribe;
+            window.framesOfInk=[];
+            let words;
+            inscribe=(word,x,y,...args)=>{
+                if(args.at(-1)?.word)words.push([word.label,word.font,x,y,c.globalAlpha]);
+                write(word,x,y,...args)
+            };
+            draw=()=>{
+                words=[];
+                render();
+                framesOfInk.push({drag:frame.hasAttribute('data-resizing'),words})
+            };
+            draw()
+        }""")
+        grip=page.locator('#splitter')
+        for delta in [180,-180]:
+            box=grip.bounding_box()
+            x,y=box['x']+box['width']/2,box['y']+box['height']/2
+            page.mouse.move(x,y)
+            page.mouse.down()
+            end=page.evaluate('w')-delta
+            page.mouse.move(x+delta,y,steps=6)
+            page.wait_for_function('end=>w===end && framesOfInk.at(-1).drag',arg=end)
+            page.mouse.up()
+            page.wait_for_selector('#map[data-painted]:not([data-resizing])')
+            frames=page.evaluate('framesOfInk.splice(0)')
+            last=max(i for i,f in enumerate(frames) if f['drag'])
+            assert last+1<len(frames)
+            for f in frames:
+                names={word[0] for word in f['words']}
+                assert {'Singapore','Makassar'}<=names,names
+            for f in frames[last+1:]:
+                assert f['words']==frames[last]['words'],'lettering changed on release'
+    finally:
+        page.close()
+
 def check_responsive(browser,url):
+    check_resize_ink(browser,url)
     for volume,resource in [('india','geometry.js'),('indonesia','coasts.js')]:
         for mobile in (False,True):
             width,height=(390,844) if mobile else (1360,860)

@@ -243,16 +243,34 @@ function planNames(p){
  names.sort((a,b)=>a.start-b.start);
  return {names,extend}
 }
+function printWord(item,l,t,alpha){
+ if(alpha<.005)return;
+ const {word,color,dot,dx,dy}=item;
+ c.globalAlpha=alpha;
+ if(dot){
+  c.fillStyle=color;c.beginPath();c.arc(l-dx,t-dy,dot,0,Math.PI*2);c.fill()
+ }
+ inscribe(word,l,t,color,2,item)
+}
 function paintWords(p){
  c.save();c.imageSmoothingQuality='high';
+ // Hold the visible ink from the last incomplete frame. Once the new
+ // plan arrives, only words that changed position or type need to dissolve.
+ const preview=p.previousNames&&p.blend==null;
+ if(preview)p.previewInk=new Map();
+ const old=!preview&&p.previewInk?new Map(p.previewInk):null;
  // When width limits the fit, previously fitted names still belong
  // on the sheet even if the new scale is just below their old threshold.
- const base=p.previousBase??p.base;
- for(const item of p.previousNames||p.names){
+ const base=preview?p.previousBase:p.base;
+ for(const item of preview?p.previousNames:p.names){
   const {start,lon,lat,dx,dy,word,color,dot,end}=item;
   if(start>Math.max(base,p.s))break;
   const l=p.mx+(lon-p.x)*p.s+dx,t=p.my+(p.y-lat)*p.s+dy;
   if(!visible(p,l,t))continue;
+  // A reprojected word can cross a pin that changed sides. Protect the
+  // ink itself without treating a nearby town dot as a collision.
+  if(preview&&markers.some(({X,Y})=>
+   Math.abs(l-X)<word.a+pinSize/2&&Math.abs(t-Y)<word.b+pinSize/2))continue;
   const x=l-dx,y=t-dy;
   let alpha=reveal(p.s,start<=base?0:start,.18,end);
   if(item.site){
@@ -263,11 +281,19 @@ function paintWords(p){
   alpha*=clearance(p,l,t,word.a,word.b,12);
   if(dot)alpha*=clearance(p,x,y,dot,dot,10);
   if(alpha<.005)continue;
-  c.globalAlpha=alpha;
-  if(dot){
-   c.fillStyle=color;c.beginPath();c.arc(x,y,dot,0,Math.PI*2);c.fill()
+  if(p.previewInk){
+   const key=[word.label,word.font,color,l,t].join('|');
+   if(preview)p.previewInk.set(key,{item,l,t,alpha});
+   else{
+    const before=old.get(key)?.alpha||0;
+    alpha=before+(alpha-before)*p.blend;
+    old.delete(key)
+   }
   }
-  inscribe(word,l,t,color,2,item)
+  printWord(item,l,t,alpha)
+ }
+ if(old)for(const {item,l,t,alpha} of old.values()){
+  printWord(item,l,t,alpha*(1-p.blend))
  }
  c.restore()
 }
