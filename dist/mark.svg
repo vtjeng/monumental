@@ -1,6 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
- <circle cx="50" cy="50" r="49" fill="#852f24"/>
- <g fill="none" stroke="#fff5df"><circle cx="50" cy="50" r="43" stroke-width="1.8"/>
- <path d="M21 74h16m25 0h18M21 27h13l17 38 16-38h12M29 28v46m42 0V28" stroke-width="3"/></g>
- <path fill="#fff5df" d="M26 27h12l15 34-5 12zm39 0h10v47H65zM50 10l3 13 8 3-8 2-3 14-3-14-8-2 8-3zM50 79l4 4-4 4-4-4z"/>
+ <defs>
+  <radialGradient id="ink" cx=".37" cy=".35" r=".68">
+   <stop stop-color="#b4492c"/><stop offset=".72" stop-color="#8d291c"/><stop offset=".94" stop-color="#702619"/><stop offset="1" stop-color="#a04329"/>
+  </radialGradient>
+  <filter id="press" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+   <feTurbulence type="fractalNoise" baseFrequency=".13 .18" numOctaves="4" seed="18" result="grain"/>
+   <feDisplacementMap in="SourceGraphic" in2="grain" scale="3.1" xChannelSelector="R" yChannelSelector="B" result="print"/>
+   <feColorMatrix in="grain" values="0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .82 3 0 0 0 -1.78"/>
+   <feComposite in2="print" operator="atop"/>
+  </filter>
+ </defs>
+ <g filter="url(#press)">
+  <path fill="url(#ink)" d="M50 1C78 0 99 24 98 50C100 76 76 99 50 99C23 100 0 77 1 49C1 23 24 0 50 1"/>
+  <g fill="none" stroke="#fff1ce">
+   <circle cx="50" cy="50" r="43" stroke-width="1.9"/>
+   <circle cx="49.7" cy="50" r="46" stroke-width=".8" stroke-dasharray="62 2 17 4 23 1"/>
+   <path d="M21 74h16m25 0h18M21 27h13l17 38 16-38h12M29 28v46m42 0V28" stroke-width="3.4"/>
+  </g>
+  <path fill="#fff5df" d="M26 27h12l15 34-5 12zm39 0h10v47H65zM50 10l3 13 8 3-8 2-3 14-3-14-8-2 8-3zM50 79l4 4-4 4-4-4z"/>
+ </g>
 </svg>

@@ -30,8 +30,8 @@ function photoCredit(p,full){
  const credit=document.createElement('span'),ref=p.ref;
  credit.className='photo-credit';
  const photo=sourceLink(ref.url,ref.single?ref.author:ref.author==='Unknown photographer'?'Source photograph':'Photo by '+ref.author);
- photo.title=ref.single?'View the original image':'Original photograph on Wikimedia Commons';
- photo.setAttribute('aria-label',photo.textContent+' — '+photo.title+' (new tab)');
+ const description=ref.single?'View the original image':'Original photograph on Wikimedia Commons';
+ photo.setAttribute('aria-label',photo.textContent+' — '+description+' (new tab)');
  credit.append(photo,' · ',sourceLink(ref.licenseUrl,ref.license));
  if(ref.crop)credit.append(' · Cropped');
  if(full&&ref.via){
@@ -85,9 +85,11 @@ function enlarge(p,image){
  if(p.ref&&window===window.top&&document.getElementById('map')){
   const hash='#plate-'+p.rank;
   const previousHash=typeof monumentHash==='function'?monumentHash(sites[p.rank-1]):'';
-  history.replaceState(null,'',hash);
+  if(location.hash!==hash)history.pushState({photo:true},'',hash);
   dialog.addEventListener('close',()=>{
-   if(location.hash===hash)history.replaceState(null,'',location.pathname+location.search+previousHash)
+   if(location.hash!==hash||dialog.open)return;
+   if(history.state?.photo)history.back();
+   else history.replaceState(null,'',location.pathname+location.search+previousHash)
   },{once:true})
  }
 }
