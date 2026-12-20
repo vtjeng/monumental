@@ -28,7 +28,7 @@ function lettering(label,font,angle=0){
  const top=m.actualBoundingBoxAscent,bottom=m.actualBoundingBoxDescent;
  const width=(left+right)/2,height=(top+bottom)/2;
  const sin=Math.abs(Math.sin(angle)),cos=Math.abs(Math.cos(angle));
- return {label,font,angle,x:(left-right)/2,y:(top-bottom)/2,
+ return {label,font,angle,width,height,x:(left-right)/2,y:(top-bottom)/2,
   a:width*cos+height*sin+2,b:width*sin+height*cos+2}
 }
 function drawText(ctx,word,x,y,color,halo){
@@ -82,13 +82,13 @@ function paintLand(p){
     for(const layer of p.washes){
      const alpha=layer.unit===unit?1-blend:blend;
      if(!alpha)continue;
-     const {ribbon,dots}=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
+     const ribbon=layer.shapes[a.index]??=wash(atScale(a,layer.unit),layer.unit);
      c.globalAlpha=alpha;
      c.fillStyle=vermilion?'#b6382280':'#547645a8';
-     c.fill(ribbon,'evenodd');
-     c.fillStyle='#633416a6';c.fill(dots)
+     c.fill(ribbon,'evenodd')
     }
-    c.globalAlpha=1
+    c.globalAlpha=1;
+    stipple(c,a.marks,s)
    }
    if(accent){
     c.globalAlpha=accent;
@@ -108,13 +108,17 @@ function paintLand(p){
 function paintWater(p,rects=[],prepare=false){
  const {left,right,top,bottom,s}=p;
  const rose=!p.detail&&mode==='all';
- const [x,y]=rose?[p.mx+(99-118.1)*p.base,p.my+6.1*p.base]:[p.left+(right-left)*.15,top+(bottom-top)*.73];
+ const [[x,y],second]=p.poles.map(([lon,lat])=>project(p,lon,lat));
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
- c.save();c.globalAlpha=1-.54*reveal(s,130,4);
- for(const [a,b] of [[x,y],[w*.77,top+(bottom-top)*.21]]){
+ // The compass lines share the chart's projection. Ink spreads a
+ // little as the paper enlarges, then recedes behind local lettering.
+ const scale=s/p.base,weight=Math.min(1.5,scale**.24);
+ c.save();c.globalAlpha=.65-.4*reveal(scale,1,6);
+ for(const [a,b] of [[x,y],second]){
+  const reach=Math.hypot(Math.max(a-left,right-a),Math.max(b-top,bottom-b));
   for(let i=0;i<16;i++){
-   let vx=2*w*Math.cos(i*Math.PI/16),vy=2*w*Math.sin(i*Math.PI/16);
-   segment(a-vx,b-vy,a+vx,b+vy,i%4?'#81501f51':'#b83b1e66',i%4?.66:.85)
+   const vx=reach*Math.cos(i*Math.PI/16),vy=reach*Math.sin(i*Math.PI/16);
+   segment(a-vx,b-vy,a+vx,b+vy,i%4?'#81501f51':'#b83b1e66',weight*(i%4?.66:.85))
   }
  }
  c.restore();
@@ -142,16 +146,16 @@ function paintWater(p,rects=[],prepare=false){
  }
 }
 const labels=[
- ['Sumatra',101,-.25,.79],['Kalimantan',113.7,.15,0],['Sulawesi',121,-1.35,0],
- ['Papua',137.5,-4.9,0],['Maluku',128,-1.2,0],['Laut Jawa',110.2,-4.25,0,1],
- ['Samudra Hindia',103,-11.8,0,1],['Laut Banda',128,-6.55,0,1],
- ['Samudra Pasifik',134.5,4.7,0,1],['Laut Timor',126.8,-11.6,0,1],
+ ['Sumatra',101,-.25,.79],['Kalimantan',113.45,-.1,0],['Sulawesi',121,-1.35,0],
+ ['Papua',137.75,-3.9,0],['Maluku',128,-2.2,0],['Laut Jawa',110.2,-4.75,0,1],
+ ['Samudra Hindia',104.5,-11.35,0,1],['Laut Banda',127.55,-5.65,0,1],
+ ['Samudra Pasifik',135.8,5.1,0,1],['Laut Timor',126.8,-11.6,0,1],
  ['Selat Makassar',118.5,-1.05,-1.38,1],['Laut Sulawesi',122,3.3,0,1],
  ['Laut Arafura',136,-8.8,0,1],['Laut Cina Selatan',109,5.1,0,1],
  ['Malaysia',102.5,4.05,.7,2],['Filipina',123.9,10.6,0,2],
  ['Timor Leste',126,-8.92,0,2],['Australia',134,-14.7,0,2],
  ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3],['Selat Sunda',105.65,-6.05,-1,1],
- ['Selat Bali',114.49,-8.32,-1.35,1],['Laut Jawa',110.7,-5.96,0,4],['Samudra Hindia',108.8,-8.87,0,4]
+ ['Selat Bali',114.49,-8.32,-1.35,1],['Laut Jawa',111.27,-5.98,0,4],['Samudra Hindia',108.8,-8.87,0,4]
 ];
 function collides(rects,x,y,a,b){
  return rects.some(([l,t,r,d])=>x+a>l&&x-a<r&&y+b>t&&y-b<d)
@@ -362,6 +366,12 @@ function measure(saved={panes,current}){
   // Leave room below Java for its button even on short landscape screens.
   if(single&&!detail)p.my=Math.min(p.my,bottom-59-6.45*p.base);
   p.s=p.base;
+  // Locate both origins once on the fitted sheet, before restoring a camera.
+  const ground=(x,y)=>[p.x+(x-p.mx)/p.base,p.y+(p.my-y)/p.base];
+  p.poles=[
+   !detail?[99,-8.8]:ground(p.left+(p.right-p.left)*.15,top+(bottom-top)*.73),
+   ground(w*.77,top+(bottom-top)*.21)
+  ];
   paint(p,true);return p
  }
  if(mode==='all'&&single){

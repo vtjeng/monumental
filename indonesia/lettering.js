@@ -77,9 +77,113 @@ function inkStamp(item){
  stamps.set(item,stamp);
  return stamp
 }
+// Index short runs from the pen paths. Both banks of a shared border
+// matter, as do small islands that a generalised outline might omit.
+function borderIndex(){
+ // Each triple is a vertex. Group 16 consecutive segments per run.
+ const grid=new Map();
+ for(const group of [paths[0],paths[1]])for(const {samples:p} of group){
+  for(let k=0;k<p.length-3;k+=48){
+   const end=Math.min(k+48,p.length-3);
+   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
+   for(let i=k;i<=end;i+=3){
+    l=Math.min(l,p[i]);r=Math.max(r,p[i]);
+    t=Math.min(t,p[i+1]);b=Math.max(b,p[i+1])
+   }
+   const run={l,r,t,b,p,k,end};
+   for(let i=Math.floor(4*l);i<=4*r;i++)for(let j=Math.floor(4*t);j<=4*b;j++){
+    const key=i*1024+j;
+    if(!grid.has(key))grid.set(key,[]);
+    grid.get(key).push(run)
+   }
+  }
+ }
+ return grid
+}
+let borders,borderPass=0;
+function borderClearance(b,word,start,end){
+ borders??=borderIndex();
+ const id=++borderPass;
+ const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
+ const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+1.5,h=word.height+1.5;
+ const rx=(Math.abs(dx)+word.a)/start,ry=(Math.abs(dy)+word.b)/start;
+ const left=x-rx,right=x+rx,top=y-ry,bottom=y+ry;
+ // The chart expands around the anchor while the lettering holds its size.
+ // Intersect scale intervals on both axes of the word and the segment
+ // normal. A tilted strait occupies a much narrower strip than its box.
+ let lo,hi,first=Infinity,last=start;
+ function overlaps(min,max,l,r){
+  if(min>0)hi=Math.min(hi,r/min);
+  else if(min<0)lo=Math.max(lo,r/min);
+  else if(r<0)return false;
+  if(max>0)lo=Math.max(lo,l/max);
+  else if(max<0)hi=Math.min(hi,l/max);
+  else if(l>0)return false;
+  return lo<hi
+ }
+ for(let i=Math.floor(4*left);i<=4*right;i++)for(let j=Math.floor(4*top);j<=4*bottom;j++){
+  const runs=borders.get(i*1024+j);
+  if(!runs)continue;
+  for(const run of runs){
+   if(run.visit===id||run.r<left||run.l>right||run.t>bottom||run.b<top)continue;
+   run.visit=id;
+   const {p,k,end:stop}=run;
+   let u=(p[k]-x)*cos+(p[k+1]-y)*sin,v=(p[k+1]-y)*cos-(p[k]-x)*sin;
+   for(let n=k+3;n<=stop;n+=3){
+    const r=(p[n]-x)*cos+(p[n+1]-y)*sin,t=(p[n+1]-y)*cos-(p[n]-x)*sin;
+    lo=start;hi=end;
+    if(overlaps(Math.min(u,r),Math.max(u,r),cx-a,cx+a)&&
+       overlaps(Math.min(v,t),Math.max(v,t),cy-h,cy+h)){
+     const nx=t-v,ny=u-r,d=u*nx+v*ny,m=cx*nx+cy*ny,pad=Math.abs(nx)*a+Math.abs(ny)*h;
+     if(overlaps(d,d,m-pad,m+pad)){
+      first=Math.min(first,lo);last=Math.max(last,hi)
+     }
+    }
+    u=r;v=t
+   }
+  }
+ }
+ return {first,last}
+}
+// Water shares a cool ink family. Size, hand and point size carry the
+// hierarchy even on a monochrome copy of the chart.
+const inks={
+ island:'#982d1d',sea:'#114c73',river:'#00605c',country:'#654a30',
+ place:['#1c1c1c','#3a2c22','#554433'],peak:'#814b20',site:'#65233f'
+};
 function planNames(p){
  const {reserve,clearFrom}=reservations(),names=[];
  const base=p.base;
+ // Choose an offset once. A modest delay is preferable to striking
+ // through a word. On small islands keep a readable fallback when
+ // waiting for a completely clear position would lose the name.
+ function place(word,boxes,at,color,{end=5000,site=null,dot=0,region=false}={}){
+  let score=Infinity,start,choice;
+  for(const b of boxes){
+   const s=clearFrom(b,at,score,end);
+   if(s>=Math.min(score,end))continue;
+   const {first,last}=borderClearance(b,word,s,end);
+   let cost=last,show=last;
+   if(region){
+    // A fine edge can graze the halo on the smallest fitted panels.
+    if(last<=s*(base<7?1.35:1.14))show=s;
+    if(show===base){
+     const [x,y]=project(p,b.x,-b.y);
+     cost+=base*.4*(1-clearance(p,x,y,word.a,word.b,12,controls))
+    }
+   }else if(last>s*1.62){
+    cost=s*(first===s?2.65:1.62);show=s
+   }
+   if(cost<score){
+    choice=b;start=show;score=cost;
+    if(cost===at)break
+   }
+  }
+  if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
+  if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);
+  reserve(choice,start,end);
+  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,end,site})
+ }
  for(const plan of [p.plan,p.insetPlan]){
   if(!plan)continue;
   for(const {s,dx,dy} of plan.pins){
@@ -90,32 +194,36 @@ function planNames(p){
    for(let i=0;i<n;i++)reserve(block(s.lon,s.lat,dx*i/n,dy*i/n,2,2),plan.base)
   }
  }
- function add(word,b,start,color,dot=0,end=5000,site=null){
-  if(start>=end)return;
-  reserve(b,start,end);
-  names.push({word,lon:b.x,lat:-b.y,dx:b.dx,dy:b.dy,start,color,dot,end,site})
- }
  for(const [name,lon,lat,angle,kind] of labels){
   if((kind>=3&&!p.detail)||(p.detail&&kind===1&&name==='Laut Jawa'))continue;
   const sea=kind===1||kind===4,other=kind===2;
-  const size=Math.round(Math.min(26,Math.max(18,p.detail?17+base*.075:13+base*.48)));
-  const island=p.insetPlan?Math.min(size+2,Math.max(15,Math.round(2*base))):size+2;
-  const font=other?note(Math.max(13,size*.67)):hand(sea?size:island);
-  const word=nameInk(name,font,angle||(sea?-.07:-.035));
-  const box=block(lon,lat,0,0,word.a,word.b);
-  const threshold=name.startsWith('Selat ')?34:(!kind||kind===1&&lat>=-10)?0:10;
+  const strait=name.startsWith('Selat ');
+  const size=Math.round(Math.min(28,Math.max(14,p.detail?20+base*.1:8+base)));
+  const island=name==='Maluku'?Math.min(22,size):size;
+  const font=other?note(Math.max(13,Math.round(size*.56))):
+             strait?note(15):hand(sea?Math.max(13,size-5):island);
+  const color=other?inks.country:strait?inks.river:sea?inks.sea:inks.island;
+  const word=nameInk(name,font,angle);
+
+  const threshold=strait?34:(!kind||kind===1)?0:10;
   // A regional caption retires before it would fill the local chart.
   const end=p.detail?520:p.insetPlan?.base||180;
-  const start=clearFrom(box,Math.max(base,threshold),end,end);
-  if(start===base||start*1.4<end)add(word,box,start,sea?'#473321':other?'#654a30':red,0,end)
+  const at=Math.max(base,threshold);
+  if(at>=end)continue;
+  // Constrain geographic adjustments most tightly in narrow channels.
+  const range=strait ? .06 : kind>=3 ? .22 : sea ? 1.6 : .75;
+  const gap=Math.min(range,word.b*1.6/at);
+  const offsets=[[0,0],[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,1],[1,-1],[-1,-1]];
+  const boxes=offsets.map(([x,y])=>block(lon+x*gap,lat+y*gap,0,0,word.a,word.b));
+  place(word,boxes,at,color,{end,region:true})
  }
  for(const [name,lon,lat,start] of peaks){
   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
   const at=Math.max(base,start);
   reserve(block(lon,lat,0,0,13,7),at,name?5000:183);
   if(!name)continue;
-  const word=nameInk(name,note(14)),box=block(lon,lat,0,-17,word.a,word.b);
-  add(word,box,clearFrom(box,Math.max(at*1.3,240)),'#74502f')
+  const word=nameInk(name,note(14));
+  place(word,[-17,16].map(dy=>block(lon,lat,0,dy,word.a,word.b)),Math.max(at*1.3,240),inks.peak)
  }
  // Earlier places have first choice of side. Keep small villages lighter
  // and admit them only as the area around them opens up.
@@ -125,44 +233,34 @@ function planNames(p){
   const point=block(lon,lat,0,0,dot+1,dot+1);
   const at=rank===0?Math.max(first,base):clearFrom(point,Math.max(first,base));
   if(at>=5000)return;
-  const word=nameInk(name,note([16,14,13][rank])),a=word.a+pad,h=word.b+pad;
-  let best=5000,chosen;
+  const word=nameInk(name,note([base<24?17:18,15,13][rank])),a=word.a+pad,h=word.b+pad;
   const choices=[[0,-h-3],[0,h+3],[a+3,0],[-a-3,0]];
-  if(!rank)for(const dy of [-18,18,-29,29])choices.push([a+3,dy],[-a-3,dy],[0,dy]);
-  for(const [dx,dy] of choices){
-   const b=block(lon,lat,dx,dy,a,h),s=clearFrom(b,at,best);
-   if(s<best){best=s;chosen=b}
-   if(best===at)break
+  if(rank<2){
+   for(const dy of [-18,18,-24,24])choices.push([a+3,dy],[-a-3,dy],[0,dy],[a*.52,dy],[-a*.52,dy])
   }
-  if(!chosen)return;
-  reserve(point,best);
-  add(word,chosen,best,[ink,'#483322','#62492f'][rank],dot)
+  if(rank<2||at<850)for(const u of [-1,1])for(const v of [-1,1])choices.push([u*(a+3),v*(h+2)]);
+  place(word,choices.map(([dx,dy])=>block(lon,lat,dx,dy,a,h)),at,inks.place[rank],{dot})
  }
  cities.forEach((t,i)=>{
   const major=i<24||['Prambanan','Borobudur','Magelang'].includes(t[0]);
-  town(t,i<24?i:24+6*Math.sqrt(i-24),major?0:1)
+  town(t,i<24?Math.max(i,12):24+6*Math.sqrt(i-24),major?0:1)
  });
  // Give the number a caption when there is space to read it. Reserve
  // the same place through a filter change so the villages do not move.
  for(const plan of [p.plan,p.insetPlan]){
   if(!plan)continue;
   for(const {s,dx,dy} of plan.pins){
-   const word=nameInk(s.name==='Borobudur'?'Borobudur Temple':s.name,hand(18)),a=word.a,h=word.b;
+   const word=nameInk(s.name==='Borobudur'?'Borobudur Temple':s.name,hand(20)),a=word.a,h=word.b;
    const x=a+pinSize/2+4,y=h+pinSize/2+4;
-   let best=5000,chosen;
-   for(const [u,v] of [[x,0],[-x,0],[0,-y],[0,y]]){
-    const b=block(s.lon,s.lat,dx+u,dy+v,a,h);
-    const start=clearFrom(b,480+s.num*8,best);
-    if(start<best){best=start;chosen=b}
-   }
-   if(chosen)add(word,chosen,best,red,0,5000,s)
+   const boxes=[[x,0],[-x,0],[0,-y],[0,y]].map(([u,v])=>block(s.lon,s.lat,dx+u,dy+v,a,h));
+   place(word,boxes,480+s.num*8,inks.site,{site:s})
   }
  }
  for(const [name,lon,lat,angle] of riverNames){
   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
   const word=nameInk(name,note(14),angle);
-  const b=block(lon,lat,10*Math.sin(angle),-10*Math.cos(angle),word.a+3,word.b+3);
-  add(word,b,clearFrom(b,540+name.length*60),'#255655')
+  const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
+  place(word,boxes,540+name.length*60,inks.river)
  }
  detailTowns.forEach((t,i)=>town(t,90+Math.sqrt(i)*5,2));
  return names.sort((a,b)=>a.start-b.start)

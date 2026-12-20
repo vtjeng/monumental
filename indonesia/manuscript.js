@@ -46,22 +46,39 @@ function glaze(){
 }
 
 // Walk back along the same curves as the pen, offset in screen pixels.
-// Stipple the painted curve itself, leaving the old angular vertices bare.
 function wash(line,unit){
- const {brush}=line,ribbon=new Path2D(line.p),dots=new Path2D();
+ const {brush}=line,ribbon=new Path2D(line.p);
  for(let i=brush.length-1;i>=0;i--){
-  const {x,y,ix,iy,ox,oy,cut,u,v,dot,radius}=brush[i],a=u/unit,b=v/unit;
+  const {x,y,ix,iy,ox,oy,cut,u,v}=brush[i],a=u/unit,b=v/unit;
   ribbon.lineTo(ox+a,oy+b);
   if(!i)break;
   if(cut)ribbon.quadraticCurveTo(x+a,y+b,ix+a,iy+b);
-  const prev=brush[i-1];
-  if(dot<Math.min(.27,Math.hypot(x-prev.x,y-prev.y)*unit*.2)){
-   const cx=(ix+2*x+ox)/4-1.8*a,cy=(iy+2*y+oy)/4-1.8*b;
-   dots.moveTo(cx+radius/unit,cy);dots.arc(cx,cy,radius/unit,0,2*Math.PI)
-  }
  }
  ribbon.closePath();
- return {ribbon,dots}
+ return ribbon
+}
+// A speck belongs to one point on the full curve, regardless of which
+// approximation is used for the wash. Store its offset in CSS pixels.
+function shoreMarks(brush){
+ const marks=[];
+ for(let i=1;i<brush.length;i++){
+  const {x,y,ix,iy,ox,oy,u,v,dot,radius}=brush[i];
+  if(dot>=.27)continue;
+  const prev=brush[i-1],length=Math.hypot(x-prev.x,y-prev.y);
+  marks.push({x:(ix+2*x+ox)/4,y:(iy+2*y+oy)/4,dx:-1.8*u,dy:-1.8*v,radius,start:5*dot/length})
+ }
+ return marks.sort((a,b)=>a.start-b.start)
+}
+function stipple(ctx,marks,s){
+ if(!marks.length||marks[0].start>=s)return;
+ ctx.beginPath();
+ for(const {x,y,dx,dy,radius,start} of marks){
+  if(start>=s)break;
+  // Grow the inked area smoothly without moving the centre of a mark.
+  const r=radius*Math.sqrt(reveal(s,start,.5))/s,cx=x+dx/s,cy=y+dy/s;
+  ctx.moveTo(cx+r,cy);ctx.arc(cx,cy,r,0,2*Math.PI)
+ }
+ ctx.fillStyle='#633416a6';ctx.fill()
 }
 function compass(x,y,r){
  c.save();c.translate(x,y);c.scale(r/40,r/40);c.rotate(-.046);

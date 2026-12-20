@@ -17,6 +17,38 @@
    check(pins.length===41&&pins.every(m=>markers.includes(m)),'lost inset marker');
    switchView('all',true)
   }
+  // Use the real planned words. A zero angle is intentional on the open
+  // sea, while narrows and rivers follow their geographic direction.
+  switchView('java',true);
+  const sheet=panes[0],words=sheet.names;
+  const sample=label=>words.find(n=>n.word.label===label);
+  const island=sample('Jawa'),sea=sample('Laut Jawa'),strait=sample('Selat Bali');
+  const city=sample('Jakarta'),river=words.find(n=>n.color===inks.river&&n.end===5000);
+  check(island&&sea&&strait&&city&&river,'missing label class');
+  check(sea.word.angle===0&&island.word.angle===0&&Math.abs(strait.word.angle)>1,'unintended tilt');
+  check(new Set([island,sea,river,city].map(n=>n.color)).size===4,'label inks collapsed');
+  const size=n=>parseFloat(n.word.font);
+  check(size(island)>size(sea)&&size(sea)>size(river),'regional label hierarchy');
+  const towns=[2.1,1.65,1.25].map(dot=>words.find(n=>n.dot===dot));
+  check(size(towns[0])>size(towns[1])&&size(towns[1])>size(towns[2]),'place hierarchy');
+  // Intercept actual compass strokes on both sides of a zoom reversal.
+  // The midpoint of each spoke must follow the same projection as a pin.
+  const pen=segment;
+  try{
+   for(const zoom of [1,2.2,7,2.2,1]){
+    const camera={...sheet,s:sheet.base*zoom,z:zoom,x:110.25,y:-7.2};
+    let strokes=0;
+    segment=(x,y,u,v)=>{
+     const [a,b]=project(camera,...sheet.poles[Math.floor(strokes/16)]);
+     check(Math.hypot((x+u)/2-a,(y+v)/2-b)<.001,'compass lines slipped');
+     check(c.globalAlpha<=(zoom>=7?.3:.7),'compass lines obscure labels');
+     strokes++
+    };
+    paintWater(camera,[],true);
+    check(strokes===32,'missing compass lines')
+   }
+  }finally{segment=pen}
+  switchView('all',true);
   const rivers=new Map(),ink=[[],[]],hills=[];
   for(const i of [2,4])for(const a of paths[i]){
    for(const unit of [32,64,128,256])rivers.set(atScale(a,unit).p,i===2?0:1)

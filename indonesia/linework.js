@@ -75,6 +75,7 @@ function readLines(data,group){
     if(brush)brush.push(v);
     last=v
    }
+   if(brush)line.marks=shoreMarks(brush);
    if(samples){line.samples=new Float64Array(samples);line.levels=new Map()}
    lines.push(line)
   }
@@ -95,8 +96,8 @@ function atScale(line,unit){
   const x=pts[i],y=pts[i+1];
   if(i)p.lineTo(x,y);
   if(brush){
-   const {u,v,dot,radius}=line.brush[Math.abs(pts[i+2])-1];
-   brush.push({x,y,u,v,dot,radius,ox:x,oy:y,ix:x,iy:y})
+   const {u,v}=line.brush[Math.abs(pts[i+2])-1];
+   brush.push({x,y,u,v,ox:x,oy:y,ix:x,iy:y})
   }
  };
  function trace(a,b){

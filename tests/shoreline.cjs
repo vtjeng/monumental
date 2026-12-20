@@ -9,11 +9,13 @@ class Path {
  closePath(){}
  arc(){}
 }
-const paper=read('manuscript');
+const paper=read('manuscript'),chart=read('chart'),lettering=read('lettering');
 const src=[read('monuments'),read('coasts'),paper.slice(0,paper.indexOf('function parchment')),
-           paper.slice(paper.indexOf('function wash(')),read('linework')].join('\n');
-const {paths,sites,bend,atScale,wash}=new Function('Path2D',src+
-  '\nreturn {paths,sites,bend,atScale,wash}')(Path);
+           paper.slice(paper.indexOf('function wash(')),read('linework'),
+           lettering.slice(0,lettering.indexOf('function clearance('))].join('\n');
+const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
+const {paths,sites,bend,atScale,wash,painter}=new Function('Path2D',src+
+  '\nreturn {paths,sites,bend,atScale,wash,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
 const junction=bend(0,0,-1,0,0,1,true,.0014);
 assert.equal(junction.cut,0);
@@ -24,7 +26,7 @@ let curves=0,worst=0;
 const runs=[];
 for(const line of coast){
  const {p,brush,samples}=line;
- const ink=wash(line,4096).ribbon;
+ const ink=wash(line,4096);
  assert.equal(ink.base,p,'the colour wash must share the pen path');
  assert.equal(ink.bends,p.bends);
  curves+=p.bends;
@@ -57,6 +59,50 @@ const p95=runs[Math.floor(.95*runs.length)];
 assert(curves>10000&&p95<45,'the close-up lost its source bends');
 assert(worst<=.150001,'coarse line strays from the sampled bends');
 for(const i of [2,3,4,5])assert(paths[i].some(l=>l.p.bends>0),'angular rivers or roads');
+
+// Follow an actual coastline across every wash transition and back. Each
+// speck must be drawn once, always at its original offset in CSS pixels.
+const sample=coast.reduce((a,b)=>a.marks.length>b.marks.length?a:b);
+const dots=[];
+const draw=painter({
+ save(){},restore(){},translate(){},scale(){},fill(){},stroke(){},beginPath(){},moveTo(){},
+ arc(x,y,r){dots.push({x,y,r})}
+},[[],[sample]]);
+const camera={x:sample.l,y:-sample.t,mx:0,my:0,left:0,top:0,right:600,bottom:400};
+const scales=[8,16,32,64,128,256,512,1024,2048,4096].flatMap(s=>[s*.999,s,s*1.001,s*1.25]);
+const frames=new Map();
+for(const s of [...scales,...scales.slice().reverse()]){
+ dots.length=0;
+ draw(Object.assign(camera,{s}));
+ const visible=sample.marks.filter(m=>m.start<s);
+ assert.equal(dots.length,visible.length,'stipple doubled or dropped between resolutions');
+ for(const [i,{x,y,r}] of dots.entries()){
+  const m=visible[i];
+  assert(Math.hypot((x-m.x)*s-m.dx,(y-m.y)*s-m.dy)<1e-6,'stipple moved with wash scale');
+  assert(r*s<=m.radius+1e-6,'stipple grew beyond its original radius')
+ }
+ if(frames.has(s))assert.deepEqual(dots,frames.get(s),'stipple changed on reversal');
+ else frames.set(s,dots.slice())
+}
+assert(frames.get(4096).length>20&&frames.get(16).length<frames.get(4096).length);
+// Growth must also be continuous at the first visible sample of each speck.
+for(const {start} of sample.marks){
+ const s=start*1.001;
+ dots.length=0;
+ draw(Object.assign(camera,{s}));
+ assert(dots.at(-1).r*s<.01,'stipple popped in at full size')
+}
+
+// An offset name can cross a coast halfway through a zoom even if the
+// endpoints are both clear. The same word on the opposite side stays clear.
+const borderTest=new Function('paths',lettering.slice(lettering.indexOf('function borderIndex('),
+ lettering.indexOf('function planNames('))+';return borderClearance');
+const crossing=borderTest([[{samples:[1,-2,1,1,2,1]}],[]]);
+const label={width:6.5,height:3.5,angle:0,a:8.5,b:5.5};
+const offset={x:0,y:0,dx:30,dy:0};
+assert.deepEqual(crossing(offset,label,10,60),{first:22,last:38});
+assert.equal(crossing({...offset,dx:-30},label,10,60).first,Infinity);
+assert.equal(crossing(offset,{...label,angle:Math.PI/2,a:5.5,b:8.5},10,60).last,35);
 
 // Sample the drawn strokes on either side of each Bali confluence.
 // The chart stores negated latitude. Allow .002 degrees for curved bends.
