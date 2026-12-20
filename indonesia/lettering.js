@@ -1,7 +1,4 @@
 'use strict';
-// Opacity follows distance or scale, so reversing a gesture retraces the fade.
-function smooth(t){return t<=0?0:t>=1?1:t*t*(3-2*t)}
-function reveal(scale,start,width=.18){return smooth((scale/start-1)/width)}
 function clearance(p,x,y,a,b,margin=12,rects=p.fixed){
  let gap=Math.min(x-a-p.left,p.right-x-a,y-b-p.top,p.bottom-y-b);
  for(const [l,t,r,d,opacity=1] of rects){
@@ -11,54 +8,7 @@ function clearance(p,x,y,a,b,margin=12,rects=p.fixed){
  return smooth(gap/margin)
 }
 
-// A label and its dot travel together. Each occupied rectangle moves as
-// (lon*s+dx, -lat*s+dy), where s is the chart scale in pixels per degree.
-// Find the LAST scale at which two rectangles intersect on both axes.
-// From there on the name can stay in place, even when a neighbour leaves
-// the screen. The grid indexes the full sweep in geographic coordinates.
-function reservations(){
- const cells=new Map();
- let stamp=0;
- function span(b,s){
-  const {x,y,dx,dy,a,h}=b;
-  return [Math.floor(2*(x+Math.min(0,dx-a)/s)),Math.floor(2*(x+Math.max(0,dx+a)/s)),
-          Math.floor(2*(y+Math.min(0,dy-h)/s)),Math.floor(2*(y+Math.max(0,dy+h)/s))]
- }
- function reserve(b,start,end=5000){
-  b.end=end;
-  b.start=start;
-  const [left,right,top,bottom]=span(b,start);
-  for(let i=left;i<=right;i++)for(let j=top;j<=bottom;j++){
-   const key=i*1024+j;
-   if(!cells.has(key))cells.set(key,[]);
-   cells.get(key).push(b)
-  }
- }
- function clearFrom(b,start,limit=5000,end=5000){
-  const [left,right,top,bottom]=span(b,start),id=++stamp;
-  for(let i=left;i<=right;i++)for(let j=top;j<=bottom;j++){
-   const near=cells.get(i*1024+j);
-   if(!near)continue;
-   for(const g of near){
-    if(g.seen===id)continue;
-    g.seen=id;
-    const x=b.x-g.x,y=b.y-g.y,u=g.dx-b.dx,v=g.dy-b.dy,a=b.a+g.a,h=b.h+g.h;
-    let lo=Math.max(start,g.start),hi=Math.min(g.end,end);
-    if(x){
-     lo=Math.max(lo,u/x-a/Math.abs(x));hi=Math.min(hi,u/x+a/Math.abs(x))
-    }else if(Math.abs(u)>=a)continue;
-    if(lo>=hi)continue;
-    if(y){
-     lo=Math.max(lo,v/y-h/Math.abs(y));hi=Math.min(hi,v/y+h/Math.abs(y))
-    }else if(Math.abs(v)>=h)continue;
-    if(lo<hi){start=hi+.00001;if(start>=limit)return start}
-   }
-  }
-  return start
- }
- return {reserve,clearFrom}
-}
-function block(lon,lat,dx,dy,a,h){return {x:lon,y:-lat,dx,dy,a,h}}
+function block(lon,lat,dx,dy,rx,ry){return {x:lon,y:-lat,dx,dy,rx,ry}}
 const wordCache=new Map();
 function nameInk(name,font,angle=0){
  const key=font+'|'+angle+'|'+name;
@@ -153,12 +103,12 @@ const inks={
  place:['#1c1c1c','#3a2c22','#554433'],peak:'#814b20',site:'#65233f'
 };
 function planNames(p){
- const {reserve,clearFrom}=reservations(),names=[];
+ const {reserve,clearFrom}=reservations(.5,chartLimit),names=[];
  const base=p.base;
  // Choose an offset once. A modest delay is preferable to striking
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
- function place(word,boxes,at,color,{end=5000,site=null,dot=0,region=false}={}){
+ function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,region=false}={}){
   let score=Infinity,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
@@ -186,7 +136,8 @@ function planNames(p){
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);
   reserve(choice,start,end);
-  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,end,site})
+  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,site,
+              end:end===chartLimit?Infinity:end})
  }
  for(const plan of [p.plan,p.javaPlan]){
   if(!plan)continue;
@@ -239,7 +190,7 @@ function planNames(p){
   const dot=[2.1,1.65,1.25][rank],pad=rank===2?8:1;
   const point=block(lon,lat,0,0,dot+1,dot+1);
   const at=rank===0?Math.max(first,base):clearFrom(point,Math.max(first,base));
-  if(at>=5000)return;
+  if(at>=chartLimit)return;
   const word=nameInk(name,note([base<24?17:18,15,13][rank])),a=word.a+pad,h=word.b+pad;
   const choices=[[0,-h-3],[0,h+3],[a+3,0],[-a-3,0]];
   if(rank<2){
@@ -304,17 +255,15 @@ function paintWords(p,view=p,opacity=1){
  for(const item of view.previousNames||view.names){
   const {start,lon,lat,dx,dy,word,color,dot,end}=item;
   if(start>Math.max(base,p.s))break;
-  if(end<5000&&p.s>=end)continue;
   const l=p.mx+(lon-p.x)*p.s+dx,t=p.my+(p.y-lat)*p.s+dy;
   if(!visible(p,l,t))continue;
   const x=l-dx,y=t-dy;
-  let alpha=opacity*(start<=base?1:reveal(p.s,start));
+  let alpha=opacity*reveal(p.s,start<=base?0:start,.18,end);
   if(item.site){
    const button=item.site.button;
    if(!markers.some(m=>m.s===item.site))continue;
    alpha*=Number(button.style.opacity)
   }
-  if(end<5000)alpha*=1-reveal(p.s,end*.8,.25);
   alpha*=clearance(p,l,t,word.a,word.b,12);
   if(dot)alpha*=clearance(p,x,y,dot,dot,10);
   if(alpha<.005)continue;
@@ -339,7 +288,7 @@ function peakBox({lon,lat,half,height}){
 // One surveyed anchor and one reveal per summit, from the atlas to the
 // closest view. Give earlier peaks first choice of space at full size.
 function planPeaks(){
- const {reserve,clearFrom}=reservations();
+ const {reserve,clearFrom}=reservations(.5,chartLimit);
  return detailPeaks.map(([name,lon,lat,metres],i)=>{
   const peak={name,lon,lat,...peakShape(metres)};
   const box=peakBox(peak);

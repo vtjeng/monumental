@@ -50,7 +50,6 @@ const smallRegions=[
 ];
 const faces={cap:'AtlasBold',city:'AtlasBold',town:'AtlasRoman',italic:'AtlasSloped',country:'AtlasRoman'};
 const fontLoads=Array.from(new Set(Object.values(faces)),f=>'13px '+f);
-const fadeIn=t=>t<0?0:t>1?1:t*t*(3-2*t);
 const maxT=24/inkRatio(24);
 // The frame and its fixed controls move only on resize or fold. Keep
 // these measurements out of the animation loop, after pin transforms.
@@ -98,59 +97,27 @@ if(typeof localTowns!=='undefined'){
 // most one generation, with a separate bound for village labels below.
 const previousType=new Map();
 function composeNames(inBatches=false){
- const placed=[],grid=new Map(),metrics=new Map();
+ const placed=[],metrics=new Map();
  previousType.clear();
  for(const word of words)if(word.bitmap&&!word.minor)previousType.set(word.str,word);
  villageInk.clear();
  const overviewTowns=new Set(cities.slice(22,32).map(t=>t[0]));
- const step=small?3:6;
- // Divide by the common optical scale of labels and pins. A box then moves
- // as (x*t+dx,y*t+dy) with t=zoom/opticalScale. Find the last intersection
- // of two moving boxes over the entire continuous zoom range.
+ // Work in opening-sheet pixels at zoom / optical scale. Treat projected
+ // anchors within a ten-thousandth of a pixel as coincident.
+ const {reserve,clearFrom}=reservations(small?3:6,maxT,.0001);
  const box=(x,y,dx,dy,width,height)=>({x,y,dx,dy,rx:width/2,ry:height/2});
- function span(b,min=1){
-  const l=b.x+(b.dx-b.rx)/min,r=b.x+(b.dx+b.rx)/min;
-  const top=b.y+(b.dy-b.ry)/min,bt=b.y+(b.dy+b.ry)/min;
-  return [Math.floor(Math.min(b.x,l)/step),Math.floor(Math.max(b.x,r)/step),Math.floor(Math.min(b.y,top)/step),Math.floor(Math.max(b.y,bt)/step)]
- }
- function reserve(b,min=1){
-  const [l,r,t,j]=span(b,min);
-  b.min=min;
-  for(let x=l;x<=r;x++)for(let y=t;y<=j;y++){
-   const k=x*8192+y,g=grid.get(k);if(g)g.push(b);else grid.set(k,[b])
-  }
- }
  // Keep lettering clear of the furniture on the opening sheet. This is
  // evaluated once during placement, never during a zoom. A crowded name
  // can still appear on the same curve as soon as the margins clear it.
  const furniture=level===1?mapBlocks():[];
- let query=0;
  function startFor(b,min=1,limit=maxT){
-  const [l,r,t,j]=span(b,min),stamp=++query;
-  let start=min;
   if(min===1){
    const X=b.x+b.dx,Y=b.y+b.dy;
    for(const block of furniture){
-    if(X+b.rx>block.left&&X-b.rx<block.right&&Y+b.ry>block.top&&Y-b.ry<block.bottom){start=1.02;break}
+    if(X+b.rx>block.left&&X-b.rx<block.right&&Y+b.ry>block.top&&Y-b.ry<block.bottom){min=1.02;break}
    }
   }
-  for(let i=l;i<=r;i++)for(let k=t;k<=j;k++){
-   const list=grid.get(i*8192+k);if(!list)continue;
-   for(const g of list){
-    if(g.seen===stamp)continue;g.seen=stamp;
-    const X=b.x-g.x,Y=b.y-g.y,dx=g.dx-b.dx,dy=g.dy-b.dy,W=b.rx+g.rx,H=b.ry+g.ry;
-    let lo=Math.max(start,g.min),hi=maxT;
-    if(Math.abs(X)>.0001){
-     const u=dx/X,margin=W/Math.abs(X);lo=Math.max(lo,u-margin);hi=Math.min(hi,u+margin)
-    }else if(Math.abs(dx)>=W)continue;
-    if(lo>=hi)continue;
-    if(Math.abs(Y)>.0001){
-     const u=dy/Y,margin=H/Math.abs(Y);lo=Math.max(lo,u-margin);hi=Math.min(hi,u+margin)
-    }else if(Math.abs(dy)>=H)continue;
-    if(lo<hi){start=hi+.00001;if(start>limit)return start}
-   }
-  }
-  return start
+  return clearFrom(b,min,limit)
  }
  function sizeOf(text,font){
   const k=font+'|'+text;
@@ -553,7 +520,7 @@ function composeNames(inBatches=false){
   const maxScale=base*maxT;
   // Admit lower-ranked places more slowly than the visible area grows.
   // Keep the spacing independent of pans and the direction of zoom.
-  const narrow=fadeIn((25-base)/12);
+  const narrow=smooth((25-base)/12);
   const initial=48-28*narrow,perName=3.75-2.55*narrow;
   const later=[],anchors=small?[[1,0],[-1,0],[0,-1],[0,1]]:[[1,0],[-1,0]];
   function settle(i,first,limit){
@@ -720,18 +687,18 @@ function printNames(){
    if(Math.max(x,x+u+pad)<inset-6||Math.min(x,x+u-pad)>w-inset+6||
       Math.max(y,y+v+17)<inset-6||Math.min(y,y+v-17)>h-inset+6)continue
   }else if(x<-280||y<-150||x>w+280||y>h+150)continue;
-  let opacity=item.t===1?1:fadeIn((t/item.t-1)/.145);
+  let opacity=reveal(t,item.t===1?0:item.t,.145);
   // Retain the major cities and the fitted state names on the opening plate.
-  if(item.secondary)opacity*=fadeIn((level-1.12)/1.04);
+  if(item.secondary)opacity*=smooth((level-1.12)/1.04);
   if(item.pin&&item.pin.s.button.hidden)continue;
   if(item.dot||item.pin){
    const px=x+u,py=y+v,rx=(item.W||item.b.rx*2)*ratio*.5,ry=item.fs*ratio*.5;
    const margin=Math.min(px-rx,w-px-rx,py-ry,h-py-ry);
-   opacity*=fadeIn((margin-inset-1)/6);
-   if(item.dot)opacity*=fadeIn((Math.min(x,w-x,y,h-y)-inset-item.dot*ratio)/4);
+   opacity*=smooth((margin-inset-1)/6);
+   if(item.dot)opacity*=smooth((Math.min(x,w-x,y,h-y)-inset-item.dot*ratio)/4);
    for(const b of blocks){
     const gap=Math.max(b.left-px-rx,px-rx-b.right,b.top-py-ry,py-ry-b.bottom);
-    opacity*=fadeIn(gap/6)
+    opacity*=smooth(gap/6)
    }
   }
   if(item.startZoom)opacity*=detailOpacity(detailScale(level,scale),item.startZoom);
@@ -740,9 +707,9 @@ function printNames(){
    let gap=Math.min(l,w-r,top,h-bottom)-inset;
    for(const b of blocks)gap=Math.min(gap,Math.max(b.left-r,l-b.right,b.top-bottom,top-b.bottom));
    if(gap<=1)continue;
-   opacity*=fadeIn((gap-1)/10)
+   opacity*=smooth((gap-1)/10)
   }
-  if(opacity<1)opacity=fadeIn(opacity);
+  if(opacity<1)opacity=smooth(opacity);
   if(!opacity)continue;
   c.globalAlpha=opacity;
   if(item.dot){
@@ -764,7 +731,7 @@ function printNames(){
   }
   if(!item.bitmap)inkWord(item);
   // Leave a little extra paper around city names on the national sheet.
-  const typeScale=item.city?ratio*(.86+.14*fadeIn((level-1)/2)):ratio;
+  const typeScale=item.city?ratio*(.86+.14*smooth((level-1)/2)):ratio;
   const ww=item.W0*typeScale,hh=item.H0*typeScale;
   if(item.angle){c.save();c.translate(x,y);c.rotate(item.angle);c.drawImage(item.bitmap,-ww/2,-hh/2,ww,hh);c.restore()}
   else c.drawImage(item.bitmap,x+u-ww/2,y+v-hh/2,ww,hh)

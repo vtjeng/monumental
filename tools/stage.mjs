@@ -28,7 +28,7 @@ cpSync('indonesia','public/indonesia',{recursive:true});
 // Keep India runnable in place for the historical rendering tests.
 // Every edition receives exactly the same reader, typography and controls.
 for (const name of ['fonts','mark.svg','atlas.css','inscriptions.css','revised.css',
-                    'illustrations.css','illustrations.js','reader.js','share.js','controls.js','splitter.js','swipe.js']) {
+                    'illustrations.css','illustrations.js','reader.js','share.js','zoom.js','controls.js','splitter.js','swipe.js']) {
   assert(!existsSync('indonesia/'+name), 'Cannot shadow shared resource '+name);
   cpSync('dist/'+name,'public/indonesia/'+name,{recursive:true});
 }

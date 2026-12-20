@@ -13,7 +13,7 @@ class Path {
 const paper=read('manuscript'),chart=read('chart'),lettering=read('lettering');
 const src=[read('monuments'),read('coasts'),read('river-links'),read('river-banks'),paper.slice(0,paper.indexOf('function parchment')),
            paper.slice(paper.indexOf('const shorePen=')),read('linework'),
-           lettering.slice(0,lettering.indexOf('function clearance('))].join('\n');
+           fs.readFileSync('dist/zoom.js','utf8')].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
 const {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
   '\nreturn {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);

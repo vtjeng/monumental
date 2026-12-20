@@ -1,7 +1,7 @@
 // Run from the checkout with node tests/labels.cjs. The map uses the same
 // polygon projection, plate scale, lettering, collision grid and pin layout.
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const src=['geometry','monuments','towns','waterways','terrain','map','capitals','letterpress']
+const src=['geometry','monuments','towns','waterways','terrain','map','capitals','zoom','letterpress']
  .map(f=>fs.readFileSync('dist/'+f+'.js','utf8')).join('\n');
 // Simulate different town widths as obstacles. State capitals are vector paths
 // with exact advances and do not depend on browser fonts.

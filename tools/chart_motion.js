@@ -14,7 +14,7 @@
   const words=sheet.names;
   const sample=label=>words.find(n=>n.word.label===label);
   const island=sample('Jawa'),sea=sample('Laut Jawa'),strait=sample('Selat Bali');
-  const city=sample('Jakarta'),river=words.find(n=>n.color===inks.river&&n.end===5000);
+  const city=sample('Jakarta'),river=words.find(n=>n.color===inks.river&&n.end===Infinity);
   check(island&&sea&&strait&&city&&river,'missing label class');
   check(sea.word.angle===0&&island.word.angle===0&&Math.abs(strait.word.angle)>1,'unintended tilt');
   check(new Set([island,sea,river,city].map(n=>n.color)).size===4,'label inks collapsed');
@@ -23,7 +23,7 @@
   for(const [name,x,y,angle] of coastalNames){
    const item=sample(name);
    check(item?.color===sea.color&&item.word.angle===angle,'wrong marine lettering for '+name);
-   check(item.lon===x&&item.lat===y&&item.end===5000,'lost water anchor for '+name);
+   check(item.lon===x&&item.lat===y&&item.end===Infinity,'lost water anchor for '+name);
    const box=block(x,y,0,0,item.word.a,item.word.b);
    check(borderClearance(box,item.word,item.start+.001,5000).first===Infinity,name+' crosses a coast')
   }
@@ -93,7 +93,7 @@
   check(priorPeaks.size===detailPeaks.length,'missing close-up summits');
   // A caption must clear every summit throughout its fade, including
   // lower peaks that occur later in the gazetteer.
-  const relief=reservations();
+  const relief=reservations(.5,chartLimit);
   for(const {lon,lat,half,height,start} of peaks){
    relief.reserve(block(lon,lat,0,-height*.25,half+1,height*.5+1),start)
   }
@@ -160,14 +160,14 @@
     }
     if(!prev)continue;
     for(const item of new Set([...next.keys(),...prev.keys()])){
-     if(!item.dot)continue;
+     if(item.site||item.end!==Infinity)continue;
      const change=Math.abs((prev.get(item)?.alpha||0)-(next.get(item)?.alpha||0));
      largest=Math.max(largest,change);
      check(change<.5,view+' abrupt change for '+item.word.label+' '+change);
      const [x,y]=project(cam,item.lon,item.lat);
      // Away from edges and controls the same label can only gain ink
      // during zoom-in. A pan at constant scale cannot take it away.
-     if(clearance(cam,x,y,item.dot,item.dot,16)===1&&
+     if((!item.dot||clearance(cam,x,y,item.dot,item.dot,16)===1)&&
         clearance(cam,x+item.dx,y+item.dy,item.word.a,item.word.b,16)===1){
       check((next.get(item)?.alpha||0)>=(prev.get(item)?.alpha||0),'lost '+item.word.label);
      }

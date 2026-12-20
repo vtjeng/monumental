@@ -6,6 +6,7 @@ const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=19;
 let dragged=false,mode='all',sheet=null,gesture,scheduled=0;
 const pointers=new Map();
+const chartLimit=5000;
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
 function segment(x,y,u,v,color,width=1){
@@ -411,7 +412,7 @@ function draw(){
  locator.hidden=!sheet.showLocator;
  glaze();
  const view=journey?.to||sheet;
- zoomStatus(view.z,5000/view.base,view.detail?'Java and Bali':'Archipelago');
+ zoomStatus(view.z,chartLimit/view.base,view.detail?'Java and Bali':'Archipelago');
  const visiblePins=new Set(markers.map(m=>m.s));
  for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true
 }
@@ -572,7 +573,7 @@ function fly(from,to){
 }
 function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
 function position(p,x,y,z){
- p.z=Math.min(5000/p.base,Math.max(1,z));p.s=p.z*p.base;
+ p.z=Math.min(chartLimit/p.base,Math.max(1,z));p.s=p.z*p.base;
  const limit=(a,l,r)=>Math.max(l,Math.min(r,a));
  const factor=1-1/p.z;
  const dx=(p.detail?6:25)*factor,dy=(p.detail?2.3:10)*factor;
@@ -623,7 +624,7 @@ function stepZoom(factor,x,y){
  x??=p.mx;y??=p.my;
  if(goal&&goal.p!==p)stopMotion();
  const start=goal||p;
- const z=Math.min(5000/p.base,Math.max(1,start.z*factor));
+ const z=Math.min(chartLimit/p.base,Math.max(1,start.z*factor));
  if(z===start.z)return;
  const k=(1/start.z-1/z)/p.base;
  goal={p,detail:p.detail,base:p.base};
@@ -660,7 +661,7 @@ window.addEventListener('pointermove',e=>{
  if(!dragged&&Math.hypot(g.x-x,g.y-y)<5)return;
  dragged=true;frame.style.cursor="grabbing";
  if(!frame.hasPointerCapture(e.pointerId))frame.setPointerCapture(e.pointerId);
- const z=Math.min(5000/p.base,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
+ const z=Math.min(chartLimit/p.base,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
  move(p,g.cx+(g.x-p.mx)/g.s-(x-p.mx)/(z*p.base),g.cy-(g.y-p.my)/g.s+(y-p.my)/(z*p.base),z)
 });
 function release(e){if(pointers.delete(e.pointerId))gesture=baseline();if(!gesture)frame.style.cursor=''}
