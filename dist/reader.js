@@ -7,6 +7,7 @@ const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=
 let tipClose=0,pointedPin=null;
 function showTip(s,mouseTarget=null){
  dismissTip();
+ if(!frame.hasAttribute('data-ready')||canvas.parentElement.style.transform)return;
  const m=markers.find(m=>m.s===s);if(!m||s.button.hidden)return;
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
@@ -74,7 +75,7 @@ function pointPin(s){
  }
 }
 frame.addEventListener('pointermove',event=>{
- if(event.pointerType!=='mouse'||pointers.size||typeof motion!=='undefined'&&motion)return;
+ if(!frame.hasAttribute('data-ready')||event.pointerType!=='mouse'||pointers.size||typeof motion!=='undefined'&&motion)return;
  pointPin(event.target===canvas||event.target.classList.contains('pin')?pinAt(event):null)
 });
 frame.addEventListener('pointerleave',()=>pointPin(null));
@@ -85,7 +86,7 @@ function chooseSite(s,source,keyboard){
 }
 // Native buttons handle the visible disks and keyboard activation.
 frame.addEventListener('click',event=>{
- if(dragged||!event.detail||event.target!==canvas&&event.target!==frame)return;
+ if(!frame.hasAttribute('data-ready')||dragged||!event.detail||event.target!==canvas&&event.target!==frame)return;
  const s=pinAt(event);
  if(s)chooseSite(s,s.button,false)
 });
@@ -130,7 +131,7 @@ function applyFilter(){
   const box=node('div','empty',list);box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
   box.querySelector('button').onclick=()=>{search.value='';setFilter('all');search.focus({preventScroll:true})};
  }
- list.scrollTop=0;syncEdges(list);draw();
+ list.scrollTop=0;syncEdges(list);if(frame.hasAttribute('data-ready'))draw();
 }
 // Leave the header and paging controls mounted. Only the reading surface
 // is replaced, so a delayed image can never displace the controls.
@@ -157,7 +158,7 @@ function watchScroll(el){
 watchScroll(list);
 new ResizeObserver(()=>{if(!index.hidden)placeholder()}).observe(search);
 function select(s,focus=false){
- if(typeof stopMotion==='function')stopMotion();
+ if(frame.hasAttribute('data-ready'))stopMotion();
  hideTip();
  const opening=!active;
  if(opening){

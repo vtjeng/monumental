@@ -1,8 +1,9 @@
 // Test the actual pen paths, including the approximations used during zoom.
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const read=name=>fs.readFileSync('indonesia/'+name+'.js','utf8');
+let pathCount=0;
 class Path {
- constructor(base){this.base=base;this.points=[];this.bends=0}
+ constructor(base){pathCount++;this.base=base;this.points=[];this.bends=0}
  moveTo(x,y){this.points.push(x,y)}
  lineTo(x,y){this.points.push(x,y)}
  quadraticCurveTo(x,y,u,v){this.bends++;this.points.push(u,v)}
@@ -17,6 +18,13 @@ const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('func
 const {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
   '\nreturn {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
+// A fitted sheet needs only borders and coastlines for its label layout.
+// Request the simplified road first, then zoom in and back out.
+assert.equal(pathCount,paths[0].length+coast.length,'traced inland detail during decode');
+const road=paths[3][0],smallRoad=atScale(road,32).p;
+assert.notEqual(smallRoad,road.p);
+assert.equal(atScale(road,32).p,smallRoad);
+assert.equal(pathCount,paths[0].length+coast.length+2,'rebuilt a cached road');
 const junction=bend(0,0,-1,0,0,1,true,.0014);
 assert.equal(junction.cut,0);
 const a=bend(0,0,-1,0,0,1,false,.0014),b=bend(0,0,0,1,-1,0,false,.0014);

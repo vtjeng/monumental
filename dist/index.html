@@ -35,8 +35,26 @@
  window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement||e.error)loadingDelay()},true);
  setTimeout(loadingDelay,12000);
 </script>
-<script defer src="monuments.js"></script><script defer src="emblems.js"></script><script defer src="photographs.js"></script><script defer src="illustrations.js"></script><script defer src="geometry.js"></script><script defer src="towns.js"></script><script defer src="waterways.js"></script><script defer src="districts.js"></script><script defer src="terrain.js"></script><script defer src="slopes.js"></script><script defer src="relief.js"></script><script defer src="map.js"></script><script defer src="capitals.js"></script><script defer src="letterpress.js"></script><script defer src="reader.js"></script><script defer src="share.js"></script><script defer src="splitter.js"></script><script defer src="controls.js"></script><script defer src="atlas.js"></script>
-<script defer src="swipe.js"></script><link rel="stylesheet" href="illustrations.css"></head>
+<script defer src="monuments.js"></script>
+<script defer src="emblems.js"></script>
+<script defer src="photographs.js"></script>
+<script defer src="illustrations.js"></script>
+<script defer src="map.js"></script>
+<script defer src="reader.js"></script>
+<script defer src="share.js"></script>
+<script defer src="splitter.js"></script>
+<script defer src="controls.js"></script>
+<script defer src="swipe.js"></script>
+<script defer src="geometry.js"></script>
+<script defer src="towns.js"></script>
+<script defer src="waterways.js"></script>
+<script defer src="districts.js"></script>
+<script defer src="terrain.js"></script>
+<script defer src="slopes.js"></script>
+<script defer src="relief.js"></script>
+<script defer src="capitals.js"></script>
+<script defer src="letterpress.js"></script>
+<script defer src="atlas.js"></script><link rel="stylesheet" href="illustrations.css"></head>
 <body>
 <div id="retry" role="alert">The atlas hasn’t loaded. <button type="button" onclick="location.reload()">Try again</button> · <a href="../">All volumes</a></div>
 <noscript>Enable JavaScript to explore this atlas. <a href="../">All volumes</a></noscript>
@@ -68,7 +86,10 @@
   <article id="entry" aria-label="Monument details" hidden></article>
 </section>
 <section id="map" class="current" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of India">
-<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit India.</span><canvas id="chart" aria-hidden="true"></canvas>
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit India.</span>
+<span class="map-loading" role="status">Drawing India…</span>
+<div class="map-sheet">
+<canvas id="chart" aria-hidden="true"></canvas>
 <div id="markers" role="group" aria-label="Monument pins"></div>
 <div id="titleBlock"><h1><img width="1350" height="104" src="monumental.svg" alt="Monumental India"></h1><div class="subtitle">Fifty monuments from before 1500</div><div id="ruler" aria-hidden="true"></div></div>
 <div id="key" aria-label="Map symbols">
@@ -80,8 +101,9 @@
  <div><b class="track"></b>Selected railway</div>
  <div class="water-ink"><b class="river"></b>River</div>
 </div>
+</div>
 <div class="zoom">
-<output id="zoomLevel" aria-label="Zoom" aria-live="off"></output>
+<output id="zoomLevel" aria-label="Zoom" aria-live="off">1×</output>
 <button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
 <button id="minus" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12H20"/></svg></button>
 <button id="home" aria-label="Fit India"><svg><use href="#target"/></svg></button>

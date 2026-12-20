@@ -23,7 +23,7 @@ class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
 
 def settle(p):
-    p.locator('#map[data-ready]').wait_for()
+    p.locator('#map[data-ready][data-painted]').wait_for()
     p.evaluate('document.fonts.ready.then(()=>true)')
     p.evaluate('Promise.all([...document.images].filter(i=>i.offsetWidth).map(i=>i.decode()))')
     # A close view first uses the overview until the worker returns.

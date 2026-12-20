@@ -68,13 +68,14 @@ function nameInk(name,font,angle=0){
 // Limit raster memory even when the reader explores many different islands.
 const stamps=new Map();
 function inkStamp(item){
- if(stamps.has(item))return stamps.get(item);
- const {word,color}=item,stamp=document.createElement('canvas');
+ const {word,color}=item,cached=stamps.get(word);
+ if(cached?.color===color)return cached.stamp;
+ const stamp=document.createElement('canvas');
  stamp.width=6*Math.ceil(word.a+2);stamp.height=6*Math.ceil(word.b+2);
  const ctx=stamp.getContext('2d');
  ctx.scale(3,3);drawText(ctx,word,stamp.width/6,stamp.height/6,color,2);
  if(stamps.size>=448)stamps.delete(stamps.keys().next().value);
- stamps.set(item,stamp);
+ stamps.set(word,{color,stamp});
  return stamp
 }
 // Index short runs from the pen paths. Both banks of a shared border
@@ -250,33 +251,56 @@ function planNames(p){
   if(rank<2||at<850)for(const u of [-1,1])for(const v of [-1,1])choices.push([u*(a+3),v*(h+2)]);
   place(word,choices.map(([dx,dy])=>block(lon,lat,dx,dy,a,h)),at,inks.place[rank],{dot})
  }
- cities.forEach((t,i)=>{
-  const major=i<24||['Prambanan','Borobudur','Magelang'].includes(t[0]);
-  town(t,i<24?Math.max(i,12):24+6*Math.sqrt(i-24),major?0:1)
- });
- // Give the number a caption when there is space to read it. Reserve
- // the same place through a filter change so the villages do not move.
- for(const plan of [p.plan,p.javaPlan]){
-  if(!plan)continue;
-  for(const {s,dx,dy} of plan.pins){
-   const word=nameInk(s.name==='Borobudur'?'Borobudur Temple':s.name,hand(20)),a=word.a,h=word.b;
-   const x=a+pinSize/2+4,y=h+pinSize/2+4;
-   const boxes=[[x,0],[-x,0],[0,-y],[0,y]].map(([u,v])=>block(s.lon,s.lat,dx+u,dy+v,a,h));
-   place(word,boxes,480+s.num*8,inks.site,{site:s})
+ // A continuation keeps all earlier reservations intact. Each yield is
+ // a lower bound for the remaining names, including villages at scale 90.
+ function* localNames(){
+  for(const [i,t] of cities.entries()){
+   const first=i<24?Math.max(i,12):24+6*Math.sqrt(i-24);
+   if(i%8===0)yield Math.min(90,first);
+   const major=i<24||['Prambanan','Borobudur','Magelang'].includes(t[0]);
+   town(t,first,major?0:1)
+  }
+  yield 90;
+  // Give the number a caption when there is space to read it. Reserve
+  // the same place through a filter change so the villages do not move.
+  for(const plan of [p.plan,p.javaPlan]){
+   if(!plan)continue;
+   for(const {s,dx,dy} of plan.pins){
+    const word=nameInk(s.name==='Borobudur'?'Borobudur Temple':s.name,hand(20)),a=word.a,h=word.b;
+    const x=a+pinSize/2+4,y=h+pinSize/2+4;
+    const boxes=[[x,0],[-x,0],[0,-y],[0,y]].map(([u,v])=>block(s.lon,s.lat,dx+u,dy+v,a,h));
+    place(word,boxes,480+s.num*8,inks.site,{site:s})
+   }
+  }
+  for(const [i,[name,lon,lat,angle]] of riverNames.entries()){
+   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
+   const word=nameInk(name,note(14),angle);
+   const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
+   place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
+  }
+  for(const [i,t] of detailTowns.entries()){
+   const first=90+Math.sqrt(i)*5;
+   if(i%32===0)yield first;
+   town(t,first,2)
   }
  }
- for(const [i,[name,lon,lat,angle]] of riverNames.entries()){
-  if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
-  const word=nameInk(name,note(14),angle);
-  const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
-  place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
+ const remaining=localNames();
+ let next=remaining.next();
+ function extend(scale,deadline=Infinity){
+  const length=names.length;
+  while(!next.done&&next.value<=scale){
+   next=remaining.next();
+   if(performance.now()>=deadline)break
+  }
+  if(length!==names.length)names.sort((a,b)=>a.start-b.start);
+  return next.done||next.value>scale
  }
- detailTowns.forEach((t,i)=>town(t,90+Math.sqrt(i)*5,2));
- return names.sort((a,b)=>a.start-b.start)
+ names.sort((a,b)=>a.start-b.start);
+ return {names,extend}
 }
 function paintWords(p){
  c.save();c.imageSmoothingQuality='high';
- for(const item of p.names){
+ for(const item of p.previousNames||p.names){
   const {start,lon,lat,dx,dy,word,color,dot,end}=item;
   if(start>p.s)break;
   if(end<5000&&p.s>=end)continue;

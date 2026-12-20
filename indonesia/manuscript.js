@@ -5,12 +5,12 @@ function pigment(seed){
  let state=seed;
  return ()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
 }
-function parchment(){
+function parchment(create=()=>document.createElement('canvas')){
  const random=pigment(1816);
- const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d');
+ const sheet=create(),ctx=sheet.getContext('2d');
  const width=1350,height=1100;
  sheet.width=width;sheet.height=height;
- const layer=document.createElement('canvas'),brush=layer.getContext('2d');
+ const layer=create(),brush=layer.getContext('2d');
  ctx.fillStyle='#808080';ctx.fillRect(0,0,width,height);
  for(const [size,opacity] of [[8,.34],[23,.19],[56,.175],[133,.15],[310,.15],[630,.14],[1350,.15]]){
   layer.width=size;layer.height=Math.round(size*height/width);
@@ -39,7 +39,22 @@ function parchment(){
  }
  return sheet
 }
-const vellum=parchment();
+// Generate the paper while the chart data is still in flight. The pen
+// study renders synchronously and can also use the ordinary canvas path.
+function preparePaper(){
+ if(!window.OffscreenCanvas||!window.Worker)return parchment();
+ return new Promise((resolve,reject)=>{
+  const worker=new Worker('manuscript.js');
+  worker.onmessage=e=>resolve(e.data);
+  worker.onerror=e=>{e.preventDefault();worker.terminate();reject()}
+ }).catch(()=>parchment())
+}
+let vellum;
+if(typeof document==='undefined'){
+ const bitmap=parchment(()=>new OffscreenCanvas(1,1)).transferToImageBitmap();
+ self.postMessage(bitmap,[bitmap]);self.close()
+}else if(document.querySelector('#map'))vellum=preparePaper();
+else vellum=parchment();
 function glaze(){
  c.save();c.globalCompositeOperation='multiply';
  c.drawImage(vellum,0,0,w,h);c.restore()

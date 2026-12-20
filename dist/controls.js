@@ -38,9 +38,14 @@ if(returning){
  search.value=returning.query;setFilter(returning.filter);
  list.scrollTop=returning.top
 }else applyFilter();
+// The reader has everything it needs before the larger map scripts arrive.
+openFragment();
+window.addEventListener('hashchange',openFragment);
+panel.dataset.ready='';
+syncEdges(list);
 window.addEventListener('pagehide',()=>{
  if(active)return;
- const atlasIndex={query:search.value,filter:tradition,top:list.scrollTop,view:saveCamera()};
+ const atlasIndex={query:search.value,filter:tradition,top:list.scrollTop,view:frame.hasAttribute('data-ready')?saveCamera():returning?.view};
  history.replaceState({atlasIndex},'')
 });
 
