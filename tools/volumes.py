@@ -72,6 +72,65 @@ def refresh(browser, url):
     page.close()
     stage()
 
+def check_splitter(p,touch=None):
+    # Start on a zoomed chart, with a scrolled reader open.
+    url=p.url
+    p.locator('.row').nth(16).press('Enter')
+    p.wait_for_selector('#entry')
+    location=p.url
+    reader=p.locator('#entry .page')
+    reader.evaluate('el=>el.scrollTop=100')
+    divider=p.locator('#splitter')
+    assert divider.get_attribute('role')=='separator'
+    assert divider.get_attribute('aria-orientation')==('horizontal' if touch else 'vertical')
+    axis='height' if touch else 'width'
+    def sizes():
+        p.wait_for_function('w===frame.clientWidth && h===frame.clientHeight')
+        return [p.locator(id).bounding_box()[axis] for id in ['#panel','#map']]
+    initial=sizes()
+    camera=p.evaluate('saveCamera()')
+    box=divider.bounding_box()
+    x,y=box['x']+box['width']/2,box['y']+box['height']/2
+    if touch:
+        for event,points in [('Start',[dict(x=x,y=y)]),('Move',[dict(x=x,y=y-56)]),('End',[])]:
+            touch.send('Input.dispatchTouchEvent',dict(type='touch'+event,touchPoints=points))
+    else:
+        p.mouse.move(x,y)
+        p.mouse.down()
+        p.mouse.move(x+56,y,steps=3)
+        p.mouse.up()
+    grown=sizes()
+    # Fractional grid tracks can round at either end of the drag.
+    assert abs(grown[0]-initial[0]-56)<=1 and abs(initial[1]-grown[1]-56)<=1,(initial,grown)
+    assert p.url==location and p.evaluate('saveCamera()')==camera
+    assert reader.evaluate('el=>el.scrollTop>0')
+    p.locator('#back').click()
+    p.wait_for_url(url)
+    assert p.evaluate('list.scrollTop>0')
+    if not touch:
+        # Stacked and side-by-side splits have independent proportions.
+        # The Java inset disappears on a phone and must keep its own camera.
+        desktop=p.viewport_size
+        p.set_viewport_size(dict(width=390,height=730))
+        p.wait_for_selector('#splitter[aria-orientation="horizontal"]')
+        p.wait_for_function('h===frame.clientHeight && h<400')
+        p.set_viewport_size(desktop)
+        p.wait_for_selector('#splitter[aria-orientation="vertical"]')
+        assert sizes()==grown and p.evaluate('saveCamera()')==camera
+    divider.focus()
+    p.keyboard.press('ArrowDown' if touch else 'ArrowLeft')
+    assert sizes()[0]<grown[0]
+    for key,bound in [('Home','min'),('End','max')]:
+        p.keyboard.press(key)
+        index,chart=sizes()
+        value=float(divider.get_attribute('aria-valuenow'))
+        assert value==float(divider.get_attribute('aria-value'+bound))
+        assert index>0 and chart>0 and p.evaluate('list.clientHeight>0')
+        for selector in ['#search','#about','#plus']:
+            p.locator(selector).click(trial=True)
+    p.keyboard.press('Enter')
+    assert sizes()==initial and p.evaluate('saveCamera()')==camera
+
 def interactions(browser,url):
     for volume in ['india','indonesia']:
         path=url+volume+'/'
@@ -151,6 +210,7 @@ def interactions(browser,url):
         touch('End')
         p.wait_for_function(center+'!=='+str(old))
         assert p.url==path and not p.locator('#entry').is_visible()
+        check_splitter(p,session)
         p.locator('#home').click()
         p.wait_for_function(zoom+'===1')
         p.set_viewport_size(dict(width=568,height=320))
@@ -166,6 +226,12 @@ def interactions(browser,url):
         p.wait_for_function('h===750')
         p.locator('#plus').click()
         p.wait_for_function(zoom+'>1.5')
+        if volume=='indonesia':
+            p.locator('#map').press('Space')
+            p.keyboard.press('+')
+            p.wait_for_function('current===1 && panes[1].z>1.5')
+            p.keyboard.press('ArrowRight')
+        check_splitter(p)
         p.locator('#search').fill('a')
         p.locator('.filters button').nth(1).click()
         p.locator('#list').evaluate('list=>list.scrollTop=200')
@@ -214,6 +280,7 @@ def check_gestures(browser,url):
     p.set_default_timeout(8000)
     p.goto(url+'indonesia/#borobudur')
     p.wait_for_selector('#map[data-ready] .pin.on')
+    print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
     def sample():
         p.wait_for_function("!scheduled && !motion")
         # Compare the visible DOM centres to projected ground coordinates.
@@ -313,6 +380,8 @@ def check(browser,url):
         assert ranks==set(range(1,51))
         if compact:
             p.locator('[data-view=all]').click()
+        if width==1360:
+            print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
         if width in (390,1360):
             print(width,'motion and town counts (min, median, max)',p.evaluate(Path('tools/chart_motion.js').read_text()))
         print(width,height,len(ranks))

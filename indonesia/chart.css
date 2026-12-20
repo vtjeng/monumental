@@ -42,5 +42,5 @@ main:has(#map.short) .shortTitle span{display:none}
 #map:not([data-ready]) #locator{visibility:hidden}
 @media(hover:hover){#locator:hover{background:#ffe0af}}
 @media(max-width:619px) and (min-height:541px){
- main{grid-template-rows:clamp(284px,46dvh,448px) 1fr}
+ main{grid-template-rows:var(--split,clamp(284px,46dvh,448px)) minmax(0,1fr)}
 }

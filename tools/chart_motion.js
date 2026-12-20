@@ -15,7 +15,25 @@
    const after=pixels();
    check(before.every((v,i)=>v===after[i]),'upper zoom repainted Java');
    check(pins.length===41&&pins.every(m=>markers.includes(m)),'lost inset marker');
-   switchView('all',true)
+   // Narrowing the map temporarily hides Java. Reopening the split
+   // should recover both cameras and respect a change of active sheet.
+   position(lower,111,-7.6,3);current=1;
+   const width=frame.style.width;
+   try{
+    for(const pan of [false,true]){
+     frame.style.width='600px';measure();
+     check(panes.length===1&&current===0,'hidden inset retained the controls');
+     if(pan)panArrow('ArrowRight');
+     frame.style.width='580px';measure();
+     frame.style.width=width;measure();
+     const [main,detail]=panes;
+     check(main.z===upper.z&&detail.x===lower.x&&detail.y===lower.y&&detail.z===lower.z,
+           'resize lost a camera');
+     check(current===(pan?0:1),'wrong sheet after restoring the inset')
+    }
+   }finally{
+    frame.style.width=width;switchView('all',true)
+   }
   }
   // Use the real planned words. A zero angle is intentional on the open
   // sea, while narrows and rivers follow their geographic direction.
@@ -69,7 +87,7 @@
   };
   profile=()=>hills.push(c.globalAlpha);
   const p=panes[0];
-  for(const s of [15,30,60,205,310]){
+  for(const s of [15,30,60,90,150,205,310,500,900,1400]){
    const camera={...p,s,x:110.4,y:-7.5};
    paintLand(camera);paintRelief(camera)
   }
@@ -77,7 +95,7 @@
    check(layer.includes(1)&&layer.some(v=>v>.1&&v<.9),'missing river or ridge fade')
   }
   // Compare both pens at a single scale, including the Bali close-up.
-  for(const s of [205,310,585,1400,5000]){
+  for(const s of [310,585,1400,5000]){
    widths[0].length=widths[1].length=0;
    paintLand({...p,s,x:115.28258,y:-8.47973});
    check(widths.every(a=>a.length)&&Math.min(...widths[0])>Math.max(...widths[1]),

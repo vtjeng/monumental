@@ -53,12 +53,37 @@ const shorePen={
  fine:[[.74,.41]],medium:[[.3,.36],[.72,.21]],
  full:[[.19,.32],[.42,.24],[.77,.15]]
 };
+function inkGrain(x,y){
+ const h=Math.sin(x*39437+y*83921)*14783;
+ return h-Math.floor(h)
+}
+// Ruled lines are too fine for a second outline. Let the same grain
+// vary the amount of ink left by the nib, keeping the ruler straight.
+// Anchor compass ink to the sheet and each leader to its own pin.
+const rulingTiles=new Map();
+function rulingInk(ctx,color,x,y,scale=1){
+ if(!rulingTiles.has(color)){
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=96;
+  const pen=tile.getContext('2d');
+  pen.fillStyle=color;pen.fillRect(0,0,96,96);
+  const dots=pen.getImageData(0,0,96,96);
+  for(let i=0;i<96;i++)for(let j=0;j<96;j++){
+   dots.data[(j*96+i)*4+3]*=.28+.72*inkGrain(i,j)
+  }
+  pen.putImageData(dots,0,0)
+  rulingTiles.set(color,ctx.createPattern(tile,'repeat'))
+ }
+ const ink=rulingTiles.get(color);
+ ink.setTransform(new DOMMatrix([scale,0,0,scale,x,y]));
+ return ink
+}
 // The pen follows the surveyed curve. Colour pools against it on the
 // land side, then runs out at slightly different distances in the fibres.
 function wash(line,unit,pen=shorePen){
- const {brush}=line;
+ const brush=line.brush||line.trace();
  // A thin wash resolves into more tones as the paper gets closer.
- const bands=unit<64?pen.fine:unit<512?pen.medium:pen.full;
+ const bands=!pen.green?[]:unit<64?pen.fine:unit<512?pen.medium:pen.full;
  const ribbons=bands.map(([width,density])=>({path:new Path2D(line.p),width,density}));
  const edge=unit>=128?new Path2D():null;
  const back=[];
@@ -66,8 +91,7 @@ function wash(line,unit,pen=shorePen){
  function touch(x,y,u,v){
   // A grain belongs to a place. Subdivision adds intermediate grains
   // without rerolling the nib pressure at existing locations.
-  const h=Math.sin(x*39437+y*83921)*14783;
-  const grain=.5+pen.grain*(h-Math.floor(h)-.5);
+  const grain=.5+pen.grain*(inkGrain(x,y)-.5);
   const len=Math.hypot(u,v)||1;
   const nx=u/(unit*len),ny=v/(unit*len);
   const width=reach*(1.24+1.23*len+2.7*grain);
@@ -82,6 +106,10 @@ function wash(line,unit,pen=shorePen){
    back.push(x+b*nx,y+b*ny)
   }
  }
+ // Thin strokes resolve less grain. On long inland runs, cap the
+ // number of intermediate samples even when most of the run is offscreen.
+ const step=pen.green?1:2,limit=pen.green?Infinity:16;
+ const subdivisions=length=>Math.min(limit,2**Math.ceil(Math.log2(length*unit/step)));
  for(let i=brush.length-1;i>=0;i--){
   const {x,y,ix,iy,ox,oy,cut,u,v}=brush[i];
   touch(ox,oy,u,v);
@@ -90,7 +118,7 @@ function wash(line,unit,pen=shorePen){
   // on each refinement so old samples survive the transition.
   if(!edge)continue;
   if(cut*unit>.5){
-   const n=2**Math.ceil(Math.log2(cut*unit));
+   const n=subdivisions(cut);
    for(let j=1;j<n;j++){
     const t=j/n,q=1-t;
     touch(q*q*ox+2*q*t*x+t*t*ix,q*q*oy+2*q*t*y+t*t*iy,u,v)
@@ -98,7 +126,7 @@ function wash(line,unit,pen=shorePen){
    touch(ix,iy,u,v)
   }
   const prev=brush[i-1],dx=prev.ox-ix,dy=prev.oy-iy;
-  const n=2**Math.ceil(Math.log2(Math.hypot(dx,dy)*unit/2.25));
+  const n=subdivisions(Math.hypot(dx,dy)/2.25);
   for(let j=1;j<n;j++){
    const t=j/n;
    touch(ix+t*dx,iy+t*dy,u+t*(prev.u-u),v+t*(prev.v-v))
@@ -111,8 +139,14 @@ function wash(line,unit,pen=shorePen){
  }
  return {ribbons,edge}
 }
+// Same nib and fibres, with the pigment and pressure of each stroke.
+// Only the coast has a second, one-sided pass of green.
+const linePens=[
+ ['#66472b',.77],null,['#215954',1.06],['#935727',1.24],
+ ['#39736e',.62],['#935727',.91],['#346762',.56]
+].map(spec=>spec&&({...shorePen,green:null,edge:spec[0],nib:spec[1]}));
 function layWash(ctx,{ribbons,edge},alpha,pen=shorePen){
- ctx.fillStyle=pen.green;
+ if(ribbons.length)ctx.fillStyle=pen.green;
  for(const {path,density} of ribbons){
   ctx.globalAlpha=alpha*density;ctx.fill(path)
  }

@@ -262,11 +262,11 @@ function planNames(p){
    place(word,boxes,480+s.num*8,inks.site,{site:s})
   }
  }
- for(const [name,lon,lat,angle] of riverNames){
+ for(const [i,[name,lon,lat,angle]] of riverNames.entries()){
   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
   const word=nameInk(name,note(14),angle);
   const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
-  place(word,boxes,540+name.length*60,inks.river)
+  place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
  }
  detailTowns.forEach((t,i)=>town(t,90+Math.sqrt(i)*5,2));
  return names.sort((a,b)=>a.start-b.start)

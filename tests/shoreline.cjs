@@ -10,12 +10,12 @@ class Path {
  arc(){}
 }
 const paper=read('manuscript'),chart=read('chart'),lettering=read('lettering');
-const src=[read('monuments'),read('coasts'),paper.slice(0,paper.indexOf('function parchment')),
+const src=[read('monuments'),read('coasts'),read('river-links'),read('river-banks'),paper.slice(0,paper.indexOf('function parchment')),
            paper.slice(paper.indexOf('const shorePen=')),read('linework'),
            lettering.slice(0,lettering.indexOf('function clearance('))].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
-const {paths,sites,bend,atScale,wash,painter}=new Function('Path2D',src+
-  '\nreturn {paths,sites,bend,atScale,wash,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
+const {paths,sites,bend,atScale,wash,linePens,painter}=new Function('Path2D',src+
+  '\nreturn {paths,sites,bend,atScale,wash,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
 const junction=bend(0,0,-1,0,0,1,true,.0014);
 assert.equal(junction.cut,0);
@@ -81,6 +81,16 @@ const nib=unit=>{
  assert(new Set(samples.values()).size>20,'mechanically uniform pen');
  return samples
 };
+// The darker, broken edges share the coastal pen. Keep the green
+// inland wash off roads, rivers, inland banks and neighbouring borders.
+for(const group of [0,2,3,4,5,6]){
+ const line=paths[group].find(a=>a.p.bends>5);
+ const a=wash(line,512,linePens[group]),b=wash(line,512,linePens[group]);
+ assert.equal(a.ribbons.length,0);
+ assert(a.edge.points.length>line.p.points.length&&a.edge.points.every(Number.isFinite));
+ assert.deepEqual(a.edge.points,b.edge.points,'pen changes with repaint')
+}
+assert(linePens[2].nib>linePens[4].nib);
 const light=nib(2048),fine=nib(4096);
 assert(fine.size>light.size);
 for(const [x,y] of light)assert.equal(fine.get(x),y,'ink pressure moved on refinement');
@@ -162,6 +172,60 @@ for(const [name,a,b,c,expected] of [
 ]){
  assert.deepEqual([a,b,c].map(p=>riverAt(...p)),expected,name+' upstream arms and receiving river')
 }
+
+// Test the drawn graph, including the broad channels represented as two
+// banks rather than a single line. The renderer negates latitude.
+const network=new Map();
+function node(x,y){
+ const key=x+','+y;
+ if(!network.has(key))network.set(key,{x,y,arms:[],start:Infinity});
+ return network.get(key)
+}
+for(const group of [2,4]){
+ const starts=new Set();
+ for(const {start,p:{points:q}} of paths[group]){
+  assert(start>0&&start<2500,'missing or unreachable river scale');
+  starts.add(start);
+  const a=node(q[0],q[1]),b=node(q.at(-2),q.at(-1));
+  a.arms.push(b);b.arms.push(a);
+  a.start=Math.min(start,a.start);b.start=Math.min(start,b.start)
+ }
+ assert(starts.size>40,'a whole river class appears at once')
+}
+for(const {p:{points:q},start} of paths[6]){
+ assert.deepEqual(q.slice(0,2),q.slice(-2),'cut across an open bank');
+ for(let i=0;i<q.length;i+=2){
+  const u=network.get(q[i]+','+q[i+1]);
+  if(!u)continue;
+  assert(start<=u.start,'water appears after its tributary');
+  u.bank=true
+ }
+}
+// A half-kilometre tolerance accounts for independent shoreline surveys.
+function reachesSea({x,y}){
+ return coast.some(({l,r,t,b,samples:q})=>{
+  if(x<l-.005||x>r+.005||y<t-.005||y>b+.005)return false;
+  for(let i=3;i<q.length;i+=3){
+   const u=x-q[i-3],v=y-q[i-2],dx=q[i]-q[i-3],dy=q[i+1]-q[i-2];
+   const f=Math.min(1,Math.max(0,(u*dx+v*dy)/(dx*dx+dy*dy||1)));
+   if(Math.hypot(u-dx*f,v-dy*f)<.005)return true
+  }
+ })
+}
+assert([...network.values()].filter(u=>u.bank).length>=650,'lost mapped bank connections');
+let detached=0,systems=0,contacts=0;
+for(const u of network.values()){
+ if(u.seen||u.x<=105||u.x>=116||u.y<=5.8||u.y>=9.3)continue;
+ const nodes=[u];u.seen=true;
+ for(const v of nodes){
+  if(v.bank)contacts++;
+  for(const w of v.arms)if(!w.seen){nodes.push(w);w.seen=true}
+ }
+ systems++;
+ if(!nodes.some(v=>v.bank||v.arms.length===1&&reachesSea(v)))detached++
+}
+assert(contacts>=210&&systems>=450&&detached<=40,'lost Java or Bali river connections');
+console.log(contacts+' bank contacts, '+detached+' of '+systems+' river systems without a mapped outlet in Java and Bali');
 
 // Ray crossings on the detailed coast. This also catches a missing island
 // (previously Banda Neira) without tying the test to its index in a file.
