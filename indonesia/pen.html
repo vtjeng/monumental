@@ -2,8 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<title>The coastline pen · Monumental Indonesia</title>
+<link rel="icon" href="mark.svg">
+<title>Drawing the chart · Monumental Indonesia</title>
 <style>
 @font-face{font-family:Atlas;src:url(fonts/Source.woff2)}
 @font-face{font-family:Atlas;src:url(fonts/Source-Italic.woff2);font-style:italic}
@@ -14,9 +14,10 @@ header,footer,.value{display:flex;justify-content:space-between;align-items:cent
 header{border-block:1px solid #664c34;color:#843519;font-size:13px;letter-spacing:.13em;text-transform:uppercase;padding:9px 0}
 h1{font-size:clamp(34px,5.2vw,54px);font-weight:400;line-height:1.08;margin:24px 0 10px}
 p{margin:8px 0 18px}
-figure{margin:0;position:relative;border:1px solid #725639}
+figure{margin:0;min-width:0}
+#stroke{margin:0;position:relative;border:1px solid #725639}
 canvas{display:block;width:100%;height:clamp(185px,29vw,264px)}
-figcaption{position:absolute;inset:10px 14px;display:flex;justify-content:space-between;flex-direction:column;pointer-events:none;font-style:italic}
+#stroke figcaption{position:absolute;inset:10px 14px;display:flex;justify-content:space-between;flex-direction:column;pointer-events:none;font-style:italic}
 figcaption span:last-child{line-height:32px}
 figcaption span{display:flex;justify-content:space-between;align-items:baseline}
 fieldset{margin:18px 0 12px;padding:0;border:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4.5%}
@@ -31,16 +32,33 @@ button:hover{background:#ebddc3}
 :focus-visible{outline:2px solid #12567c;outline-offset:3px}
 a{color:#6d351d;text-underline-offset:3px}
 small{display:block;font-size:15px;color:#625340;margin:20px 0}
+h2{font-size:clamp(26px,3.2vw,33px);line-height:1.2;font-weight:400;margin:26px 0 8px;scroll-margin-top:18px}
+header a{text-decoration:none;color:inherit}
+header a:hover{text-decoration:underline}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.pair figcaption{font-style:italic;text-align:center;padding-bottom:5px}
+.pair img{display:block;width:100%;aspect-ratio:1.66;object-fit:cover;border:1px solid #725639}
+.pair.islands img{aspect-ratio:1.91}
+.credit{border-top:3px double #725639;padding-top:12px}
 @media(max-width:630px){
+ .pair{grid-template-columns:1fr}
+
  body{font-size:16px}header{font-size:10px;letter-spacing:.1em}fieldset{grid-template-columns:1fr;gap:5px}
  h1{margin-top:18px}button{padding:8px 10px}figcaption{font-size:15px}
 }
 </style>
 <main>
-<header><span>An Atlas of Monuments</span><span>Indonesia · II</span></header>
-<h1>The coastline pen</h1>
-<p>Follow the pen along a straight shore, around a headland and into a narrow inlet. The green wash fades inland.</p>
-<figure>
+<header><a href="../">An Atlas of Monuments</a><a href="./">Return to the map</a></header>
+<h1>Drawing the Indonesian chart</h1>
+<p>Look along the south coast of Java on <a href="https://objects.library.uu.nl/reader/1874-214137">Utrecht’s Bugis sea chart</a>. A dark line touches the water. On the land side, green pigment gathers in the bends and fades into the parchment.</p>
+<div class="pair">
+ <figure><figcaption>Southern Java · Bugis chart, c. 1820</figcaption><img src="plates/bugis-java.jpg" alt="An uneven dark coastline and a green wash along deep inlets. An ochre band and dots lie offshore."></figure>
+ <figure><figcaption>Pacitan · Monumental Indonesia</figcaption><img src="plates/pacitan.jpg" alt="The modern south coast of Java, with a thin ink line around Pacitan Bay and a soft green inland edge."></figure>
+</div>
+<p>The chart enlarges bays and river mouths for sailors. Our atlas keeps the modern shoreline. These details show the same region at different scales. The offshore marks on the old chart carry navigational information, so we left them out.</p>
+<h2 id="pen">Try the coastline pen</h2>
+<p>Turn on the survey line, then change the nib width, spread and grain. We vary the width of the ink along a fixed path and build up the wash in translucent layers. Finer marks appear in the same places each time you zoom in.</p>
+<figure id="stroke">
  <canvas aria-label="A magnified pen stroke above a strip of the same strokes at map size"></canvas>
  <figcaption><span>Land <i id="factor"></i></span><span>Sea</span><span>Map size</span></figcaption>
 </figure>
@@ -53,7 +71,16 @@ small{display:block;font-size:15px;color:#625340;margin:20px 0}
  <label><input id="trace" type="checkbox">Show the survey line</label>
  <button type="button">Reset pen</button>
 </footer>
-<small>This sample uses the pen from <a href="https://monumental.vtjeng.com/indonesia/">Monumental Indonesia</a>. Adjustments stay on this page.</small>
+<small>The sample uses the same pen as the atlas. Adjustments stay on this page.</small>
+<h2>Reading the islands</h2>
+<div class="pair islands">
+ <figure><figcaption>Bali and Lombok · Bugis chart</figcaption><img src="plates/bugis-bali.jpg" alt="Bali edged in green and Lombok in red, with dark coastal profiles on both islands."></figure>
+ <figure><figcaption>Bali and Lombok · Monumental Indonesia</figcaption><img src="plates/bali-lombok.jpg" alt="Two green-edged islands with small mountain silhouettes and Selat Lombok in blue along the channel."></figure>
+</div>
+<p>On the Bugis chart, mountains show the silhouettes a sailor might recognise from the water. We drew small, uneven profiles in dark ink. The compass lines follow the sheet as it moves. Layers of mottling, pores and faint stains give the paper its grain.</p>
+<p>The Bugis chart edges Bali in green and Lombok in red. We give both islands the same green wash. In the atlas, colour distinguishes the names of islands (red), seas (blue) and rivers (teal). A smaller blue italic follows the course of <i>Selat Lombok</i> between the islands.</p>
+<p>The atlas uses Latin lettering. Jim Nightshade sets the broad names of islands and seas. IM Fell English Italic fits towns, bays and narrow channels.</p>
+<small class="credit">Chart details from <a href="https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart">Utrecht University Library, Special Collections</a>, <i>Boeginese zeekaart van de Indische Archipel</i>, c. 1820, VIII.C.a.2. <a href="./">Return to Monumental Indonesia</a>.</small>
 </main>
 <script src="manuscript.js"></script>
 <script>
