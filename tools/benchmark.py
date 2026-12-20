@@ -18,18 +18,16 @@ layout nor detail measures screen presentation. Older builds may lack the flag.
 """
 import argparse
 from contextlib import ExitStack
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
 from pathlib import Path
 from statistics import median
-from threading import Thread
 
+from atlas_server import serve
 from playwright.sync_api import Error, sync_playwright
 
-VOLUMES = ('india', 'indonesia')
+VOLUMES = json.loads(Path(__file__).with_name('volumes.json').read_text())
 DEVICES = {'desktop': (1360, 860, 1), 'mobile': (390, 844, 2)}
 
 # Install before page scripts. Reading performance.now() on callback entry
@@ -144,19 +142,10 @@ def measure(browser, url, device):
     return dict(ms=timings(sample, mobile), live=sample['live'], samples=sample)
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-
-def serve(stack, directory):
+def check_site(directory):
     for volume in VOLUMES:
         if not (directory / volume / 'index.html').is_file():
             raise ValueError(f'{directory} needs a staged {volume}/index.html. Run npm run build first.')
-    server = stack.enter_context(ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=directory)))
-    Thread(target=server.serve_forever, daemon=True).start()
-    stack.callback(server.shutdown)
-    return f'http://127.0.0.1:{server.server_port}'
 
 
 def report(cases):
@@ -192,7 +181,9 @@ def main():
         roots['compare'] = args.compare
     cases = {}
     with ExitStack() as stack:
-        urls = [(name, serve(stack, path)) for name, path in roots.items()]
+        for path in roots.values():
+            check_site(path)
+        urls = [(name, stack.enter_context(serve(path))) for name, path in roots.items()]
         pw = stack.enter_context(sync_playwright())
         browser = stack.enter_context(pw.chromium.launch(executable_path=os.getenv('CHROMIUM')))
         for i in range(args.runs):
@@ -201,7 +192,7 @@ def main():
                     for build, url in (urls[::-1] if i % 2 else urls):
                         name = f'{build} {volume} {device}'
                         print(f'Run {i+1}/{args.runs}  {name}', flush=True)
-                        trial = measure(browser, f'{url}/{volume}/', device)
+                        trial = measure(browser, f'{url}{volume}/', device)
                         cases.setdefault(name, []).append(trial)
         data = dict(chromium=browser.version, sites=roots, devices=DEVICES, cases=report(cases))
     if args.json:

@@ -1,4 +1,4 @@
-"""Exercise the reader before the map arrives and the live divider on both editions."""
+"""Exercise the reader before the map arrives and the live divider on every volume."""
 
 def read_entry(page,mobile):
     page.locator('#panel[data-ready] #search').wait_for()
@@ -280,9 +280,9 @@ def check_resize_ink(browser,url):
     finally:
         page.close()
 
-def check_responsive(browser,url):
+def check_responsive(browser,url,volumes):
     check_resize_ink(browser,url)
-    for volume,resource in [('india','geometry.js'),('indonesia','coasts.js')]:
+    for volume,config in volumes.items():
         for mobile in (False,True):
             width,height=(390,844) if mobile else (1360,860)
             page=browser.new_page(viewport=dict(width=width,height=height),is_mobile=mobile,
@@ -292,7 +292,7 @@ def check_responsive(browser,url):
             page.set_default_timeout(12000)
             try:
                 session=page.context.new_cdp_session(page) if mobile else None
-                delayed_map(page,url+volume+'/',resource,session)
+                delayed_map(page,url+volume+'/',config['mapData'],session)
                 if not mobile:check_zoom_input(page)
                 live_resize(page,session)
                 if volume=='indonesia':

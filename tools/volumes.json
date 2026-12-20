@@ -1,0 +1,10 @@
+{
+  "india": {
+    "mapData": "geometry.js",
+    "fonts": ["AtlasBold", "AtlasRoman", "AtlasSloped"]
+  },
+  "indonesia": {
+    "mapData": "coasts.js",
+    "fonts": ["ChartHand", "ChartNote"]
+  }
+}

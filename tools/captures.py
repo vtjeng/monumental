@@ -1,9 +1,7 @@
 """Capture or check README views. Run from the checkout root."""
 from argparse import ArgumentParser
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import threading
+from atlas_server import serve
 from tempfile import TemporaryDirectory
 from PIL import Image,ImageChops,ImageStat
 from playwright.sync_api import sync_playwright
@@ -19,8 +17,6 @@ scenes={'atlas':('',1360,860),'mountain-detail':('?view=32.65,77.5,6.5',1360,860
 if args.refresh:
     subprocess.run(['python3','tools/masthead.py'],check=True)
     subprocess.run(['bash','tools/imprint.sh'],check=True)
-class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self,*args):pass
 
 def settle(p):
     p.locator('#map[data-ready][data-painted]').wait_for()
@@ -86,11 +82,9 @@ def capture(browser,name,query,w,h,folder):
     return Image.open(frame).convert('RGB')
 
 subprocess.run(['node','tools/stage.mjs'],check=True)
-server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory='public'))
-threading.Thread(target=server.serve_forever,daemon=True).start()
-url=f'http://127.0.0.1:{server.server_port}/india/'
 failed=[]
-try:
+with serve() as root:
+    url=root+'india/'
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser=pw.chromium.launch(args=['--disable-blink-features=OverlayScrollbars','--disable-features=OverlayScrollbar'],ignore_default_args=['--hide-scrollbars'])
         for name,scene in scenes.items():
@@ -114,8 +108,5 @@ try:
                 diff.point(lambda v:min(255,v*5)).save(out/(name+'-diff.png'))
                 failed.append(name)
         browser.close()
-finally:
-    server.shutdown()
-    server.server_close()
 if set(p.stem for p in demo.glob('*'))!=set(scenes) or failed:
     raise SystemExit('Review missing, extra or changed captures: '+', '.join(failed))

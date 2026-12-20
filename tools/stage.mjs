@@ -1,5 +1,5 @@
 // Only publish known browser resources. Check each source before copying.
-import { cpSync, lstatSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { cpSync, lstatSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const files = [
@@ -17,7 +17,8 @@ function check(root, dir = root) {
       'Unexpected asset or symlink at ' + path);
   }
 }
-const volumes = ['india','indonesia'];
+const volumes = Object.keys(JSON.parse(readFileSync('tools/volumes.json','utf8')));
+for (const volume of volumes) assert(/^[a-z][a-z0-9-]*$/.test(volume), 'Invalid volume directory '+volume);
 check('shared');
 for (const dir of ['series',...volumes]) {
   check(dir);

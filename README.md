@@ -12,9 +12,9 @@ You can search the index and read entries while the map loads. Drag the grip bet
 
 Run `npm run build` and `python3 -m http.server 8000 --directory public`, then open <http://localhost:8000/>. No API key is needed.
 
-The contents page lives in `series/`. Each volume keeps its renderer, data and plates in `india/` or `indonesia/`. The build copies the reader, controls, zoom helpers, styles and fonts from `shared/` into both volumes. It rejects files that shadow a shared resource. To add a volume, include it in `tools/stage.mjs`, link it from the contents page and test its links before publishing.
+The contents page lives in `series/`. Each volume supplies its own renderer, data and plates. The build copies the reader, controls, zoom helpers, styles and fonts from `shared/` into each volume and rejects files that shadow them.
 
-Run `npm test` for the data and layout checks. After installing the Python requirements and Chromium, run `python tools/volumes.py` for the staged navigation, all 50 Indonesian pins across the map views at eleven sizes, resizing, wheel and touch gestures, label stability, fades, river ink across 13 Indian and nine Java and Bali views, close-up density, chart lettering, image viewer, keyboard, filters and clipboard checks. Use `--refresh` to regenerate the map details and social images with ImageMagick. The optional `CHROMIUM` variable selects a local executable.
+Run `npm test` to build and check the collection. Install the [Python requirements](tools/requirements.txt) and Chromium, then run `python tools/volumes.py` to exercise the maps in a browser. Set `CHROMIUM` to use a local executable. Use `--refresh` only to regenerate map details and social images with ImageMagick.
 
 ### Benchmark loading and resizing
 
@@ -33,30 +33,30 @@ After release, layout measures when the map dimensions settle and detail measure
 
 ## Drawing the maps
 
-### Sources and drawing tools
+### Add a volume
 
-- **Identify the sources.** Name the historical map that guides the drawing and the datasets that supply borders, names and locations. Compare whole sheets side by side, then inspect the same stretch of coast on both.
-- **Give each drawing tool its own layer.** The pen and brush follow the same coast. Pen pressure changes the width of the ink line. The brush can miss the line, run dry or spread farther inland. Vary these strokes independently.
-- **Check the layers alone and together.** [Hide the ink or wash](https://monumental.vtjeng.com/indonesia/pen#pen). Adjusting the hidden layer must leave the visible one unchanged. On a straight shore, [check that the two strokes don’t widen and narrow together](tests/shoreline.cjs).
-- **Keep ruled lines straight and stamped letters intact.** On the [atlas seal](shared/mark.svg), wax spreads unevenly around the pressed M. Keep paper stains faint enough to read the finest lines.
-- **Explain colour differences.** If similar features have different colours, say what distinguishes them. Never invent soundings, flags or boundaries to fill space.
+1. Create a directory alongside `india/` and `indonesia/`. Link it from the [contents page](series/index.html).
+2. Register the directory, the map data script and the opening map’s font families in [tools/volumes.json](tools/volumes.json).
+3. Run `npm test` and `python tools/volumes.py`. CI runs both. Every volume gets checks for publication links, fonts, navigation, keyboard and touch input, and divider resizing. The browser also delays the data script and tests the index while the map loads.
+4. Add checks for places on the new map in `tests/*.cjs` or [tools/volumes.py](tools/volumes.py). Use a crowded area and a sparse one.
 
-### Labels and zoom
+### What to test on each map
 
-- **Size names by importance to the atlas.** Use colour to distinguish feature types. Sanchi gets the lettering and placement priority of a larger town because it draws pilgrims.
-- **Fit names to geography.** Keep state names inside their borders. Try positions clear of coasts and boundaries. Set open-water names along lines of latitude. Align river and strait names with their channels.
-- **Leave room for peaks.** Exaggerate relative heights up to a maximum symbol size. Reserve space for every silhouette, even those that appear later, before placing captions.
-- **Keep the index usable while the map draws.** Try searching, opening an entry and dragging the divider with the map data still loading. Move the map, pins and legend together.
-- **Keep the map frame at the edges.** As the pane gets shorter, reveal more geography or paper at the sides. Compare the last frame of the drag with the first one after release. The scale and centre should match.
-- **Keep the reader’s place.** Use one map with shortcuts to selected places. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
-- **Zoom slowly in both directions.** Anchor pins, names, compass lines and speckles to the map. Return to the same view and check positions and opacity. Compare a crowded coast and a sparse interior at the same scale.
-- **Inspect borders at maximum zoom.** Use finer source detail to preserve bends, junctions and genuinely straight boundaries. Check wide and tall views for survey edges that look like borders.
+| Principle | What to check |
+| --- | --- |
+| Give each feature [one continuous zoom range](shared/zoom.js). | Track each feature by identity. As you zoom in, it may appear once and retire once. Allow for clipping and controls. [Reverse the zoom](tools/chart_motion.js) and compare positions and opacity at identical views. |
+| [Reserve space for labels](tests/labels.cjs). | Check lettering with the map fonts loaded. Include collisions with pins, other labels and symbols that appear later. |
+| Preserve the reader’s place. | Zoom around the pointer. From each shortcut, zoom back to the whole map. Paging through entries leaves the map still. Returning to the index restores focus and scroll position. |
+| [Resize without a flash](tools/responsive.py). | The drawing fills the pane throughout a drag. Compare centre, scale and visible labels immediately before and after release in both directions. |
+| Preserve geographic detail. | At maximum zoom, check bends, junctions and straight boundaries. Check wide and tall panes for false borders at survey edges. |
+| Keep rivers connected. | At confluences the downstream channel should appear no later and be at least as wide as either tributary. Trace the visible route through reservoirs and broad channels. Preserve inland endings. |
+| Introduce tributaries gradually. | Fade each course together across name changes. Measure river ink against white at fixed locations in both zoom directions. Calibrate limits for each style, as [India](tools/india_river_density.js) and [Indonesia](tools/river_density.js) do. |
 
-### Rivers
+### What to review by eye
 
-- **Trace each river downstream.** Keep minor tributaries fine. The receiving river must appear at least as early and be at least as thick as either branch. If a river reaches the sea at full detail, show its whole route from its first appearance, through reservoirs and broad channels.
-- **Verify gaps before joining them.** Check flow direction against a second source. Nearby streams can drain into different basins. Preserve real inland endings.
-- **Stagger rivers of equal width.** Fade in each course as a unit across changes of name. At fixed locations, measure how much rivers darken a white background. Check for jumps between nearby zoom levels and repeat on the way back. See the [India](tools/india_river_density.js) and [Indonesia](tools/river_density.js) tests.
+- **Sources.** Identify the historical map and datasets. Compare whole sheets, then the same difficult detail. Verify inferred river joins against a second source. Never invent soundings, flags or boundaries.
+- **Hierarchy.** Size and place names by importance. Explain colour differences. Keep internal labels within their regions and align channel names with the waterway. Cap exaggerated peak heights.
+- **Drawing.** Check fine lines against the paper, straight rules and intact stamped letters. Where [ink and wash](https://monumental.vtjeng.com/indonesia/pen#pen) follow the same coast, [test that they vary independently](tests/shoreline.cjs).
 
 Both volumes use [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers) (HydroSHEDS, [Lehner & Grill, 2013](https://doi.org/10.1002/hyp.9740)) to check connections. [India’s generator](tools/linework.py) uses the HydroRIVERS junction for the Bhima and Krishna and retains local river courses in Punjab. [Indonesia’s generator](tools/archipelago.py) records two inferred links in West Java.
 

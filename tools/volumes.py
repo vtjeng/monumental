@@ -1,15 +1,12 @@
 """Smoke test the staged website. With --refresh, render map crops and social cards."""
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import argparse, os, subprocess, threading
+import argparse, json, os, subprocess
 from playwright.sync_api import sync_playwright
 from PIL import Image
+from atlas_server import serve
 from responsive import check_responsive
 
-class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+VOLUMES = json.loads(Path(__file__).with_suffix('.json').read_text())
 
 def stage():
     subprocess.run(['node','tools/stage.mjs'],check=True)
@@ -152,7 +149,7 @@ def check_splitter(p,touch=None):
     assert sizes()==initial and p.evaluate('saveCamera()')==camera
 
 def interactions(browser,url):
-    for volume in ['india','indonesia']:
+    for volume in VOLUMES:
         path=url+volume+'/'
         p=browser.new_page(viewport=dict(width=390,height=844),has_touch=True,reduced_motion='reduce')
         p.set_default_timeout(8000)
@@ -163,12 +160,14 @@ def interactions(browser,url):
         p.locator('.filters button').nth(1).click()
         p.locator('.filters button').nth(1).press('Enter')
         assert p.locator('.row:visible').count()==50
+        camera=p.evaluate('saveCamera()')
         row=p.locator('.row').nth(32)
         row.press('Enter')
         p.wait_for_selector('#entry')
         before=p.evaluate('scrollTopBefore')
         assert before>0
         p.locator('#next').click()
+        assert p.evaluate('saveCamera()')==camera,volume+' moved while paging'
         location=p.url
         p.go_back()
         p.wait_for_selector('#index')
@@ -182,7 +181,7 @@ def interactions(browser,url):
         p.wait_for_url(path)
         p.locator('#map').focus()
         p.keyboard.press('+')
-        zoom='level' if volume=='india' else 'sheet.z'
+        zoom='(saveCamera().z ?? saveCamera().level)'
         p.wait_for_function(zoom+'>1.5')
         p.set_viewport_size(dict(width=390,height=730))
         p.wait_for_function('h===frame.clientHeight && h<400')
@@ -220,7 +219,7 @@ def interactions(browser,url):
         touch('Move',100,270)
         touch('End')
         p.wait_for_function(zoom+'>2')
-        center='cx' if volume=='india' else 'sheet.x'
+        center='(saveCamera().x ?? saveCamera().cx)'
         old=p.evaluate(center)
         touch('Start',170)
         touch('Move',190)
@@ -390,6 +389,14 @@ def check_india_rivers(browser,url):
         print('India river coverage',p.evaluate(Path('tools/india_river_density.js').read_text()))
         p.close()
 
+def visible_ranks(page):
+    return set(page.locator('.pin:visible').evaluate_all("""pins=>pins.map(pin=>{
+        const r=pin.getBoundingClientRect();
+        if(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==pin)
+            throw Error(location.pathname+' obscured pin '+pin.dataset.rank);
+        return +pin.dataset.rank
+    })"""))
+
 def check(browser,url):
     errors=[]
     p=browser.new_page(permissions=['clipboard-read','clipboard-write'])
@@ -398,16 +405,26 @@ def check(browser,url):
     p.on('response',lambda r:errors.append(r.url) if r.status>=400 else None)
     show(p,url)
     assert p.locator('h1').inner_text()=='An Atlas of Monuments'
-    for volume in ['india','indonesia']:
+    links=p.locator('nav a').evaluate_all("links=>links.map(a=>a.getAttribute('href')).sort()")
+    assert links==sorted(volume+'/' for volume in VOLUMES),('Contents and registered volumes differ',links,list(VOLUMES))
+    for volume,config in VOLUMES.items():
         p.locator(f'nav a[href="{volume}/"]').press('Enter')
         p.wait_for_selector('#map[data-ready]')
-        expected=['AtlasBold','AtlasRoman','AtlasSloped'] if volume=='india' else ['ChartHand','ChartNote']
+        expected=config['fonts']
         loaded=p.evaluate("[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family)")
-        assert all(f in loaded for f in expected),loaded
+        assert expected and all(f in loaded for f in expected),(volume,expected,loaded)
         assert p.locator('.row').count()==50
+        # A volume can distribute its pins across the overview and shortcuts.
+        ranks=visible_ranks(p)
+        for shortcut in p.locator('#views [data-view]').all():
+            shortcut.click()
+            p.wait_for_selector('#map[data-painted]')
+            assert shortcut.get_attribute('aria-pressed')=='true',(volume,shortcut.inner_text())
+            ranks.update(visible_ranks(p))
+        assert ranks==set(range(1,51)),(volume,'unreachable or unexpected ranks',ranks^set(range(1,51)))
         p.locator('.contents').click()
         p.wait_for_url(url)
-    p.locator('nav a').last.click()
+    p.locator('nav a[href="indonesia/"]').click()
     p.wait_for_selector('#map[data-ready]')
     for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
@@ -424,11 +441,7 @@ def check(browser,url):
             buttons=p.locator('.pin:visible')
             assert buttons.count()==count,(width,height,count)
             check_lettering(p)
-            assert buttons.evaluate_all("""pins=>pins.every(b=>{
-                const r=b.getBoundingClientRect();
-                return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b
-            })""")
-            ranks.update(buttons.evaluate_all("pins=>pins.map(b=>+b.dataset.rank)"))
+            ranks.update(visible_ranks(p))
         assert ranks==set(range(1,51))
         p.locator('[data-view=all]').click()
         p.wait_for_function('!motion')
@@ -536,9 +549,7 @@ if __name__=='__main__':
     parser.add_argument('--refresh',action='store_true')
     args=parser.parse_args()
     stage()
-    with ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory='public')) as server:
-        threading.Thread(target=server.serve_forever,daemon=True).start()
-        url=f'http://127.0.0.1:{server.server_port}/'
+    with serve() as url:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
@@ -546,6 +557,5 @@ if __name__=='__main__':
             check(browser,url)
             interactions(browser,url)
             check_gestures(browser,url)
-            check_responsive(browser,url)
+            check_responsive(browser,url,VOLUMES)
             browser.close()
-        server.shutdown()
