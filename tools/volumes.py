@@ -101,7 +101,7 @@ def interactions(browser,url):
         assert abs(p.evaluate(zoom)-1.55)<.001
         if volume=='indonesia':
             p.keyboard.press('Space')
-            assert p.evaluate(zoom)==1
+            assert abs(p.evaluate(zoom)-1.55)<.001
             p.keyboard.press('+')
             p.keyboard.press('ArrowRight')
             snapshot=p.evaluate('panes.map(({x,y,z})=>[x,y,z])')
@@ -110,6 +110,21 @@ def interactions(browser,url):
             assert p.evaluate('panes.map(({x,y,z})=>[x,y,z])')==snapshot
         p.locator('#map').press('0')
         p.wait_for_function(zoom+'===1')
+        if volume=='indonesia':
+            assert p.locator('.pin:visible').count()==9
+            p.locator('#locator').tap()
+            assert p.locator('.pin:visible').count()==41
+            p.locator('[data-view=all]').tap()
+            p.locator('#search').fill('borobudur')
+            p.locator('.pin[data-rank="1"]').wait_for()
+            assert p.locator('#locator').is_hidden()
+            p.locator('#search').fill('')
+            p.locator('#locator').wait_for()
+            p.locator('.row').first.tap()
+            assert p.locator('.pin[data-rank="1"]').is_visible()
+            assert p.evaluate('mode==="all" && panes[0].z===1')
+            p.locator('#back').tap()
+            assert p.locator('.pin:visible').count()==9
         session=p.context.new_cdp_session(p)
         def touch(event,*xs):
             points=[dict(x=x,y=135,id=n) for n,x in enumerate(xs)]
@@ -135,7 +150,9 @@ def interactions(browser,url):
         p.set_viewport_size(dict(width=390,height=330))
         p.wait_for_function('h===frame.clientHeight && h<320')
         assert p.evaluate('list.clientHeight')>=100
-        if volume=='indonesia':assert p.locator('.pin:visible').count()==50
+        if volume=='indonesia':
+            assert p.locator('#locator').is_visible()
+            assert p.locator('.pin:visible').count()==9
         p.set_viewport_size(dict(width=1040,height=750))
         p.wait_for_function('h===750')
         p.locator('#plus').click()
@@ -162,7 +179,7 @@ def check_lettering(page):
     # the visible buttons. Exclude the two pixels of padding on each side.
     conflicts=page.evaluate("""()=>{
         const frameBox=frame.getBoundingClientRect(),boxes=[],bad=[];
-        for(const el of frame.querySelectorAll('#views,.zoom,.map-actions,.pin:not([hidden])')){
+        for(const el of frame.querySelectorAll('#views,.zoom,.map-actions,#locator:not([hidden]),.pin:not([hidden])')){
             const r=el.getBoundingClientRect();
             boxes.push([r.left-frameBox.left,r.top-frameBox.top,r.right-frameBox.left,
                         r.bottom-frameBox.top,el.id||el.textContent])
@@ -181,6 +198,36 @@ def check_lettering(page):
         return bad
     }""")
     assert not conflicts,conflicts
+
+def check_motion(page):
+    # Measure offsets from the moving map, so normal camera motion is free.
+    result=page.evaluate("""()=>{
+        const p=panes[0],sides=new Map();
+        let previous=new Map(),largest=0,comparisons=0;
+        for(let frame=0;frame<=35;frame++){
+            position(p,110.55,-7.47,1+frame*.015);
+            draw();
+            const next=new Map();
+            for(const {s,X,Y} of markers){
+                const [x,y]=project(p,s.lon,s.lat);
+                const dx=X-x,dy=Y-y,old=previous.get(s);
+                if(old){
+                    largest=Math.max(largest,Math.hypot(dx-old[0],dy-old[1]));
+                    comparisons++
+                }
+                next.set(s,[dx,dy])
+            }
+            previous=next;
+            for(const [town,side] of p.sides){
+                if(sides.has(town)&&sides.get(town)!==side)throw Error(town+' changed side');
+                sides.set(town,side)
+            }
+        }
+        position(p,110.55,-7.47,1);draw();
+        return [comparisons,largest,sides.size]
+    }""")
+    comparisons,largest,towns=result
+    assert comparisons>1000 and largest<5 and towns>0,result
 
 def check(browser,url):
     errors=[]
@@ -205,13 +252,28 @@ def check(browser,url):
         p.set_viewport_size(dict(width=width,height=height))
         p.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
         assert p.evaluate('document.body.scrollWidth<=innerWidth')
-        count=p.locator('.pin:visible').count()
-        print(width,height,count)
-        assert count==50
-        check_lettering(p)
-        assert p.evaluate("""[...document.querySelectorAll('.pin')].every(b=>{
-           const r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b
-        })""")
+        compact=p.evaluate('panes.length===1')
+        ranks=set()
+        for count in ([9,41] if compact else [50]):
+            if count==41:
+                p.locator('#locator').press('Enter')
+            buttons=p.locator('.pin:visible')
+            assert buttons.count()==count,(width,height,count)
+            check_lettering(p)
+            assert buttons.evaluate_all("""pins=>pins.every(b=>{
+                const r=b.getBoundingClientRect();
+                return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b
+            })""")
+            ranks.update(buttons.evaluate_all("pins=>pins.map(b=>+b.dataset.rank)"))
+        assert ranks==set(range(1,51))
+        if compact:
+            if width==390:check_motion(p)
+            p.locator('[data-view=all]').click()
+        print(width,height,len(ranks))
+    p.locator('#map').press('Space')
+    assert p.evaluate('current===1')
+    p.locator('#map').press('Space')
+    assert p.evaluate('current===0')
     pin=p.locator('.pin[data-rank="1"]')
     before=pin.bounding_box()
     pin.click()

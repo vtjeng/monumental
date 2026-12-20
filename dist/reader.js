@@ -183,6 +183,7 @@ function select(s,focus=false){
  previous.disabled=pos===0;next.disabled=pos===within.length-1;
  $('.paging span').textContent=(pos+1)+' of '+within.length;
  index.hidden=true;entry.hidden=false;
+ frame.dispatchEvent(new Event('monumentchange'));
  watchScroll(pane);syncEdges(pane);
  if(focus&&opening)$('#back').focus({preventScroll:true});
  else if(wasReading)pane.focus({preventScroll:true});
@@ -194,6 +195,7 @@ function back(){
  active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false');active=null;
  if(typeof shareEntry==="function")shareEntry(null);
  entry.hidden=true;index.hidden=false;list.scrollTop=scrollTopBefore;
+ frame.dispatchEvent(new Event('monumentchange'));
  if(rowOffset!==null&&lastFocus?.getClientRects().length){
   const top=Math.min(rowOffset,Math.max(0,list.clientHeight-lastFocus.offsetHeight));
   list.scrollTop+=lastFocus.getBoundingClientRect().top-list.getBoundingClientRect().top-top
