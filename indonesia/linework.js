@@ -34,6 +34,9 @@ function readLines(data,group){
    coords[j*2]=x/100000;coords[j*2+1]=-y/100000;
    if(coast&&j)area+=coords[j*2-2]*coords[j*2+1]-coords[j*2-1]*coords[j*2];
   }
+  // A zero scale marks an isolated, unnamed fragment omitted by the
+  // survey checks. Consume its geometry without changing any other IDs.
+  if(startScale===0){ring++;continue}
   const closed=coords[0]===coords.at(-2)&&coords[1]===coords.at(-1);
   const end=closed?count-1:count;
   const random=coast&&pigment(709+ring*657);

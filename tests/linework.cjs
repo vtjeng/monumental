@@ -4,9 +4,51 @@ const read=name=>fs.readFileSync('dist/'+name+'.js','utf8');
 const src=['geometry','monuments','terrain','map'].map(read).join('\n')+
  '\n'+read('atlas').split('const centreButton=')[0];
 function check(){
+ // Inspect the actual projected reaches before penPaths divides them
+ // into drawing chunks. Every shared end, including changes of river
+ // name or width, must receive ink in the same frame.
+ const ends=new Map(),fine=geometry.fineRiverStarts;
+ assert.equal(fine.length,segments.get(water[3]).length);
+ for(const [rank,path] of water.entries()){
+  for(const [i,{points:q}] of segments.get(path).entries()){
+   const start=rank===3?fine[i]:0;
+   for(const j of [0,q.length-2]){
+    const key=q[j]+','+q[j+1];
+    if(ends.has(key))assert.equal(start,ends.get(key),'delayed river join at '+key);
+    ends.set(key,start)
+   }
+   if(rank===2&&q[0]===q.at(-2)&&q[1]===q.at(-1)){
+    const [x,y]=conic(77.223,28.694);
+    assert(Math.hypot(q[0]-x*1000,q[1]-y*1000)>10,'duplicate Yamuna spur')
+   }
+  }
+ }
+ // A simplified chord used to close these inlets across the river mouth.
+ // Allow .005 degrees for independent rounding and smoothed banks.
+ for(const [name,lon,lat] of [['Kaladan',93.073,20.555],['Brahmaputra',90.25,23.462]]){
+  const [x,y]=conic(lon,lat).map(v=>1000*v);
+  let closest=Infinity;
+  for(const {points:q} of segments.get(land)){
+   for(let j=2;j<q.length;j+=2){
+    const u=x-q[j-2],v=y-q[j-1],dx=q[j]-q[j-2],dy=q[j+1]-q[j-1];
+    const t=Math.min(1,Math.max(0,(u*dx+v*dy)/(dx*dx+dy*dy||1)));
+    closest=Math.min(closest,Math.hypot(u-t*dx,v-t*dy))
+   }
+  }
+  assert(closest<5,name+' estuary is missing')
+ }
  const blocks=penPaths();
+ const rivers=blocks.filter(b=>b.network==='river');
  const details=[...new Set(blocks.map(layer=>layer.startZoom))].sort((a,b)=>a-b);
- assert.deepEqual(details,[0,1.25,1.65,2.25,3.65]);
+ assert.deepEqual([...new Set(blocks.filter(b=>b.network==='rail').map(b=>b.startZoom))],[0,1.25,2.25,3.65]);
+ assert(rivers.every(b=>b.width===.58||b.startZoom===0),'principal rivers missing from fitted plate');
+ assert(new Set(rivers.map(b=>b.startZoom)).size>50,'fine rivers appear in bulk');
+ assert.equal(geometry.fineRiverStarts.length,168);
+ for(const [first,last,name] of [[70,72,'Beas'],[73,77,'Tungabhadra'],[46,47,'Ravi']]){
+  for(let i=first;i<=last;i++)assert.equal(geometry.fineRiverStarts[i],geometry.riverNameStarts[name],name+' split across scales')
+ }
+ assert.equal(geometry.fineRiverStarts[160],0,'Kollidam arrives after the Kaveri');
+ assert.equal(geometry.fineRiverStarts[139],geometry.fineRiverStarts[155],'Luhit arrives after its upper reach');
  for(const start of details){
   assert.equal(detailOpacity(1,start),start?0:1);
   assert.equal(detailOpacity(start*2,start),1);

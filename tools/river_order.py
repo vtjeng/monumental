@@ -213,9 +213,73 @@ def branch_scales(ordered, downstream, distance, lengths, shown, major, gap):
     return starts
 
 
+def coastal_reveals(channels, starts, surfaces, coast):
+    """Give every seaward course a visible route out from its first frame."""
+    # A broad channel or reservoir is one drawable feature, regardless
+    # of the number of reaches entering it. Use negative IDs for banks.
+    scale = {i: z for i, z in starts.items() if z}
+    contacts = defaultdict(set)
+    outlets = {}
+    for i in scale:
+        line = channels[i][1]
+        contacts[line.coords[0]].add(i)
+        contacts[line.coords[-1]].add(i)
+    for j, (ring, z) in enumerate(surfaces):
+        scale[~j] = z
+        outlets[~j] = ring.distance(coast.geometries[coast.nearest(ring)])
+        for p in ring.coords:
+            contacts[p].add(~j)
+
+    # Only exact shared vertices join adjacent banks or river mouths.
+    graph = defaultdict(set)
+    for p, features in contacts.items():
+        if len(features) == 1:
+            i, = features
+            if i >= 0:
+                outlets[i] = min(outlets.get(i, inf), ocean_distance(coast, p))
+        else:
+            for i in features:
+                graph[i].update(features - {i})
+
+    # Trace from all mouths. In a delta prefer the route already visible
+    # earliest, breaking ties by hop count. Only use near-coast candidates
+    # for networks with no closer outlet. Leave inland systems alone.
+    receiver = {}
+    for tolerance in (.005, .025):
+        queue = []
+        for i, gap in outlets.items():
+            if gap <= tolerance and i not in receiver:
+                heappush(queue, (scale[i], 0, i, i))
+        while queue:
+            at, hops, i, parent = heappop(queue)
+            if i in receiver:
+                continue
+            receiver[i] = parent
+            for j in graph[i]:
+                if j not in receiver:
+                    heappush(queue, (max(at, scale[j]), hops + 1, j, i))
+
+    # Work back toward the coast. Advance only the receiving path, never
+    # an entire basin. An earlier reach also needs its bank at either end.
+    for i in reversed(receiver):
+        parent = receiver[i]
+        scale[parent] = min(scale[parent], scale[i])
+    for i, z in starts.items():
+        if z:
+            starts[i] = scale[i]
+            for j in graph[i]:
+                if j < 0:
+                    scale[j] = min(scale[j], scale[i])
+    return [(ring, scale[~j]) for j, (ring, _) in enumerate(surfaces)]
+
+
 def river_links(channels, shores, detail, local, features, selected, trunks):
     """Assign one reveal scale to a connected stroke, across all its reaches."""
     coast = STRtree(shores)
+    # Use the full survey for proximity, including unplotted channels
+    # and water bodies that lack an exact shared endpoint.
+    water = STRtree([line for _, line in channels] +
+                    [Polygon(ring) for feature in features for ring in feature['geometry']['rings']])
     contacts = {xy for _, line in channels for xy in (line.coords[0], line.coords[-1])}
     bodies = list(banks(features, contacts, detail, local, shores))
     # Adjacent bank polygons can share the very same confluence.
@@ -236,6 +300,19 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
         ends = [u for u in nodes if len(graph[u]) == 1]
         gap, mouth = min((ocean_distance(coast, u), u) for u in ends or nodes)
         banks_here = [u for u in nodes if u in at_bank]
+        # Omit only a single unnamed stroke shorter than a captionable
+        # stretch, well inland and separated from all other water.
+        # The proximity query counts the stroke itself. Zero reserves
+        # its original encoded slot so no other reveal scale moves.
+        if len(edges) == 1 and len(ends) == 2 and not banks_here and gap > .025:
+            i, = edges
+            name, line = channels[i]
+            if (not name and lengths[i] < .04
+                    and not coast.query(line, predicate='dwithin', distance=.025).size
+                    and water.query(line, predicate='dwithin', distance=.005).size == 1):
+                starts[i] = 0
+                continue
+
         if banks_here and gap > .005:
             # A river can stop at a broad channel or reservoir, even at
             # a fork. The terminal nearest the sea may be a headwater.
@@ -270,4 +347,6 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
                     if i in starts:
                         shown_banks.add(j)
                         surface_zoom[j] = min(surface_zoom[j], starts[i])
-    return major, starts, [(bodies[j][0].exterior, surface_zoom[j]) for j in sorted(shown_banks)]
+    surfaces = [(bodies[j][0].exterior, surface_zoom[j]) for j in sorted(shown_banks)]
+    surfaces = coastal_reveals(channels, starts, surfaces, coast)
+    return major, starts, surfaces
