@@ -45,26 +45,23 @@ function glaze(){
  c.drawImage(vellum,0,0,w,h);c.restore()
 }
 
-// An uneven brush laid beside a fine nib. The two passes follow the same
-// surveyed vertices. Their offsets are fixed per vertex, in screen pixels.
-function wash(line,index,unit){
- const random=pigment(709+index*657);
- const inner=new Path2D(),outer=new Path2D(),dots=new Path2D();
- for(let i=0;i<line.length;i+=2){
-  const x=line[i]/1000,y=-line[i+1]/1000;
-  const j=i?i-2:line.length-4,k=i+2<line.length?i+2:2;
-  const dx=line[k]-line[j],dy=line[j+1]-line[k+1],len=Math.hypot(dx,dy)||1;
-  const pressure=.9+random()*3.1;
-  const a=dy/len*pressure,b=-dx/len*pressure;
-  const start=i?'lineTo':'moveTo';
-  inner[start](x,y);outer[start](x+a/unit,y+b/unit);
-  if(random()<.27){
-   const u=x-a*1.8/unit,v=y-b*1.8/unit;
-   dots.moveTo(u+.7/unit,v);dots.arc(u,v,(.35+random()*.53)/unit,0,7)
+// Walk back along the same curves as the pen, offset in screen pixels.
+// Stipple the painted curve itself, leaving the old angular vertices bare.
+function wash(line,unit){
+ const {brush}=line,ribbon=new Path2D(line.p),dots=new Path2D();
+ for(let i=brush.length-1;i>=0;i--){
+  const {x,y,ix,iy,ox,oy,cut,u,v,dot,radius}=brush[i],a=u/unit,b=v/unit;
+  ribbon.lineTo(ox+a,oy+b);
+  if(!i)break;
+  if(cut)ribbon.quadraticCurveTo(x+a,y+b,ix+a,iy+b);
+  const prev=brush[i-1];
+  if(dot<Math.min(.27,Math.hypot(x-prev.x,y-prev.y)*unit*.2)){
+   const cx=(ix+2*x+ox)/4-1.8*a,cy=(iy+2*y+oy)/4-1.8*b;
+   dots.moveTo(cx+radius/unit,cy);dots.arc(cx,cy,radius/unit,0,2*Math.PI)
   }
  }
- inner.closePath();outer.closePath();
- inner.addPath(outer);return {ribbon:inner,dots,unit}
+ ribbon.closePath();
+ return {ribbon,dots}
 }
 function compass(x,y,r){
  c.save();c.translate(x,y);c.scale(r/40,r/40);c.rotate(-.046);

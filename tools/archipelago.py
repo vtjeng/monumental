@@ -1,19 +1,21 @@
-"""Build indonesia/coasts.js with pyshp and Shapely 2.
+"""Build indonesia/coasts.js with pyshp, Shapely 2 and curl.
 python tools/archipelago.py DIRECTORY
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
-The first run caches seven World Bank river batches next to the shapefiles.
+The first run caches SRTM tiles and seven World Bank river batches next to the shapefiles.
 """
 from collections import defaultdict
-import json, math
+import base64, json, math
 from pathlib import Path
 import sys
 from urllib.request import urlopen
 
 import shapefile
+from shore import shorelines
 from shapely import MultiLineString, MultiPoint, box, line_merge, prepare
 from shapely.geometry import shape
 
 root = Path(sys.argv[1])
+replace_shore, additions = shorelines(root)
 out = [[] for _ in range(6)]  # neighbours, Indonesia, trunk rivers, main roads, tributaries, other roads
 extent = box(82,-24,156,21)
 archipelago = box(94,-11.5,141.5,6.3)
@@ -30,11 +32,20 @@ def parts(g):
         for member in g.geoms: yield from parts(member)
     else: yield g
 
-def add(group, path, tolerance):
-    for piece in parts(path.simplify(tolerance, preserve_topology=False)):
+def add(group, path, tolerance=0):
+    # One grid unit is 0.05 CSS pixels at the closest view. Never run an
+    # overview simplification on a boundary that readers can zoom into.
+    if tolerance:
+        path = path.simplify(tolerance, preserve_topology=False)
+    for piece in parts(path):
         line = piece.exterior if group < 2 else piece
-        if len(line.coords) > 1:
-            out[group].append([round(c*1000) for pt in line.coords for c in pt[:2]])
+        points = []
+        for x,y,*_ in line.coords:
+            pt = round(x*100000),round(y*100000)
+            if not points or points[-1] != pt:
+                points.append(pt)
+        if len(points) >= (4 if group < 2 else 2):
+            out[group].append(points)
 
 for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
     clip = archipelago if name == 'roads' else extent
@@ -48,16 +59,21 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                 indonesia = geom
                 prepare(indonesia)
             for part in parts(geom.intersection(clip)):
-                near = local.intersects(part)
                 if name == 'admin_0_countries':
                     home = int(record.record['ADM0_A3'] == 'IDN')
-                    if part.area > (.00004 if near else .00055):
-                        add(home,part,.003 if near else .005 if java.intersects(part) else .025)
+                    if part.area > (.00004 if local.intersects(part) else .00055):
+                        coast = replace_shore(part) if home else part
+                        # Thin only the dense radar shoreline. Keep every
+                        # source vertex on Natural Earth's shared borders.
+                        add(home,coast,.00028 if coast is not part else 0)
                 elif name == 'roads':
                     if part.length > .01:
-                        add(3 if record.record['scalerank'] <= 6 else 5,part,.002 if near else .006)
+                        add(3 if record.record['scalerank'] <= 6 else 5,part)
                 elif part.length > .32 and not indonesia.contains(part.representative_point()):
-                    add(2,part,.025)
+                    add(2,part)
+
+for island in additions:
+    add(1,island,.00028)
 
 # World Bank / ESMAP, Indonesia Small Hydro GIS Database (2017), Rivers.shp.
 # https://datacatalog.worldbank.org/search/dataset/0042082, CC BY 4.0
@@ -92,7 +108,7 @@ for name, lines in rivers.items():
         if not near and not detail and (not name or part.length < .20): continue
         if part.length < .015: continue
         major = part.length > (.28 if detail else .65)
-        add(2 if major else 4,part,.002 if near else .005 if detail else .013)
+        add(2 if major else 4,part,.00035 if near else .0007 if detail else .001)
         if not (name and (near or detail)) or part.length < .04:
             continue
         for i in range(1,10):
@@ -107,7 +123,41 @@ for name, lines in rivers.items():
                 best = score, [name,round(p.x,4),round(p.y,4),round(angle,3)]
     if best:
         captions.append(best[1])
+# At a junction the end of one stroke must meet the others exactly.
+# A vertex with the same two neighbours on either side of a border can
+# take the same bend in both rings, even if the winding is reversed.
+def junctions(groups):
+    edges = defaultdict(set)
+    for group in groups:
+        for line in group:
+            for a,b in zip(line,line[1:]):
+                edges[a].add(b)
+                edges[b].add(a)
+    return {p for p,near in edges.items() if len(near)!=2}
+
+def encode(group, fixed):
+    # Unsigned varints store the vertex count and signed coordinate
+    # differences. The low bit of longitude marks a fixed junction.
+    data = bytearray()
+    def put(n):
+        while n >= 128:
+            data.append((n & 127) | 128)
+            n >>= 7
+        data.append(n)
+    def signed(d):
+        return 2*d if d>=0 else -2*d-1
+    for line in group:
+        put(len(line))
+        x,y = 0,0
+        for u,v in line:
+            put(2*signed(u-x)+int((u,v) in fixed))
+            put(signed(v-y))
+            x,y = u,v
+    return base64.b64encode(data).decode()
+
+fixed = junctions(out[:2]) | junctions(out[2::2]) | junctions(out[3::2])
+encoded = [encode(group,fixed) for group in out]
 Path('indonesia/coasts.js').write_text(
-    '// Natural Earth 1:10m and World Bank / ESMAP (2017, CC BY 4.0), simplified. Coordinates in millidegrees.\n'
-    'const coasts='+json.dumps(out,separators=(',',':'))+';\n'
+    '// Generated by tools/archipelago.py. Natural Earth, SRTM Water Body Data and World Bank / ESMAP (2017, CC BY 4.0).\n'
+    'const coasts='+json.dumps(encoded,separators=(',',':'))+';\n'
     'const riverNames='+json.dumps(captions,separators=(',',':'))+';\n')
