@@ -95,6 +95,31 @@ def water_batch(layer, fields, offset, path):
     return batch
 
 # Keep the original connections until the two pen weights are assigned.
+# Reviewed breaks at survey seams. Each row identifies a World Bank
+# Rivers.shp FID, a dangling endpoint, and a vertex on the receiving
+# feature. HydroRIVERS v1.0 (Australia) was used to check flow direction,
+# not as a new centreline. A nearby headwater is not evidence of a join.
+# Apply before merging, ranking and simplifying so the downstream path
+# has the correct pen, fade and fixed junction from the outset.
+joins = {
+    # Sumatra, in order on the 100.5° seam. Receivers 2036, 2044, 2065.
+    1587: ((100.50001,.39860), (100.50001,.39859)),
+    1599: ((100.50019,.25563), (100.50013,.25580)),
+    1615: ((100.50005,.09959), (100.49998,.09987)),
+    # Landak and southern Java. Restore the next surveyed reach
+    # (7755 and 5496), previously omitted after a 34 m and a 1 m gap.
+    7547: ((109.50010,.07041), (109.50000,.07012)),
+    119: ((110.99944,-8.21672), (110.99943,-8.21672)),
+    # Timor. Mota Baen enters 11934 at a surveyed bend.
+    11924: ((124.82710,-9.55644), (124.82710,-9.55679)),
+    # Two longer inferred links in West Java. HydroRIVERS 50396116
+    # passes between both Ci Legok ends. The Citarum and Citarik
+    # (50385938 and 50385233) feed 50385232 at 107.71875,-6.99375.
+    # Use the nearest actual Citarik vertex (6058), 76 m away.
+    6126: ((106.49972,-7.29944), (106.49973,-7.30562)),
+    6068: ((107.71591,-6.99989), (107.71851,-6.99311)),
+}
+
 # Numeric values in Nama are codes, not river names.
 rivers = defaultdict(list)
 for offset in range(0,12264,2000):
@@ -105,7 +130,17 @@ for offset in range(0,12264,2000):
     for feature in batch['features']:
         name = feature['attributes']['Nama'].strip()
         for line in feature['geometry']['paths']:
-            rivers['' if name.isdigit() else name].append(list(map(tuple,line)))
+            points = list(map(tuple,line))
+            fid = feature['attributes']['FID']
+            if fid in joins:
+                source, target = joins[fid]
+                if points[0] == source:
+                    points.insert(0,target)
+                elif points[-1] == source:
+                    points.append(target)
+                else:
+                    raise ValueError(f'Changed survey endpoint for river {fid}')
+            rivers['' if name.isdigit() else name].append(points)
 
 # Use name-merged lengths for coverage and captions only. Keep all
 # endpoints so two unnamed feeders can never count as one long river.

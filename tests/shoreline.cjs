@@ -224,7 +224,7 @@ for(const u of network.values()){
  systems++;
  if(!nodes.some(v=>v.bank||v.arms.length===1&&reachesSea(v)))detached++
 }
-assert(contacts>=210&&systems>=450&&detached<=40,'lost Java or Bali river connections');
+assert(contacts>=210&&systems>=450&&detached<=30,'lost Java or Bali river connections');
 console.log(contacts+' bank contacts, '+detached+' of '+systems+' river systems without a mapped outlet in Java and Bali');
 
 // Work backwards from every outlet twice. First find everything connected
@@ -263,6 +263,24 @@ assert.equal(timely.size,complete.size,'an upstream line arrives before its outl
 const citarum=node(107.09908,5.93770).channels;
 const saguling=node(107.36197,6.90830).channels.find(line=>banks.has(line));
 assert(citarum&&saguling&&fromSea(true,citarum).has(saguling),'Citarum appears to drain only through a side canal');
+
+// Check the actual shared ends of the reviewed joins, including the
+// short surveyed reaches that used to be dropped before drawing.
+for(const [name,x,y,arms] of [
+ ['Kampar',100.50001,-.39859,2],['Kapur',100.50013,-.25580,2],
+ ['Nenan Gadang',100.49998,-.09987,2],['Southern Java',110.99943,8.21672,2],
+ ['Mota Baen',124.82710,9.55679,3],['Ci Legok',106.49973,7.30562,2],
+ ['Citarum–Citarik',107.71851,6.99311,3]
+]){
+ const join=node(x,y);
+ assert.equal(join.arms.length,arms,name+' lost a branch');
+ assert(join.channels.every(line=>timely.has(line)),name+' has no timely route to sea')
+}
+// The Landak centreline ends at a surveyed bank, outside the set
+// of watercourses with a complete mapped connection to the coast.
+const landak=node(109.5,-.07012),bank=node(109.5048,-.06448);
+assert(landak.arms.length===2&&landak.arms.includes(bank)&&bank.bank,'missing Landak reach');
+assert.equal(landak.start,bank.start,'Landak reaches fade separately');
 
 // Ray crossings on the detailed coast. This also catches a missing island
 // (previously Banda Neira) without tying the test to its index in a file.

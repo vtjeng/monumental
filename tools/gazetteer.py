@@ -12,6 +12,12 @@ from pathlib import Path
 from zipfile import ZipFile
 
 LOCAL_GAP = 1.18
+# Use the Smithsonian summit heights where GeoNames understates the
+# height of these cones. Keep the original selection and label priorities.
+SUMMITS = {
+    '1651844': 2997,  # Agung, https://volcano.si.edu/volcano.cfm?vn=264020
+    '8552904': 404,   # Colo, https://volcano.si.edu/volcano.cfm?vn=266010
+}
 source = Path('indonesia/monuments.js').read_text(encoding='utf8')
 monuments = json.loads(source.split('const structures = ')[1].split('];')[0]+']')
 cities = json.loads(source.split('const cities=')[1].split(';')[0])
@@ -42,7 +48,7 @@ def proximity(name, x, y):
 def sample(candidates, existing):
     grid = defaultdict(list)
     def add(row, gap):
-        name,x,y = row
+        name,x,y = row[:3]
         stem = re.sub(r'^(kota|desa|kelurahan) | (city|kota)$', '', name.lower()).replace(' ','')
         for u,v,other in around(grid,x,y):
             if 111*math.hypot(x-u,y-v) < (max(18,gap) if other == stem else gap):
@@ -99,12 +105,13 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             # and Merbabu are classified as mountains in this extract.
             volcano = code=='VLC' or r[0] in ('1648047','1635383')
             order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
-            peaks.append((order,gap,[name,x,y]))
+            peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)]))
 
 path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
 with path.open('w',encoding='utf8') as f:
     f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')
     f.write('// https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/\n')
+    f.write('// Peak heights in metres from GeoNames elevation or terrain data, with Agung and Colo from the Smithsonian Global Volcanism Program.\n')
     for var, rows in [('detailTowns',sample(towns,cities)),('detailPeaks',sample(peaks,[]))]:
         f.write('const '+var+'='+json.dumps(rows,ensure_ascii=False,separators=(',',':'))+';\n')
         print(var,len(rows))

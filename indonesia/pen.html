@@ -39,6 +39,12 @@ header a:hover{text-decoration:underline}
 .pair figcaption{font-style:italic;text-align:center;padding-bottom:5px}
 .pair img{display:block;width:100%;aspect-ratio:1.66;object-fit:cover;border:1px solid #725639}
 .pair.islands img{aspect-ratio:1.91}
+.roses img,.roses canvas{height:auto;aspect-ratio:690/698;border:1px solid #725639}
+.steps{display:flex;margin:10px auto 0;justify-content:center}
+.steps button{flex:1;padding:6px;min-height:42px}
+.steps button+button{border-left:0}
+.steps button[aria-pressed=true]{color:#fff8eb;background:#503724}
+#method{margin:8px 0;font-size:16px}
 .credit{border-top:3px double #725639;padding-top:12px}
 @media(max-width:630px){
  .pair{grid-template-columns:1fr}
@@ -69,7 +75,7 @@ header a:hover{text-decoration:underline}
 </fieldset>
 <footer>
  <label><input id="trace" type="checkbox">Show the survey line</label>
- <button type="button">Reset pen</button>
+ <button id="reset" type="button">Reset pen</button>
 </footer>
 <small>The sample uses the same pen as the atlas. Adjustments stay on this page.</small>
 <h2>Reading the islands</h2>
@@ -77,16 +83,31 @@ header a:hover{text-decoration:underline}
  <figure><figcaption>Bali and Lombok · Bugis chart</figcaption><img src="plates/bugis-bali.jpg" alt="Bali edged in green and Lombok in red, with dark coastal profiles on both islands."></figure>
  <figure><figcaption>Bali and Lombok · Monumental Indonesia</figcaption><img src="plates/bali-lombok.jpg" alt="Two green-edged islands with small mountain silhouettes and Selat Lombok in blue along the channel."></figure>
 </div>
-<p>On the Bugis chart, mountains show the silhouettes a sailor might recognise from the water. We drew small, uneven profiles in dark ink. The compass lines follow the sheet as it moves. Layers of mottling, pores and faint stains give the paper its grain.</p>
+<p>On the Bugis chart, mountains show the silhouettes a sailor might recognise from the water. We exaggerate the rise of the taller peaks and compress the tallest into a few strokes. Compare the low hills of Bali with the steep sides of Agung.</p>
 <p>Look south of Borobudur where the Progo widens. A single ink stroke gives way to two surveyed banks with a pale wash between them. The long rivers appear first. As you zoom in, tributaries emerge in finer strokes. Roads and rivers share the coast pen’s uneven pressure. Even the straight compass lines pick up the grain of the sheet.</p>
 <p>The Bugis chart edges Bali in green and Lombok in red. We give both islands the same green wash. In the atlas, colour distinguishes the names of islands (red), seas (blue) and rivers (teal). A smaller blue italic follows the course of <i>Selat Lombok</i> between the islands.</p>
 <p>The atlas uses Latin lettering. Jim Nightshade sets the broad names of islands and seas. IM Fell English Italic fits towns, bays and narrow channels.</p>
+<h2 id="rose">Ruling the compass rose</h2>
+<p>The two roses on the Bugis chart differ. On the one west of Java, red points mark the cardinal directions. Dark points lie halfway between. Look closely at the gap between the northern point and the little flourish above it.</p>
+<p>How might a cartographer have drawn it? Try the three stages of our reconstruction.</p>
+<div class="pair roses">
+ <figure><figcaption>West of Java · Bugis chart</figcaption><img src="plates/bugis-rose.jpg" alt="A faint centre point, eight red and dark rays edged with green and ochre, and paired curls above north."></figure>
+ <figure><figcaption>Monumental Indonesia · enlarged</figcaption>
+  <canvas id="roseProof" width="690" height="698" aria-label="Reconstruction of the western compass rose"></canvas>
+  <div class="steps" role="group" aria-label="Drawing stage">
+   <button type="button" aria-pressed="false">Bearings</button>
+   <button type="button" aria-pressed="false">Pen</button>
+   <button type="button" aria-pressed="true">Wash</button>
+  </div>
+  <p id="method" aria-live="polite"></p>
+ </figure>
+</div>
 <small class="credit">Chart details from <a href="https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart">Utrecht University Library, Special Collections</a>, <i>Boeginese zeekaart van de Indische Archipel</i>, c. 1820, VIII.C.a.2. <a href="./">Return to Monumental Indonesia</a>.</small>
 </main>
 <script src="manuscript.js"></script>
 <script>
 'use strict';
-const sample=document.querySelector('canvas'),ctx=sample.getContext('2d');
+const sample=document.querySelector('#stroke canvas'),ctx=sample.getContext('2d');
 const controls=document.querySelectorAll('input[type=range]'),guide=document.querySelector('#trace');
 const unit=1024,span=216;
 // The same test curve is stamped at both sizes. Its coordinates and
@@ -140,12 +161,49 @@ function proof(){
  ctx.globalCompositeOperation='multiply';ctx.drawImage(vellum,0,0,w,h,0,0,w,h);
  ctx.globalCompositeOperation='source-over'
 }
-document.querySelector('button').onclick=()=>{
+document.querySelector('#reset').onclick=()=>{
  for(const input of controls)input.value=shorePen[input.id];
  guide.checked=false;proof()
 };
 document.addEventListener('input',proof);
 new ResizeObserver(proof).observe(sample);
-proof()
+proof();
+
+const rose=document.querySelector('#roseProof'),drawing=rose.getContext('2d');
+const stages=document.querySelectorAll('.steps button');
+function study(stage){
+ const scale=213/40;
+ drawing.save();
+ drawing.fillStyle='#fffefa';drawing.fillRect(0,0,rose.width,rose.height);
+ drawing.translate(345,420);
+ for(let i=0;i<16;i++){
+  drawing.strokeStyle=i%4?'#81501f39':'#b83b1e70';
+  drawing.beginPath();drawing.moveTo(-600,0);drawing.lineTo(600,0);drawing.stroke();
+  drawing.rotate(Math.PI/16)
+ }
+ drawing.rotate(-Math.PI);
+ if(stage===0){
+  drawing.strokeStyle='#66463187';
+  for(const r of [108,138,213]){
+   drawing.beginPath();drawing.arc(0,0,r,0,Math.PI*2);drawing.stroke()
+  }
+  drawing.fillStyle='#30241c';drawing.beginPath();drawing.arc(0,0,4,0,Math.PI*2);drawing.fill()
+ }else{
+  drawing.scale(scale,scale);
+  drawing.drawImage(drawRose(stage===2),-45,-78,90,123)
+ }
+ drawing.restore();
+ drawing.globalCompositeOperation='multiply';
+ drawing.drawImage(vellum,0,0);
+ drawing.globalCompositeOperation='source-over';
+ stages.forEach((button,i)=>button.setAttribute('aria-pressed',i===stage));
+ document.querySelector('#method').textContent=[
+  'Set a centre and rule the bearings. Our guide circles mark the reach of the points and the depth of the notches.',
+  'Join the points with a pen against a straightedge. Lift the pen above north and draw the two pairs of curls freehand.',
+  'Brush colour into the points. A little bare paper shows where the brush falls short. In places the wash crosses the ink.'
+ ][stage]
+}
+stages.forEach((button,i)=>button.onclick=()=>study(i));
+study(2)
 </script>
 </html>
