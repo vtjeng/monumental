@@ -389,6 +389,26 @@ def check_india_rivers(browser,url):
         print('India river coverage',p.evaluate(Path('tools/india_river_density.js').read_text()))
         p.close()
 
+def check_zoom(browser,url):
+    for volume in VOLUMES:
+        for width,height,dpr in [(1360,860,1),(390,844,2)]:
+            # The sweep replaces rasterisation with draw-call recorders.
+            # Give it a fresh, unfiltered layout and discard the page after it.
+            p=browser.new_page(viewport=dict(width=width,height=height),device_scale_factor=dpr,
+                               is_mobile=width<500,has_touch=width<500)
+            try:
+                p.goto(url+volume+'/')
+                p.wait_for_selector('#map[data-painted]')
+                # The opening plate can paint before the last villages are set.
+                p.wait_for_function("typeof printNames!=='function' || !words.pending")
+                p.add_script_tag(path='tools/zoom_sweep.js')
+                result=p.evaluate(Path('tools/zoom_motion.js').read_text())
+                print(volume,width,'zoom in and out',result)
+            except Exception as error:
+                raise AssertionError(f'{volume} at {width}px failed the zoom sweep') from error
+            finally:
+                p.close()
+
 def visible_ranks(page):
     return set(page.locator('.pin:visible').evaluate_all("""pins=>pins.map(pin=>{
         const r=pin.getBoundingClientRect();
@@ -407,6 +427,7 @@ def check(browser,url):
     assert p.locator('h1').inner_text()=='An Atlas of Monuments'
     links=p.locator('nav a').evaluate_all("links=>links.map(a=>a.getAttribute('href')).sort()")
     assert links==sorted(volume+'/' for volume in VOLUMES),('Contents and registered volumes differ',links,list(VOLUMES))
+    p.emulate_media(reduced_motion='reduce')
     for volume,config in VOLUMES.items():
         p.locator(f'nav a[href="{volume}/"]').press('Enter')
         p.wait_for_selector('#map[data-ready]')
@@ -415,15 +436,27 @@ def check(browser,url):
         assert expected and all(f in loaded for f in expected),(volume,expected,loaded)
         assert p.locator('.row').count()==50
         # A volume can distribute its pins across the overview and shortcuts.
-        ranks=visible_ranks(p)
+        home=p.evaluate('saveCamera()')
+        opening=visible_ranks(p)
+        ranks=opening.copy()
         for shortcut in p.locator('#views [data-view]').all():
             shortcut.click()
             p.wait_for_selector('#map[data-painted]')
             assert shortcut.get_attribute('aria-pressed')=='true',(volume,shortcut.inner_text())
             ranks.update(visible_ranks(p))
+            # Each shortcut must lead back to the same full map by zoom alone.
+            zoom='(saveCamera().z ?? saveCamera().level)'
+            while (before:=p.evaluate(zoom))>1:
+                assert p.locator('#minus').is_enabled(),(volume,shortcut.inner_text())
+                p.locator('#map').press('-')
+                p.wait_for_function('before=>'+zoom+'<before',arg=before)
+            p.wait_for_selector('#minus:disabled')
+            assert p.evaluate('saveCamera()')==home,(volume,shortcut.inner_text())
+            assert visible_ranks(p)==opening,(volume,shortcut.inner_text())
         assert ranks==set(range(1,51)),(volume,'unreachable or unexpected ranks',ranks^set(range(1,51)))
         p.locator('.contents').click()
         p.wait_for_url(url)
+    p.emulate_media(reduced_motion='no-preference')
     p.locator('nav a[href="indonesia/"]').click()
     p.wait_for_selector('#map[data-ready]')
     for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
@@ -554,6 +587,7 @@ if __name__=='__main__':
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
             check_india_rivers(browser,url)
+            check_zoom(browser,url)
             check(browser,url)
             interactions(browser,url)
             check_gestures(browser,url)
