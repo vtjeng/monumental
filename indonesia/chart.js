@@ -1,12 +1,12 @@
 'use strict';
-// The archipelago and the Java detail have separate cameras. All positions,
-// leader lines and labels are measured in CSS pixels on a single chart.
+// All shortcuts and gestures move one chart. Pin offsets and lettering
+// are measured in CSS pixels at every zoom.
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=19;
-let dragged=false,mode='all',sheet=null,gesture,scheduled=0;
+let dragged=false,sheet=null,gesture,scheduled=0;
 const pointers=new Map();
-const chartLimit=5000;
+const chartLimit=5000,home={x:118.1,y:-2.7,z:1};
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
 function segment(x,y,u,v,color,width=1){
@@ -162,13 +162,12 @@ function fadeSurveyEdges(p){
  if(north+span>top)edge(left,north,0,span);
  if(south-span<bottom)edge(left,south,0,-span)
 }
-function bearings(p,view,opacity){
- if(!opacity)return;
+function bearings(p){
  const {left,right,top,bottom,s}=p;
- const [[x,y],second]=view.poles.map(([lon,lat])=>project(p,lon,lat));
- const scale=s/view.base,weight=Math.min(1.5,scale**.24);
+ const [[x,y],second]=p.poles.map(([lon,lat])=>project(p,lon,lat));
+ const scale=s/p.base,weight=Math.min(1.5,scale**.24);
  c.save();c.globalCompositeOperation='multiply';
- c.globalAlpha=opacity*(.65-.4*reveal(scale,1,6));
+ c.globalAlpha=.65-.4*reveal(scale,1,6);
  const tint=color=>rulingInk(c,color,x,y,s/110);
  const ordinary=tint('#81501f51'),cardinal=tint('#b83b1e66');
  for(const [a,b] of [[x,y],second]){
@@ -182,7 +181,6 @@ function bearings(p,view,opacity){
 }
 function paintWater(p,rects=[],prepare=false){
  const {left,right,top,bottom,s}=p;
- const rose=!p.detail;
  const [x,y]=project(p,...p.poles[0]);
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
  if(!prepare){
@@ -192,11 +190,10 @@ function paintWater(p,rects=[],prepare=false){
  }
  // The compass lines share the chart's projection. Ink spreads a
  // little as the paper enlarges, then recedes behind local lettering.
- bearings(p,p,1-(p.javaFade||0));
- if(p.java)bearings(p,p.java,p.javaFade);
+ bearings(p);
  if(!prepare)paintRelief(p);
- const frameOpacity=(1-(p.javaFade||0))*(p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):1-reveal(p.z,1,.22));
- if(rose&&frameOpacity>0){
+ const frameOpacity=p.javaPlan?1-reveal(s,p.javaPlan.base*.78,.28):0;
+ if(frameOpacity>0){
   c.save();c.globalAlpha=frameOpacity;
   const radius=Math.min(42,p.base*1.79);
   compass(x,y,radius);
@@ -208,15 +205,14 @@ function paintWater(p,rects=[],prepare=false){
 }
 const labels=[
  ['Sumatra',101,-.25,.79],['Kalimantan',113.45,-.1,0],['Sulawesi',121,-1.35,0],
- ['Papua',137.75,-3.9,0],['Maluku',128,-2.2,0],['Laut Jawa',110.2,-4.75,0,1],
+ ['Papua',137.75,-3.9,0],['Maluku',128,-2.2,0],['Laut Jawa',111.27,-5.98,0,1],
  ['Samudra Hindia',104.5,-11.35,0,1],['Laut Banda',127.55,-5.65,0,1],
  ['Samudra Pasifik',135.8,5.1,0,1],['Laut Timor',126.8,-11.6,0,1],
  ['Laut Sulawesi',122,3.3,0,1],
  ['Laut Arafura',136,-8.8,0,1],['Laut Cina Selatan',109,5.1,0,1],
  ['Malaysia',102.5,4.05,.7,2],['Filipina',123.9,10.6,0,2],
  ['Timor Leste',126,-8.92,0,2],['Australia',134,-14.7,0,2],
- ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3],
- ['Laut Jawa',111.27,-5.98,0,4],['Samudra Hindia',108.8,-8.87,0,4]
+ ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3]
 ];
 // Longitude, latitude, channel direction and earliest readable scale.
 // Give each bay one water anchor even on a chart with little room.
@@ -232,11 +228,11 @@ function collides(rects,x,y,a,b){
 }
 // Assign each rank a place once on the fitted chart. Every later camera
 // uses the same offsets, including when a neighbour leaves the viewport.
-function pinPlan(p,rects){
+function pinPlan(p,rects,java){
  const d=pinSize,span=d+3,r=d/2+1;
  const used=[];
  for(const s of sites){
-  if(s.isInset!==p.detail)continue;
+  if(s.isInset!==java)continue;
   const [x,y]=project(p,s.lon,s.lat);
   let placed=false,X,Y;
   function free(gap){
@@ -300,33 +296,29 @@ function placePin(p,s,dx,dy,alpha){
 let controls=[];
 const locator=$('#locator');
 function placePins(p){
- const fade=p.javaFade||0;
- projectPins(p,p.plan,1-fade);
- if(!p.javaPlan)return;
- const plan=p.javaPlan,ratio=p.s/plan.base;
+ projectPins(p,p.plan);
+ const plan=p.javaPlan,ratio=p.z/p.views.java.z;
  const group=within.filter(s=>s.isInset);
  const selected=active?.isInset?active:group.length===1?group[0]:null;
  if(selected){
   // Transfer an already visible number to its full leader before the
   // other Java pins arrive, even when zoom reverses mid-transition.
   const {dx,dy}=plan.pins.find(m=>m.s===selected);
-  const f=smooth((ratio-p.base/plan.base)/(1-p.base/plan.base));
+  const f=smooth((p.z-1)/(p.views.java.z-1));
   placePin(p,selected,dx*f,dy*f,1);
   if(f<1){
    const [x,y]=project(p,selected.lon,selected.lat),r=pinSize/2+1;
    p.fixed.push([x+dx*f-r,y+dy*f-r,x+dx*f+r,y+dy*f+r])
   }
  }
- // Near the fitted Java view the leaders just fit. Earlier in the
- // flight there is no room to show the whole group.
- const arriving=Math.max(fade*smooth((ratio-.92)/.08),reveal(ratio,1,.19));
+ // The full group fits at the Java shortcut's scale, however we get there.
+ const arriving=smooth((ratio-.92)/.08);
  if(arriving)projectPins(p,plan,arriving,selected);
- if(ratio>=1)return;
- if(group.length<2)return;
+ if(ratio>=1||group.length<2)return;
  const [x,y]=project(p,110.55,-9.15);
  const width=150,height=36;
  const X=Math.max(p.left+width/2+3,Math.min(p.right-width/2-48,x)),Y=y+34;
- const opacity=(1-fade)*(1-reveal(ratio,.78,.28))*clearance(p,X,Y,width/2,height/2,6)*
+ const opacity=(1-reveal(ratio,.78,.18))*clearance(p,X,Y,width/2,height/2,6)*
   smooth(Math.min(x-p.left,p.right-x)/12);
  if(!opacity)return;
  p.showLocator=true;
@@ -341,17 +333,20 @@ function placePins(p){
  p.fixed.push([X-width/2-2,Y-height/2-2,X+width/2+2,Y+height/2+2,opacity])
 }
 function paint(p,prepare=false){
- const {top,bottom,left,right,detail}=p;
+ const {top,bottom,left,right}=p;
+ const java=prepare==='java';
  const width=right-left,height=bottom-top;
  c.save();c.beginPath();c.rect(left,top,width,height);c.clip();
  const rects=controls.slice();
  if(!prepare)paintWater(p,rects);
- else if(!detail){
+ else if(!java){
   const [x,y]=project(p,...p.poles[0]),r=Math.min(42,p.base*1.79);
   rects.push([x-r,y-1.86*r,x+r,y+r])
  }
 
- if(!detail&&h>=410){
+ // The title gives way to the scale bar as the map opens up.
+ const close=prepare?Number(java):reveal(p.z,1,.5);
+ if(close<1&&h>=410){
   const size=Math.round(Math.min(38,Math.max(25,w*.036)));
   const title=lettering('Monumental Indonesia',hand(size));
   const subtitle=lettering('Fifty structures from before 1800',note(Math.max(13,size*.44)));
@@ -359,7 +354,7 @@ function paint(p,prepare=false){
   const start=controls[0][3]+3;
   const end=start+title.b*2+subtitle.b*2;
   const tx=w/2;
-  const opacity=1-(p.javaFade||0);
+  const opacity=1-close;
   rects.push([tx-half,start,tx+half,end,opacity]);
   if(!prepare){
    c.save();c.globalAlpha=opacity;
@@ -372,7 +367,7 @@ function paint(p,prepare=false){
   }
  }
  const km=[1,2,5,10,20,50,100,200,500,1000].filter(v=>v/111*p.s<Math.min(120,w*.18)).pop();
- const bar=p.detail||w>530?1:p.javaFade;
+ const bar=w>530?1:close;
  if(km&&bar){
   const len=km/111*p.s,l=left+12,b=bottom-18;
   const scale=lettering(km+' km',note(13));
@@ -385,7 +380,7 @@ function paint(p,prepare=false){
    inscribe(scale,middle,b-12);c.restore()
   }
  }
- if(prepare)p.plan=pinPlan(p,rects);
+ if(prepare)p.plan=pinPlan(p,rects,java);
  else{
   p.fixed=rects;
   placePins(p);
@@ -395,8 +390,7 @@ function paint(p,prepare=false){
    const r=pinSize/2+1;
    for(const {X,Y} of markers)rects.push([X-r,Y-r,X+r,Y+r])
   }
-  paintWords(p,p,1-(p.javaFade||0));
-  if(p.java)paintWords(p,p.java,p.javaFade)
+  paintWords(p)
  }
  c.restore();
  if(!prepare){c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)}
@@ -411,8 +405,12 @@ function draw(){
  paint(sheet);
  locator.hidden=!sheet.showLocator;
  glaze();
- const view=journey?.to||sheet;
- zoomStatus(view.z,chartLimit/view.base,view.detail?'Java and Bali':'Archipelago');
+ const view=matchingView(sheet);
+ for(const button of shortcuts){
+  const pressed=String(button.dataset.view===view);
+  if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed)
+ }
+ zoomStatus(sheet.z,chartLimit/sheet.base,'Indonesia');
  const visiblePins=new Set(markers.map(m=>m.s));
  for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true
 }
@@ -420,7 +418,14 @@ function queueDraw(){
  hideTip();
  if(!scheduled)scheduled=requestAnimationFrame(()=>{scheduled=0;draw()})
 }
-const cameras=new Map(),layouts=new Map();
+const shortcuts=document.querySelectorAll('#views button');
+function matchingView(camera){
+ // Allow round-off from reciprocal zoom steps and inverse pans.
+ return Object.keys(sheet.views).find(key=>{
+  const {x,y,z}=sheet.views[key];
+  return Math.abs(camera.z-z)<1e-8&&Math.hypot(camera.x-x,camera.y-y)<1e-8
+ })
+}
 // Large jumps (including Yogyakarta) should move the camera immediately.
 // Prepare slightly ahead of zoom, yielding between small groups of towns.
 let nameTimer=0;
@@ -440,18 +445,19 @@ function prepareNames(){
  nameTimer=setTimeout(batch,0)
 }
 function saveCamera(){
- if(!sheet)return {mode};
- const {x,y,z}=journey?.to||sheet;
- return {mode,x,y,z}
+ if(!sheet)return home;
+ const camera=journey||sheet;
+ const {x,y,z}=camera;
+ return {x,y,z,view:matchingView(camera)}
 }
 // A moving divider uses the same camera, paper and neatline as a settled
 // view. Reuse the existing lettering while the available area changes.
-function previewResize(){stopMotion();measure(saveCamera(),true)}
-function measure(saved=saveCamera(),preview=false,deferDraw=false){
+function previewResize(){measure(saveCamera(),true)}
+function measure(saved=saveCamera(),preview=false){
  stopMotion();hideTip();
  if(!preview)coastPrint=null;
  w=frame.clientWidth;h=frame.clientHeight;
- // The tabs and zoom stack change size with the panel layout, even when
+ // The shortcuts and zoom stack change size with the panel layout, even when
  // two breakpoints happen to leave the same width for the chart.
  const box=frame.getBoundingClientRect();
  controls=['#views','.zoom'].map(selector=>{
@@ -466,109 +472,71 @@ function measure(saved=saveCamera(),preview=false,deferDraw=false){
  frame.classList.toggle('short',h<410);
  frame.style.setProperty('--diameter',pinSize+'px');
  const margin=inset(),top=margin,bottom=h-margin,extra=38;
- function fitted(detail){
-  const base=detail?Math.min((w-2*margin-66)/11.3,(bottom-top-extra-18)/3.45):Math.min((w-2*margin-30)/48.5,(bottom-top-extra-16)/18.5);
-  const p={top,bottom,left:margin,right:w-margin,mx:detail?w/2-20:w/2,my:(top+bottom+extra-9)/2,
-    base:Math.max(2,base),x:detail?110.55:118.1,y:detail?-7.47:-2.7,z:1,detail};
-  // Leave room below Java for its button even on short landscape screens.
-  if(!detail)p.my=Math.min(p.my,bottom-59-6.45*p.base);
-  p.s=p.base;
-  // Locate both origins once on the fitted sheet, before restoring a camera.
-  const ground=(x,y)=>[p.x+(x-p.mx)/p.base,p.y+(p.my-y)/p.base];
-  p.poles=[
-   !detail?[99,-8.8]:ground(p.left+(p.right-p.left)*.15,top+(bottom-top)*.73),
-   ground(w*.77,top+(bottom-top)*.21)
-  ];
-  paint(p,true);return p
+ const base=Math.max(2,Math.min((w-2*margin-30)/48.5,(bottom-top-extra-16)/18.5));
+ const javaScale=Math.max(2,Math.min((w-2*margin-66)/11.3,(bottom-top-extra-18)/3.45));
+ const mx=w/2,centreY=(top+bottom+extra-9)/2;
+ // Leave room for the Java count on short screens. Express every
+ // destination relative to this same projection, including the 20px
+ // leftward offset that keeps Bali clear of the zoom controls.
+ const my=Math.min(centreY,bottom-59-6.45*base);
+ function destination(lon,lat,s){
+  return {x:lon+20/s,y:lat+(centreY-my)/s,z:s/base}
  }
- // The full chart uses the same Java pin offsets as the close-up.
- // Only the visible view owns a camera, drawing surface and controls.
+ const views={all:home,java:destination(110.55,-7.47,javaScale),
+              yogya:destination(110.354,-7.765,Math.min(chartLimit,w/.53,h/.48))};
  const prior=sheet;
- sheet=fitted(mode!=='all');
- if(prior&&saved.mode===mode){
+ sheet={top,bottom,left:margin,right:w-margin,mx,my,base,s:base,...home,views,
+        poles:[[99,-8.8],[home.x+(w*.77-mx)/base,home.y+(my-top-(bottom-top)*.21)/base]]};
+ // Fit each group of pins once. Both groups and all their captions
+ // belong to the same layout for the entire zoom range.
+ paint(sheet,'all');
+ const java={...sheet,...views.java,base:javaScale,s:javaScale};
+ paint(java,'java');
+ sheet.javaPlan=java.plan;
+ if(prior){
   sheet.previousNames=prior.previousNames||prior.names;
-  sheet.previousBase=prior.previousBase??prior.base
+  sheet.previousBase=prior.previousBase??prior.base;
+  sheet.washes=prior.washes
  }
- if(!sheet.detail)sheet.javaPlan=fitted(true).plan;
- const {plan,javaPlan,base,detail}=sheet;
  if(preview){
   clearTimeout(nameTimer);
   sheet.layout=prior.layout
- }else{
-  const key=JSON.stringify([pinSize,detail,base,javaPlan?.base,
-   ...[plan,javaPlan].flatMap(a=>a?.pins.map(m=>[m.s.num,m.dx,m.dy])||[])]);
-  if(!layouts.has(key)){
-   if(layouts.size===3)layouts.delete(layouts.keys().next().value);
-   layouts.set(key,planNames({...sheet,previousNames:null}))
-  }
-  sheet.layout=layouts.get(key)
- }
- sheet.washes=prior?.washes;
+ }else sheet.layout=planNames(sheet);
  sheet.names=sheet.layout.names;
- // Honour history entries made before the two charts were combined.
- const old=saved.panes?.[0]||saved;
- if(old.z)position(sheet,old.x,old.y,old.z);
- else if(mode==='yogya')position(sheet,110.354,-7.765,Math.min(w/.53,h/.48)/base);
- if(!deferDraw)draw()
+ const {x,y,z}=views[saved.view]||saved;
+ position(sheet,x,y,z);
+ draw()
 }
-function showView(view){
- mode=view;
- document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===mode)))
-}
-function switchView(view,reset=false,animate=false){
- const from=sheet;
- if(view!==mode&&from){
-  const {x,y,z}=journey?.to||from;
-  cameras.set(mode,{mode,x,y,z})
- }
- stopMotion(true);showView(view);
- const travel=animate&&from&&!reduceMotion.matches;
- measure(reset?{}:cameras.get(mode)||{},false,travel);
- if(travel)fly(from,sheet)
-}
-function restore(){switchView('all',true,true)}
-// Work in pixels per degree. The same zoom number on the two sheets
-// describes different scales, and Java has a different optical centre.
+function restore(){switchView('all')}
 let journey=null;
-function fly(from,to){
- const ratio=to.s/from.s;
- const centre=p=>[p.x+(w/2-p.mx)/p.s,p.y-(h/2-p.my)/p.s];
- const [x,y]=centre(from),[u,v]=centre(to);
- if(Math.abs(Math.log(ratio))<.001&&Math.hypot(x-u,y-v)*to.s<1){draw();return}
+function switchView(view,animate=true){
+ stopMotion();
+ hideTip();
+ const to=sheet.views[view];
+ const {x,y,z}=sheet,ratio=to.z/z;
+ if(!animate||reduceMotion.matches||matchingView(sheet)===view){
+  position(sheet,to.x,to.y,to.z);draw();return
+ }
  const duration=Math.min(820,360+110*Math.abs(Math.log(ratio)));
  clearTimeout(nameTimer);
  frame.removeAttribute('data-painted');
- const atlas=from.detail?to:from;
- const java=to.detail?to:from.detail?from:from.java;
- const initial=from.javaFade??Number(from.detail);
- journey={to};
+ journey=to;
  // A slow first draw should never skip the middle of a long zoom.
  let last=performance.now(),elapsed=0;
  function advance(time){
   elapsed+=Math.min(72,Math.max(0,time-last));last=time;
   const t=smooth(elapsed/duration);
   if(t===1||reduceMotion.matches){
-   sheet=to;journey=null;motion=0;draw();return
+   position(sheet,to.x,to.y,to.z);journey=null;motion=0;draw();return
   }
-  // Interpolate displacement in projected space to keep the destination
-  // in sight even during the long flight from the archipelago to Yogya.
-  const s=from.s*ratio**t;
-  const k=Math.abs(1-ratio)<.0001?t:(1-from.s/s)/(1-1/ratio);
-  const p={...atlas,s,z:s/atlas.base,washes:sheet.washes,
-           previousNames:null,previousBase:null};
-  p.x=x+(u-x)*k-(w/2-p.mx)/s;
-  p.y=y+(v-y)*k+(h/2-p.my)/s;
-  if(!p.detail&&java){
-   p.java=java;
-   p.javaFade=initial+(Number(to.detail)-initial)*smooth((t-.22)/.68)
-  }
-  sheet=p;
-  to.layout.extend(to.s,performance.now()+4);
-  if(p.layout!==to.layout&&p.javaFade!==1)p.layout.extend(s,performance.now()+3);
+  // Interpolate in projected space to keep the destination in sight.
+  const next=z*ratio**t;
+  const k=Math.abs(1-ratio)<.0001?t:(1-z/next)/(1-1/ratio);
+  position(sheet,x+(to.x-x)*k,y+(to.y-y)*k,next);
+  sheet.layout.extend(to.z*sheet.base,performance.now()+4);
   draw();
   motion=requestAnimationFrame(advance)
  }
- sheet=from;
  motion=requestAnimationFrame(advance)
 }
 function local(e){const box=frame.getBoundingClientRect();return [e.clientX-box.left,e.clientY-box.top]}
@@ -576,9 +544,8 @@ function position(p,x,y,z){
  p.z=Math.min(chartLimit/p.base,Math.max(1,z));p.s=p.z*p.base;
  const limit=(a,l,r)=>Math.max(l,Math.min(r,a));
  const factor=1-1/p.z;
- const dx=(p.detail?6:25)*factor,dy=(p.detail?2.3:10)*factor;
- const midX=p.detail?110.55:118.1,midY=p.detail?-7.47:-2.7;
- p.x=limit(x,midX-dx,midX+dx);p.y=limit(y,midY-dy,midY+dy)
+ const dx=25*factor,dy=10*factor;
+ p.x=limit(x,home.x-dx,home.x+dx);p.y=limit(y,home.y-dy,home.y+dy)
 }
 function move(p,x,y,z){
  position(p,x,y,z);queueDraw()
@@ -587,21 +554,8 @@ function move(p,x,y,z){
 // projected translations keeps the place beneath the pointer fixed.
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let motion=0,goal=null,lastTick=0;
-function stopMotion(retarget=false){
- if(journey){
-  journey=null;
-  // A new destination continues from the exact frame on screen. For a
-  // manual gesture, keep its projection but return to one label layout.
-  if(!retarget){
-   if(sheet.javaFade>=.5&&sheet.s>=sheet.java.base){
-    const {java,x,y,mx,my,s}=sheet;
-    sheet={...java,x:x+(java.mx-mx)/s,y:y-(java.my-my)/s,z:s/java.base,s}
-   }
-   delete sheet.java;delete sheet.javaFade;
-   showView(sheet.detail?(mode==='all'?'java':mode):'all');
-   queueDraw()
-  }
- }
+function stopMotion(){
+ if(journey){journey=null;queueDraw()}
  if(motion)cancelAnimationFrame(motion);
  motion=0;goal=null;lastTick=0
 }
@@ -627,7 +581,7 @@ function stepZoom(factor,x,y){
  const z=Math.min(chartLimit/p.base,Math.max(1,start.z*factor));
  if(z===start.z)return;
  const k=(1/start.z-1/z)/p.base;
- goal={p,detail:p.detail,base:p.base};
+ goal={p,base:p.base};
  position(goal,start.x+(x-p.mx)*k,start.y-(y-p.my)*k,z);
  hideTip();
  if(reduceMotion.matches){
@@ -673,9 +627,9 @@ frame.addEventListener('wheel',e=>{
  stepZoom(Math.exp(Math.max(-1,Math.min(1,-e.deltaY*(e.deltaMode===1?.038:.00165)))),x,y)
 },{passive:false});
 frame.addEventListener('dblclick',e=>{if(sheet&&!e.target.closest('button')&&!pinAt(e))stepZoom(1.55,...local(e))});
-locator.onclick=()=>{switchView('java',true,true);$('#views [data-view=java]').focus({preventScroll:true})};
-frame.addEventListener('monumentchange',()=>{if(mode==='all')draw()});
-document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode,true));
+locator.onclick=()=>{switchView('java');$('#views [data-view=java]').focus({preventScroll:true})};
+frame.addEventListener('monumentchange',draw);
+shortcuts.forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 document.addEventListener('DOMContentLoaded',async()=>{
  const fonts=Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  await linesReady;
@@ -687,15 +641,13 @@ document.addEventListener('DOMContentLoaded',async()=>{
  centre.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
  $('#entry nav .close').before(centre);
  centre.onclick=()=>{
-  switchView(active.isInset?'java':'all');
-  const p=sheet,{dx,dy}=p.plan.pins.find(m=>m.s===active);
+  stopMotion();
+  const p=sheet,plan=active.isInset?p.javaPlan:p.plan;
+  const {dx,dy}=plan.pins.find(m=>m.s===active);
   const scale=Math.min(1500,Math.max(300,w));
   move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
  };
- if(returning?.view){
-  cameras.set(returning.view.mode,returning.view);
-  switchView(returning.view.mode)
- }else measure();
+ measure(returning?.view);
  frame.dataset.ready='';
  document.documentElement.classList.remove('loading');
  const fixed=[$('#views'),$('.zoom')];

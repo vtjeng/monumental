@@ -150,21 +150,21 @@ function planNames(p){
   }
  }
  for(const [name,lon,lat,angle,kind] of labels){
-  if((kind>=3&&!p.detail)||(p.detail&&kind===1&&name==='Laut Jawa'))continue;
-  const sea=kind===1||kind===4,other=kind===2;
-  const size=Math.round(Math.min(28,Math.max(18,p.detail?20+base*.1:8+base)));
+  const sea=kind===1,other=kind===2,local=kind===3;
+  const javaScale=p.javaPlan?.base||180;
+  const size=Math.round(Math.min(28,Math.max(18,local?20+javaScale*.1:8+base)));
   const island=name==='Maluku'?Math.min(22,size):size;
   const font=other?note(Math.max(13,Math.round(size*.56))):
              hand(sea?Math.max(16,size-5):island);
   const color=other?inks.country:sea?inks.sea:inks.island;
   const word=nameInk(name,font,angle);
 
-  const threshold=(!kind||kind===1)?0:10;
-  // A regional caption retires before it would fill the local chart.
-  const end=p.detail?520:p.javaPlan?.base||180;
+  // Island names around Java enter as the grouped pins open up.
+  const threshold=local?javaScale*.8:other?10:0;
+  const end=local||sea?520:javaScale;
   const at=Math.max(base,threshold);
   if(at>=end)continue;
-  const range=kind>=3 ? .22 : sea ? 1.6 : .75;
+  const range=local ? .22 : sea ? 1.6 : .75;
   const gap=Math.min(range,word.b*1.6/at);
   const offsets=[[0,0],[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,1],[1,-1],[-1,-1]];
   const boxes=offsets.map(([x,y])=>block(lon+x*gap,lat+y*gap,0,0,word.a,word.b));
@@ -176,9 +176,8 @@ function planNames(p){
   place(word,[block(lon,lat,0,0,word.a,word.b)],Math.max(at,base),inks.sea,{region:true})
  }
  // A neighbour that emerges later must not grow through a caption.
- const summits=p.detail?peaks.filter(({lon,lat})=>lon>=102&&lon<=119&&lat<=0&&lat>=-14):peaks;
- for(const peak of summits)reserve(peakBox(peak),Math.max(base,peak.start));
- for(const {name,lon,lat,start,height} of summits){
+ for(const peak of peaks)reserve(peakBox(peak),Math.max(base,peak.start));
+ for(const {name,lon,lat,start,height} of peaks){
   const at=Math.max(base,start);
   const word=nameInk(name,note(14));
   place(word,[-height*.75-word.b-2,height*.25+word.b+3].map(dy=>block(lon,lat,0,dy,word.a,word.b)),Math.max(at*1.3,240),inks.peak)
@@ -186,7 +185,6 @@ function planNames(p){
  // Earlier places have first choice of side. Keep small villages lighter
  // and admit them only as the area around them opens up.
  function town([name,lon,lat],first,rank){
-  if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))return;
   const dot=[2.1,1.65,1.25][rank],pad=rank===2?8:1;
   const point=block(lon,lat,0,0,dot+1,dot+1);
   const at=rank===0?Math.max(first,base):clearFrom(point,Math.max(first,base));
@@ -221,7 +219,6 @@ function planNames(p){
    }
   }
   for(const [i,[name,lon,lat,angle]] of riverNames.entries()){
-   if(p.detail&&(lon<102||lon>119||lat>0||lat< -14))continue;
    const word=nameInk(name,note(14),angle);
    const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
    place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
@@ -246,19 +243,18 @@ function planNames(p){
  names.sort((a,b)=>a.start-b.start);
  return {names,extend}
 }
-function paintWords(p,view=p,opacity=1){
- if(!opacity)return;
+function paintWords(p){
  c.save();c.imageSmoothingQuality='high';
  // When width limits the fit, previously fitted names still belong
  // on the sheet even if the new scale is just below their old threshold.
- const base=view.previousBase??view.base;
- for(const item of view.previousNames||view.names){
+ const base=p.previousBase??p.base;
+ for(const item of p.previousNames||p.names){
   const {start,lon,lat,dx,dy,word,color,dot,end}=item;
   if(start>Math.max(base,p.s))break;
   const l=p.mx+(lon-p.x)*p.s+dx,t=p.my+(p.y-lat)*p.s+dy;
   if(!visible(p,l,t))continue;
   const x=l-dx,y=t-dy;
-  let alpha=opacity*reveal(p.s,start<=base?0:start,.18,end);
+  let alpha=reveal(p.s,start<=base?0:start,.18,end);
   if(item.site){
    const button=item.site.button;
    if(!markers.some(m=>m.s===item.site))continue;

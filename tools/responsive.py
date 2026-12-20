@@ -112,7 +112,7 @@ def detail_resize(page):
     # Several quick keyboard steps should only require one new layout.
     page.locator('[data-view=yogya]').click()
     page.wait_for_selector('#map[data-painted]')
-    camera=page.evaluate('saveCamera()')
+    assert page.evaluate('saveCamera().view')=='yogya'
     page.evaluate("""()=>{
         const original=draw,write=inscribe;
         let towns;
@@ -136,7 +136,7 @@ def detail_resize(page):
     paints=page.evaluate('paints')
     assert len({(w,h) for w,h,_ in paints})==1,paints
     assert all(count>0 for _,_,count in paints),paints
-    assert page.evaluate('saveCamera()')==camera
+    assert page.evaluate('saveCamera().view')=='yogya'
 
 def check_views(page,mobile):
     def choose(view):
@@ -155,13 +155,43 @@ def check_views(page,mobile):
     choose('all')
     assert len(set(page.evaluate('scales')))==1
     home=page.evaluate('saveCamera()')
+    # The delayed-load test leaves a filter and selection in place.
+    pins=page.locator('.pin:visible')
+    ranks=pins.all_text_contents()
+    count=page.locator('#locator').inner_text()
+    # A shortcut moves the same map. Zoom back out without using Fit or
+    # another shortcut, and recover the national pins and Java count.
+    page.evaluate('window.atlasLayout=sheet.layout')
+    for view in ['java','yogya']:
+        choose(view)
+        assert page.locator('#minus').is_enabled()
+        assert page.evaluate('sheet.layout===atlasLayout')
+        page.locator('#map').press('ArrowRight')
+        page.wait_for_function('!scheduled')
+        assert not page.locator('#views [aria-pressed=true]').count()
+        page.keyboard.press('ArrowLeft')
+        page.wait_for_function('!scheduled')
+        assert page.locator(f'[data-view={view}]').get_attribute('aria-pressed')=='true'
+        if view=='java':
+            # Pan about one screen east, past the former Java bounds.
+            for _ in range(8):page.keyboard.press('ArrowRight')
+            assert page.evaluate('sheet.x')>120
+        for _ in range(20):
+            if page.locator('#minus').is_disabled():break
+            page.locator('#map').press('-')
+            page.wait_for_function('!scheduled')
+        assert page.evaluate('saveCamera()')==home
+        assert page.locator('[data-view=all]').get_attribute('aria-pressed')=='true'
+        assert page.locator('#locator').is_visible()
+        assert page.locator('#locator').inner_text()==count
+        assert pins.all_text_contents()==ranks
     page.emulate_media(reduced_motion='no-preference')
     for view,direction in [('java',1),('yogya',1),('all',-1)]:
         page.evaluate('scales=[sheet.s]')
         choose(view)
         scales=page.evaluate('scales')
         assert len(set(scales))>2 and all((b-a)*direction>=-1e-6 for a,b in zip(scales,scales[1:])),scales
-        assert page.evaluate('sheet.detail')==(view!='all')
+        assert page.evaluate('sheet.layout===atlasLayout')
     assert page.evaluate('saveCamera()')==home
 
     # Retarget during the zoom. The first new frame must begin at the
@@ -180,7 +210,7 @@ def check_views(page,mobile):
         requestAnimationFrame(reverse)
     }""")
     page.wait_for_function("reversed && !motion && frame.hasAttribute('data-painted')")
-    assert page.evaluate('sameScale && !journey && !sheet.java')
+    assert page.evaluate('sameScale && sheet.layout===atlasLayout')
     assert page.evaluate('saveCamera()')==home
 
 def check_responsive(browser,url):

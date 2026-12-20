@@ -48,7 +48,7 @@ After release, layout measures when the map dimensions settle and detail measure
 - **Leave room for peaks.** Exaggerate relative heights up to a maximum symbol size. Reserve space for every silhouette, even those that appear later, before placing captions.
 - **Keep the index usable while the map draws.** Try searching, opening an entry and dragging the divider with the map data still loading. Move the map, pins and legend together.
 - **Keep the map frame at the edges.** As the pane gets shorter, reveal more geography or paper at the sides. Compare the last frame of the drag with the first one after release. The scale and centre should match.
-- **Keep the reader’s place.** Use one map with remembered views. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
+- **Keep the reader’s place.** Use one map with shortcuts to selected places. Zoom around the pointer. Test taps near the edges of adjacent pins. Keep the map still while paging through notes and restore the reader’s position in the index.
 - **Zoom slowly in both directions.** Anchor pins, names, compass lines and speckles to the map. Return to the same view and check positions and opacity. Compare a crowded coast and a sparse interior at the same scale.
 - **Inspect borders at maximum zoom.** Use finer source detail to preserve bends, junctions and genuinely straight boundaries. Check wide and tall views for survey edges that look like borders.
 
@@ -64,7 +64,7 @@ Both volumes use [HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydroriv
 
 [Visit Borobudur](https://monumental.vtjeng.com/indonesia/#borobudur) · [Social card](indonesia/social-card.png)
 
-Java and Bali account for 41 of the 50 structures. Choose the count on the map or zoom in to see them. Atlas, Java & Bali and Yogyakarta share one chart and each remembers its own position. You can interrupt a zoom by choosing another view or dragging the map. With reduced motion enabled, the view changes immediately. With keyboard focus on the map, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
+Java and Bali account for 41 of the 50 structures. Choose the count on the map or zoom in to see them. Atlas, Java & Bali and Yogyakarta are shortcuts on one chart. The matching shortcut is highlighted. From any shortcut you can pan across Indonesia or zoom out to the whole country. You can interrupt a zoom by choosing another view or dragging the map. With reduced motion enabled, the view changes immediately. With keyboard focus on the map, + and − zoom, the arrow keys pan and 0 resets the atlas. Selecting a monument leaves the map stationary.
 
 ### Cartography and sources
 

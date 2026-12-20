@@ -190,10 +190,10 @@ def interactions(browser,url):
         if volume=='indonesia':
             p.keyboard.press('+')
             p.keyboard.press('ArrowRight')
-            snapshot=p.evaluate('saveCamera()')
+            assert not p.locator('#views [aria-pressed=true]').count()
             p.locator('[data-view=java]').click()
             p.locator('[data-view=all]').click()
-            assert p.evaluate('saveCamera()')==snapshot
+            assert p.evaluate('sheet.z')==1
         p.locator('#map').press('0')
         p.wait_for_function(zoom+'===1')
         if volume=='indonesia':
@@ -208,7 +208,7 @@ def interactions(browser,url):
             p.locator('#locator').wait_for()
             p.locator('.row').first.tap()
             assert p.locator('.pin[data-rank="1"]').is_visible()
-            assert p.evaluate('mode==="all" && sheet.z===1')
+            assert p.evaluate('saveCamera().view==="all" && sheet.z===1')
             p.locator('#back').tap()
             assert p.locator('.pin:visible').count()==9
         session=p.context.new_cdp_session(p)
@@ -246,25 +246,27 @@ def interactions(browser,url):
         p.wait_for_function(zoom+'>1.5')
         if volume=='indonesia':
             # Below the old dividing line, a wheel gesture still moves
-            # the archipelago. Keep both views through a phone round trip.
+            # the archipelago. Keep the camera through a phone round trip.
             box=p.locator('#map').bounding_box()
             start=p.evaluate('saveCamera()')
             p.mouse.move(box['x']+box['width']*.6,box['y']+box['height']*.73)
             p.mouse.wheel(0,-160)
             p.wait_for_function('z=>sheet.z>z && !scheduled && !motion',arg=start['z'])
             atlas=p.evaluate('saveCamera()')
-            assert atlas['mode']=='all' and atlas['y']<start['y']
+            assert atlas['y']<start['y']
             p.locator('[data-view=java]').click()
+            fitted=p.evaluate('saveCamera()')
             p.locator('#map').press('+')
-            p.wait_for_function('sheet.z>1.5')
+            p.wait_for_function('z=>sheet.z>z',arg=fitted['z'])
             p.keyboard.press('ArrowRight')
             java=p.evaluate('saveCamera()')
         check_splitter(p)
         if volume=='indonesia':
-            p.locator('[data-view=all]').click()
-            assert p.evaluate('saveCamera()')==atlas
-            p.locator('[data-view=java]').click()
             assert p.evaluate('saveCamera()')==java
+            p.locator('[data-view=all]').click()
+            assert p.evaluate('sheet.z')==1
+            p.locator('[data-view=java]').click()
+            assert p.evaluate('saveCamera()')==fitted
         p.locator('#search').fill('a')
         p.locator('.filters button').nth(1).click()
         p.locator('#list').evaluate('list=>list.scrollTop=200')
@@ -273,7 +275,10 @@ def interactions(browser,url):
         p.go_back()
         p.wait_for_selector('#map[data-ready]')
         assert p.evaluate('search.value==="a" && tradition!=="all" && list.scrollTop===200')
-        assert abs(p.evaluate(zoom)-1.55)<.001
+        if volume=='indonesia':
+            assert p.evaluate('saveCamera()')==fitted
+        else:
+            assert abs(p.evaluate(zoom)-1.55)<.001
         p.reload()
         p.wait_for_selector('#map[data-ready]')
         assert p.evaluate('search.value==="" && tradition==="all" && list.scrollTop===0')
@@ -369,7 +374,7 @@ def check_gestures(browser,url):
         frames.append(sample())
     touch('End')
     p.close()
-    assert pinch['z']>3 and frames[-1]['x']<pinch['x']
+    assert pinch['z']>3*start['z'] and frames[-1]['x']<pinch['x']
     shifts=[drift(offset,start['offsets'][num]) for frame in frames
             for num,offset in frame['offsets'].items()]
     assert len(shifts)>500
@@ -492,7 +497,7 @@ def check(browser,url):
     p.keyboard.press('Escape')
     p.locator('#locator').click()
     p.wait_for_function('!motion')
-    assert p.evaluate('mode==="java" && sheet.z===1')
+    assert p.evaluate('saveCamera().view==="java" && sheet.z>1')
     pin=p.locator('.pin[data-rank="1"]')
     before=pin.bounding_box()
     pin.click()

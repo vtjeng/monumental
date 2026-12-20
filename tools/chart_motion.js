@@ -7,7 +7,7 @@
  try{
   // Use the real planned words. A zero angle is intentional on the open
   // sea, while narrows and rivers follow their geographic direction.
-  switchView('java',true);
+  switchView('java',false);
   // These tests jump between widely separated scales without a frame
   // for idle work. Inspect the complete layout in its normal priority order.
   sheet.layout.extend(5000);
@@ -46,7 +46,7 @@
     check(strokes===32,'missing compass lines')
    }
   }finally{segment=pen}
-  switchView('all',true);
+  switchView('all',false);
   // A survey cut must leave no stroke. Test all four cuts on a dark
   // field, including the long horizontal one across northern Australia.
   c.save();
@@ -143,10 +143,10 @@
   }
   let faded=0,observations=0,largest=0;
   for(const view of ['java','yogya']){
-   seen=new Map();switchView(view,true);
+   seen=new Map();switchView(view,false);
    const cam=sheet,zoom=cam.z,frames=[];
    for(let i=0;i<=160;i++){
-    const z=view==='java'?4.5:zoom*1.005**i;
+    const z=view==='java'?zoom*4.5:zoom*1.005**i;
     const x=110.354+(view==='java'?(i-80)*2/(cam.base*z):0);
     const next=frameAt(cam,x,-7.765,z);
     const prev=frames.at(-1);
@@ -176,7 +176,7 @@
    // Reverse the very same gesture. No dependence on which label was
    // visible last, including at the halfway point of a fade.
    for(let i=159;i>=0;i-=3){
-    const z=view==='java'?4.5:zoom*1.005**i;
+    const z=view==='java'?zoom*4.5:zoom*1.005**i;
     const x=110.354+(view==='java'?(i-80)*2/(cam.base*z):0);
     const back=frameAt(cam,x,-7.765,z);
     check(frames[i].size===back.size&&[...back].every(([k,v])=>v.alpha===frames[i].get(k)?.alpha),
@@ -186,7 +186,7 @@
   check(observations>1200&&faded>30,'motion path missed towns or intermediate opacity');
   Object.assign(results,{observations,faded,largest:+largest.toFixed(3)});
   let wobble=0,prior;
-  switchView('all',true);
+  switchView('all',false);
   for(let i=0;i<=20;i++){
    const here=frameAt(sheet,111.5,-5,1.02+.005*(i%2));
    if(prior)for(const key of new Set([...here.keys(),...prior.keys()])){
@@ -199,7 +199,7 @@
   const counts=new Map([400,900,1800,3200,5000].map(s=>[s,[]]));
   let captions=0;
   for(const view of ['all','java']){
-   switchView(view,true);
+   switchView(view,false);
    sheet.layout.extend(5000);
    const cam=sheet;
    for(const site of sites.filter(s=>s.isInset===(view==='java'))){
@@ -229,6 +229,6 @@
   return results
  }finally{
   ({inscribe,paintLand,glaze,profile}=original);c.stroke=original.stroke;
-  switchView('all',true);cameras.clear()
+  switchView('all',false)
  }
 }
