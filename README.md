@@ -1,29 +1,55 @@
-# Monumental India
+# An Atlas of Monuments
 
-[Open the atlas](https://monumental-india.vtjeng.com/) · [Visit Ellora](https://monumental-india.vtjeng.com/#ellora-kailasa-temple) · [Social card](dist/social-card.png)
+[Contents](https://monumental.vtjeng.com/) · [India](https://monumental.vtjeng.com/india/) · [Indonesia](https://monumental.vtjeng.com/indonesia/)
+
+Each volume pairs fifty monuments with a map inspired by a different cartographic tradition. AI generated the rankings and descriptions. Each entry links to further reading.
+
+[![Two map details from the atlas](series/social-card.png)](https://monumental.vtjeng.com/)
+
+## Run the collection
+
+Run `npm run build` and `python3 -m http.server 8000 --directory public`, then open <http://localhost:8000/>. No API key is needed.
+
+The contents page lives in `series/`. The original India atlas remains independently runnable in `dist/`. The build places it at `/india/` and stages `indonesia/` at `/indonesia/`. Both volumes share the reader, typography, image viewer, touch navigation, search, link handling and filters from `dist/`. The allowlist in `tools/stage.mjs` keeps the data and map renderer specific to each country. A new volume needs its own entry page, map, site records, credited plates, social card and build entry. Add it to the contents page and test its links before publishing.
+
+Run `npm test` for the data and layout checks. After installing the Python requirements and Chromium, run `python tools/volumes.py` for the staged navigation, all 50 Indonesian pins at five sizes, image viewer, keyboard, filters and clipboard checks. Use `--refresh` to regenerate the map details and social images with ImageMagick. The optional `CHROMIUM` variable selects a local executable.
+
+## Volume II · Monumental Indonesia
+
+[Visit Borobudur](https://monumental.vtjeng.com/indonesia/#borobudur) · [Social card](indonesia/social-card.png)
+
+The map borrows green coastlines, a compass rose and coastal profiles from [Utrecht’s Bugis sea chart](https://www.uu.nl/en/special-collections/the-treasury/maps-and-atlases/buginese-nautical-chart). It uses modern geography. The lower chart enlarges Java and Bali, which together account for 41 of the 50 structures. Each chart has its own camera. Drag, wheel or pinch in either chart, or open the Java and Yogyakarta views. Selecting a monument leaves the map stationary.
+
+- The ranking, descriptions, approximate positions and reference links come from [Indonesia before 1800](https://indonesia-before-1800-atlas.grey-otter-8644.chatgpt.site/). Towns are selected from its GeoNames data, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Land and rivers come from [Natural Earth](https://www.naturalearthdata.com/). To rebuild the clipped, simplified map with pyshp and Shapely 2, run `python tools/archipelago.py DIRECTORY` with the extracted 1:10m admin 0 countries and rivers/lake centerlines shapefiles.
+- [Image credits and licences](indonesia/photographs.js) also appear beside each image. The images are resized and converted to WebP. Preserve their individual terms. In particular, the Sendang Duwur photograph by Panggah Ardiyansyah is [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The cover painting by G. B. Hooijer is in the public domain.
+
+## Volume I · Monumental India
+
+[Open the atlas](https://monumental.vtjeng.com/india/) · [Visit Ellora](https://monumental.vtjeng.com/india/#ellora-kailasa-temple) · [Social card](dist/social-card.png)
 
 Fifty Hindu, Buddhist and Jain monuments built largely before 1500. A visitor can follow a sculpted procession at Sanchi, look for the painted bodhisattvas of Ajanta or see how the builders of Kailasa cut a temple out of a cliff. The ranking gives architectural invention, artistic merit and religious history priority over ease of travel and geographic coverage.
 
-## Using the atlas
+### Using the atlas
 
 - Select a number or an index entry to open its notes. The map stays in place. **Centre on map** brings the pin into view.
 - Zoom with the wheel, pinch or use **+** and **−**. Press **0** with the map focused to fit India.
 - Filter by tradition, search by name or place, and swipe between entries on a phone.
-- **Copy link** shares a particular monument. A URL such as [the western Himalaya](https://monumental-india.vtjeng.com/?view=32.65,77.5,6.5) can also supply latitude, longitude and zoom.
+- **Copy link** shares a particular monument. A URL such as [the western Himalaya](https://monumental.vtjeng.com/india/?view=32.65,77.5,6.5) can also supply latitude, longitude and zoom.
 
-## Views
+### Views
 
 | Full atlas | Himalayan relief | Mobile entry |
 | --- | --- | --- |
 | [![Overview of India](dist/demo/atlas.jpg)](dist/demo/atlas.jpg) | [![Ladakh and Himachal Pradesh](dist/demo/mountain-detail.jpg)](dist/demo/mountain-detail.jpg) | [![Kailasa Temple on a phone](dist/demo/mobile-entry.jpg)](dist/demo/mobile-entry.jpg) |
 
-## Run locally
+### Run India independently
 
-Serve the checked-in static files with `python3 -m http.server 8000 --directory dist` and open <http://localhost:8000/>. No API key or build step is needed. Cloudflare Workers Builds publishes the atlas at [monumental-india.vtjeng.com](https://monumental-india.vtjeng.com/).
+Serve the checked-in static files with `python3 -m http.server 8000 --directory dist` and open <http://localhost:8000/>. No API key or build step is needed. Cloudflare Workers Builds publishes the atlas at [monumental-india.vtjeng.com](https://monumental.vtjeng.com/india/).
 
 Run the node checks from the repository root with `for test in tests/*.cjs; do node "$test" || exit 1; done`. The optional timing and clutter comparisons in `tests/bench.sh` need an earlier Git revision containing the full atlas.
 
-## Cartography and sources
+### Cartography and sources
 
 The lettering and washes take their cues from the 1909 *Imperial Gazetteer of India*. The borders and place names are modern. The equidistant conic projection uses standard parallels at 12° and 32° N. [Edward Stanford’s 1901 India North](https://www.davidrumsey.com/luna/servlet/detail/RUMSEY~8~1~34290~1171205%3AIndia-North-) shows the period convention for hachures.
 
@@ -33,12 +59,12 @@ The lettering and washes take their cues from the 1909 *Imperial Gazetteer of In
 - The engravings come from James Fergusson’s [History of Indian and Eastern Architecture](https://www.gutenberg.org/ebooks/61178) (1891). The 26 photographs have individual attribution, source and rights statements in [the photograph catalogue](dist/photographs.js) and beside each illustration. Retain the original credits and applicable licence terms when reusing images.
 - [Fonts and their licences](dist/fonts/) accompany the site. The title uses Source Serif 4. The province capitals are drawn from the historical plates.
 
-## Refresh the previews
+### Refresh India previews
 
-The three README images live in `dist/demo/` and are served at `/demo/`. The card is served at `/social-card.png`. After a visible change install the versions in `tools/requirements.txt`, install Chromium with `python3 -m playwright install chromium`, and install Inkscape and ImageMagick. Run `python3 tools/captures.py --refresh` from the repository root. Review the results before committing them. Run `python3 tools/captures.py` to compare against the committed views without overwriting them. The script starts and stops its own static server.
+The three README images live in `dist/demo/` and are served at `/india/demo/`. The card is served at `/india/social-card.png`. After a visible change install the versions in `tools/requirements.txt`, install Chromium with `python3 -m playwright install chromium`, and install Inkscape and ImageMagick. Run `python3 tools/captures.py --refresh` from the repository root. Review the results before committing them. Run `python3 tools/captures.py` to compare against the committed views without overwriting them. The script starts and stops its own static server.
 
 ## Deployment
 
 Cloudflare watches this repository from its root. Pushes to `main` run `npm run build` and `npx wrangler deploy`. Other branches use `npm run build` and `npx wrangler preview` for isolated public previews. GitHub Actions runs the atlas and screenshot checks separately.
 
-The production hostname is defined in `wrangler.jsonc`. To check a release locally, use Node 22 or newer and run `npm ci`, `npm test`, `npm run build` and `npx wrangler deploy --dry-run`. The build stages only browser assets from `dist/` into `public/`. Keep source, credentials and build tools outside those directories.
+The production hostname is defined in `wrangler.jsonc`. To check a release locally, use Node 22 or newer and run `npm ci`, `npm test`, `npm run build` and `npx wrangler deploy --dry-run`. The build stages only browser assets from the three source directories into `public/`. Keep source, credentials and build tools outside those directories.

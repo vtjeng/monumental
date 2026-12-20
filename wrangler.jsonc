@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-16",
   "assets": { "directory": "./public" },
   "routes": [
-    { "pattern": "monumental-india.vtjeng.com", "custom_domain": true }
+    { "pattern": "monumental.vtjeng.com", "custom_domain": true }
   ],
   "workers_dev": false,
   "preview_urls": true,

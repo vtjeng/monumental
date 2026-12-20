@@ -18,7 +18,7 @@ function illustration(s){
  if(!ref)return null;
  const {width,height,caption}=ref;
  return {width,height,caption,ref,rank:s.num,
-  small:'plates/small/photo-'+s.num+'.webp',src:'plates/photo-'+s.num+'.webp'}
+  small:(ref.single?'plates/photo-':'plates/small/photo-')+s.num+'.webp',src:'plates/photo-'+s.num+'.webp'}
 }
 function sourceLink(url,text){
  const a=document.createElement('a');
@@ -29,9 +29,9 @@ function sourceLink(url,text){
 function photoCredit(p,full){
  const credit=document.createElement('span'),ref=p.ref;
  credit.className='photo-credit';
- const photo=sourceLink(ref.url,ref.author==='Unknown photographer'?'Source photograph':'Photo by '+ref.author);
- photo.setAttribute('aria-label',photo.textContent+' — original photograph on Wikimedia Commons (new tab)');
- photo.title='Original photograph on Wikimedia Commons';
+ const photo=sourceLink(ref.url,ref.single?ref.author:ref.author==='Unknown photographer'?'Source photograph':'Photo by '+ref.author);
+ photo.title=ref.single?'View the original image':'Original photograph on Wikimedia Commons';
+ photo.setAttribute('aria-label',photo.textContent+' — '+photo.title+' (new tab)');
  credit.append(photo,' · ',sourceLink(ref.licenseUrl,ref.license));
  if(ref.crop)credit.append(' · Cropped');
  if(full&&ref.via){

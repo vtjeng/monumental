@@ -173,10 +173,10 @@ function select(s,focus=false){
  const photos='https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(s.alias);
  const title='<div class="kind" data-f="'+s.faith+'"><span class="number">'+s.num+'</span>'+faithMark(s.faith)+faiths[s.faith]+'<i></i></div><h2 id="monument">'+s.name+'</h2><div class="location">'+s.town+' · '+s.state+'</div>';
  const dates='<div class="dates"><strong>'+s.date+'</strong><span>'+s.period+'</span></div>';
- const links='<div class="links"><a href="'+s.url+'" target="_blank" rel="noopener">'+s.sourceName+'</a><a href="'+photos+'" target="_blank" rel="noopener">Photographs</a></div><span class="coords">'+s.lat.toFixed(4)+'° N &nbsp; '+s.lon.toFixed(4)+'° E</span>';
+ const links='<div class="links"><a href="'+s.url+'" target="_blank" rel="noopener">'+s.sourceName+'</a><a href="'+photos+'" target="_blank" rel="noopener">Photographs</a></div><span class="coords">'+Math.abs(s.lat).toFixed(4)+'° '+(s.lat<0?'S':'N')+' &nbsp; '+Math.abs(s.lon).toFixed(4)+'° '+(s.lon<0?'W':'E')+'</span>';
  const old=$('#entry .page'),pane=document.createElement('div');
  pane.className='page';pane.tabIndex=0;pane.setAttribute('aria-labelledby','monument');
- pane.innerHTML=title+dates+'<div class="notes"><div><p>'+s.why+'</p><h3>What to look for</h3><p>'+s.look+'</p></div></div>'+links;
+ pane.innerHTML=title+dates+'<div class="notes"><div><p>'+s.why+'</p>'+(s.look?'<h3>What to look for</h3><p>'+s.look+'</p>':'')+'</div></div>'+links;
  if(typeof shareEntry==="function")shareEntry(s,pane);
  const focused=document.activeElement,wasReading=old.contains(focused);
  edges.unobserve(old);old.replaceWith(pane);
@@ -201,3 +201,4 @@ function back(){
  if(lastFocus?.getClientRects().length)lastFocus.focus({preventScroll:true});
  else search.focus({preventScroll:true})
 }
+function placeholder(){search.placeholder=search.clientWidth<185?'Search':'Find a monument or place'}
