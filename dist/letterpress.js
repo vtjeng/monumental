@@ -48,8 +48,8 @@ const smallRegions=[
  ['Puducherry',6.6,0,[435.94,773.9,-15.82,3.4,.96]],
  ['Dadra and Nagar Haveli and Daman and Diu',6.45,0,[259.31,499.86,.06,5,1.65,'DADRA & NAGAR|HAVELI &|DAMAN & DIU']]
 ];
-const faces={cap:'AtlasTitle',city:'AtlasRoman',town:'AtlasSmall',italic:'AtlasSloped',country:'AtlasTerritory'};
-const fontLoads=Object.values(faces).map(f=>'13px '+f);
+const faces={cap:'AtlasBold',city:'AtlasBold',town:'AtlasRoman',italic:'AtlasSloped',country:'AtlasRoman'};
+const fontLoads=Array.from(new Set(Object.values(faces)),f=>'13px '+f);
 const fadeIn=t=>t<0?0:t>1?1:t*t*(3-2*t);
 const maxT=24/inkRatio(24);
 // The frame and its fixed controls move only on resize or fold. Keep
@@ -542,7 +542,7 @@ function composeNames(inBatches=false){
   // GeoNames is ordered by population within the first spacing pass.
   // Keep the larger district towns distinct from the background villages.
   const cuts=[{fs:11.1,font:fontOf('town',11.1),dot:1.28,fill:'#3c3530'},
-              {fs:10.25,font:'10.25px Source,serif',dot:.95,fill:'#605448'}];
+              {fs:10.25,font:fontOf('town',10.25),dot:.95,fill:'#605448'}];
   for(const cut of cuts){
    if(!localWidths.has(cut.font))localWidths.set(cut.font,new Float32Array(localTowns.length));
   }
@@ -665,8 +665,10 @@ function inkWord(item){
  if(font)g.font=font;
  for(const outline of [true,false]){
   if(outline&&!item.halo)continue;
-  g.strokeStyle='#fffbedce';g.lineWidth=item.halo||1;
-  const text=(s,y=0)=>outline?g.strokeText(s,0,y):g.fillText(s,0,y);
+  // At the smallest scale, a little extra ink keeps hairlines intact.
+  const weight=font?.includes('AtlasSloped') ? .30 : .18;
+  g.strokeStyle=outline?'#fffbedce':item.fill;g.lineWidth=outline?item.halo:weight;
+  const text=(s,y=0)=>{g.strokeText(s,0,y);if(!outline)g.fillText(s,0,y)};
   if(points){
    for(const [ch,x,y,r] of points){
     g.save();g.translate(x,y);g.rotate(r);
@@ -684,6 +686,9 @@ function inkWord(item){
  item.bitmap=bitmap;item.W0=bitmap.width/q;item.H0=bitmap.height/q
 }
 function printNames(){
+ // Downsample the engraved strokes with a wider kernel. Bilinear sampling
+ // drops parts of thin serifs on 1× screens when reducing the 3× type.
+ c.imageSmoothingQuality='high';
  const t=level/ratio,blocks=mapBlocks();
  for(const item of words){
   if(item.t>t)break;

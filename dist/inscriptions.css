@@ -1,8 +1,6 @@
-@font-face{font-family:AtlasTitle;src:url(fonts/burg.woff2)}
-@font-face{font-family:AtlasRoman;src:url(fonts/city.woff2)}
-@font-face{font-family:AtlasSmall;src:url(fonts/town.woff2)}
-@font-face{font-family:AtlasSloped;src:url(fonts/village.woff2)}
-@font-face{font-family:AtlasTerritory;src:url(fonts/country.woff2)}
+@font-face{font-family:AtlasBold;src:url(fonts/OSTbold.woff2)}
+@font-face{font-family:AtlasRoman;src:url(fonts/OST.woff2)}
+@font-face{font-family:AtlasSloped;src:url(fonts/OSTitalic.woff2)}
 /* Leave the index intact when the frame zooms. */
 main:has(#map.fold:not(.compact)) .shortTitle{display:none}
 main:has(#map.fold:not(.compact)) .folio{display:block}

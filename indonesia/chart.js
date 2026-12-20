@@ -26,10 +26,31 @@ const ranges=[
 function segment(x,y,u,v,color,width=1){
  c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=width;c.stroke()
 }
-function textAt(label,x,y,font,color=ink,halo=3){
- c.font=font;c.textAlign='center';c.textBaseline='middle';
- if(halo){c.lineWidth=halo;c.strokeStyle=paper+'dc';c.strokeText(label,x,y)}
- c.fillStyle=color;c.fillText(label,x,y)
+// Set names by ink bounds. The hand has long swashes and an asymmetric
+// baseline, so the advance width alone would clip letters at the neatline.
+const hand=size=>size+'px ChartHand, serif';
+const note=size=>size+'px ChartNote, serif';
+function lettering(label,font,angle=0){
+ c.font=font;c.textAlign='left';c.textBaseline='alphabetic';
+ const m=c.measureText(label);
+ const left=m.actualBoundingBoxLeft,right=m.actualBoundingBoxRight;
+ const top=m.actualBoundingBoxAscent,bottom=m.actualBoundingBoxDescent;
+ const width=(left+right)/2,height=(top+bottom)/2;
+ const sin=Math.abs(Math.sin(angle)),cos=Math.abs(Math.cos(angle));
+ return {label,font,angle,x:(left-right)/2,y:(top-bottom)/2,
+  a:width*cos+height*sin+2,b:width*sin+height*cos+2}
+}
+function inscribe(word,x,y,color=ink,halo=2){
+ c.save();c.translate(x,y);c.rotate(word.angle);
+ c.font=word.font;c.textAlign='left';c.textBaseline='alphabetic';
+ c.lineJoin='round';c.lineWidth=halo;c.strokeStyle=paper+'de';
+ c.strokeText(word.label,word.x,word.y);
+ c.fillStyle=color;c.fillText(word.label,word.x,word.y);c.restore()
+}
+function fitWord(p,rects,word,x,y,color){
+ const {a,b}=word;
+ if(x-a<p.left+2||x+a>p.right-2||y-b<p.top+2||y+b>p.bottom-2||collides(rects,x,y,a,b))return false;
+ rects.push([x-a,y-b,x+a,y+b]);inscribe(word,x,y,color);return true
 }
 function project(p,x,y){return [p.mx+(x-p.x)*p.s,p.my+(p.y-y)*p.s]}
 function visible(p,x,y,pad=0){return x>p.left+pad&&x<p.right-pad&&y>p.top+pad&&y<p.bottom-pad}
@@ -65,7 +86,7 @@ function paintLand(p){
  }
  c.restore()
 }
-function paintWater(p){
+function paintWater(p,rects=[]){
  const {left,right,top,bottom,s}=p;
  const [x,y]=!p.detail&&mode==='all'&&p.z===1?project(p,99,-8.8):[p.left+(right-left)*.15,top+(bottom-top)*.73];
  c.fillStyle=paper;c.fillRect(left,top,right-left,bottom-top);
@@ -80,64 +101,67 @@ function paintWater(p){
   const [a,b]=project(p,line[i],line[i+1]);
   if(visible(p,a,b,3)){
    profile(a,b,Math.min(17,3.5+s*.092),Math.round(line[i]*100000));
-   if(s>250&&line[i]===110.44&&visible(p,a,b,32)){
-    textAt(line[i+1]===-7.54?'Merapi':'Merbabu',a,b-19,'italic 13px Source','#674733')
-   }
+   if(s>40)rects.push([a-8,b-5,a+8,b+4])
   }
  }
  if(!p.detail&&mode==='all'&&p.z===1){
   const [rx,ry]=project(p,99,-8.8);
-  if(h>=410)compass(rx,ry,Math.min(42,p.s*1.79));
+  if(h>=410){
+   const radius=Math.min(42,p.s*1.79);
+   compass(rx,ry,radius);rects.push([rx-radius,ry-1.65*radius,rx+radius,ry+radius])
+  }
   const [l,t]=project(p,104.9,-5.7),[r,b]=project(p,116.2,-9.15);
   c.strokeStyle=red;c.lineWidth=.9;c.setLineDash([4,2]);c.strokeRect(l,t,r-l,b-t);c.setLineDash([]);
-  if(w>620&&h>540)textAt('Java & Bali  ·  see below',(r+l)/2,b+11,'italic 13px Source',red)
+  if(w>620&&h>540)fitWord(p,rects,lettering('Java & Bali  ·  see below',note(14)),(r+l)/2,b+12,red)
  }
 }
 const labels=[
- ['SUMATRA',101,-.25,-.79],['KALIMANTAN',113.7,.15,0],['SULAWESI',121,-1.35,0],
- ['PAPUA',137.5,-4.9,0],['MALUKU',128,-1.2,0],['Laut Jawa',110.2,-4.65,0,1],
+ ['Sumatra',101,-.25,.79],['Kalimantan',113.7,.15,0],['Sulawesi',121,-1.35,0],
+ ['Papua',137.5,-4.9,0],['Maluku',128,-1.2,0],['Laut Jawa',110.2,-4.65,0,1],
  ['Samudra Hindia',103,-11.8,0,1],['Laut Banda',128,-6.55,0,1],
  ['Samudra Pasifik',136.15,4.7,0,1],['Laut Timor',126.8,-11.6,0,1],
  ['Selat Makassar',118.5,-1.05,-1.38,1],['Laut Sulawesi',122,3.3,0,1],
  ['Laut Arafura',136,-8.8,0,1],['Laut Cina Selatan',109,5.1,0,1],
- ['MALAYSIA',102.5,4.05,-.7,2],['FILIPINA',123.9,10.6,0,2],
- ['TIMOR LESTE',126,-8.92,0,2],['AUSTRALIA',134,-14.7,0,2],
- ['JAWA',107.82,-7.18,0,3],['BALI',115.18,-8.4,0,3],['Selat Sunda',105.65,-6.05,-1,1],
+ ['Malaysia',102.5,4.05,.7,2],['Filipina',123.9,10.6,0,2],
+ ['Timor Leste',126,-8.92,0,2],['Australia',134,-14.7,0,2],
+ ['Jawa',107.82,-7.18,0,3],['Bali',115.18,-8.4,0,3],['Selat Sunda',105.65,-6.05,-1,1],
  ['Selat Bali',114.49,-8.32,-1.35,1],['Laut Jawa',110.7,-5.96,0,4],['Samudra Hindia',108.8,-8.87,0,4]
 ];
 function collides(rects,x,y,a,b){
  return rects.some(([l,t,r,d])=>x+a>l&&x-a<r&&y+b>t&&y-b<d)
 }
 function paintWords(p,rects){
+ if(p.s>250){
+  for(const [name,lat] of [['Merapi',-7.54],['Merbabu',-7.46]]){
+   const [x,y]=project(p,110.44,lat);
+   if(visible(p,x,y))fitWord(p,rects,lettering(name,note(15)),x,y-19,'#674733')
+  }
+ }
  for(const [name,lon,lat,angle,kind] of labels){
-  if(!p.detail&&p.s<10&&kind!==1)continue;
-  if(!p.detail&&p.s<10&&lat< -10)continue;
+  if(!p.detail&&p.s<10&&(kind!==1||lat< -10))continue;
   if(!p.detail&&p.s<40&&(name==='Selat Bali'||name==='Selat Sunda'))continue;
   if((kind>=3&&!p.detail)||(p.detail&&kind===1&&name==='Laut Jawa'))continue;
-  const sea=kind===1||kind===4,other=kind===2;
-  const size=Math.max(9,Math.min(sea?21:17,(p.detail?11+p.s*.045:8+p.s*.34))*(other?.75:1));
   const [x,y]=project(p,lon,lat);
-  const a=Math.abs(Math.cos(angle)*size*name.length*.33)+4,b=Math.abs(Math.sin(angle)*size*name.length*.31)+size*.55;
-  if(!visible(p,x,y,5)||x-a<p.left||x+a>p.right||collides(rects,x,y,a,b))continue;
-  rects.push([x-a,y-b,x+a,y+b]);c.save();c.translate(x,y);c.rotate(angle);
-  c.letterSpacing=sea?'1.4px':other?'1px':'1.8px';
-  textAt(name,0,0,(sea?'italic ':'')+size+'px '+(sea?'Source':'Standard'),sea?'#523b29':other?'#68533d':red,1.25);
-  c.restore()
+  if(!visible(p,x,y))continue;
+  const sea=kind===1||kind===4,other=kind===2;
+  const size=Math.round(Math.min(28,Math.max(18,p.detail?17+p.s*.075:13+p.s*.48)));
+  const font=other?note(Math.max(13,size*.67)):hand(sea?size:size+2);
+  const word=lettering(name,font,angle||(sea?-.07:-.035));
+  fitWord(p,rects,word,x,y,sea?'#473321':other?'#654a30':red)
  }
- for(const [name,lon,lat] of cities.slice(0,p.s>270?cities.length:Math.min(190,Math.floor(p.s*.97)))){
+ const count=p.s>270?cities.length:Math.min(190,Math.floor(p.s*.97));
+ for(const [name,lon,lat] of cities.slice(0,count)){
   const [x,y]=project(p,lon,lat);
   const important=p.s>110&&['Yogyakarta','Prambanan','Borobudur','Surabaya','Jakarta','Denpasar','Magelang'].includes(name);
   if(!visible(p,x,y,11)||(!important&&collides(rects,x,y,3,3)))continue;
-  const size=p.s<15?10:Math.min(15,11+p.s*.026),font='italic '+size+'px Source';
-  c.font=font;
-  const a=c.measureText(name).width/2+3;
-  const options=[[x,y-11],[x,y+11],[x+a+3,y],[x-a-3,y]];
-  if(important)for(const dy of [-21,21,-33,33])options.push([x,y+dy],[x+a+5,y+dy],[x-a-5,y+dy]);
+  const size=Math.round(Math.min(18,13+p.s*.035));
+  const word=lettering(name,note(size)),dx=word.a+4,dy=word.b+4;
+  const options=[[x,y-dy],[x,y+dy],[x+dx,y],[x-dx,y]];
+  if(important)for(const off of [-21,21,-33,33])options.push([x,y+off],[x+dx,y+off],[x-dx,y+off]);
   for(const [l,t] of options){
-   if(l-a<p.left||l+a>p.right||t-8<p.top||t+8>p.bottom||collides(rects,l,t,a,8))continue;
-   rects.push([l-a,t-8,l+a,t+8],[x-3,y-3,x+3,y+3]);
-   c.fillStyle=ink;c.beginPath();c.arc(x,y,2.2,0,7);c.fill();
-   textAt(name,l,t,font,ink,1.6);break
+   if(!fitWord(p,rects,word,l,t,ink))continue;
+   rects.push([x-3,y-3,x+3,y+3]);
+   c.fillStyle=ink;c.beginPath();c.arc(x,y,2,0,7);c.fill();break
   }
  }
 }
@@ -179,39 +203,38 @@ function placePins(p,rects){
  }
  for(const {X,Y} of used)rects.push([X-r,Y-r,X+r,Y+r])
 }
+let controls=[];
 function paint(p){
  const {top,bottom,left,right,detail}=p;
  const width=right-left,height=bottom-top;
  c.save();c.beginPath();c.rect(left,top,width,height);c.clip();
- paintWater(p);
- const rects=[];
- const title=detail?'JAVA & BALI':'MONUMENTAL INDONESIA';
- const cap=Math.min(25,Math.max(13,w*.024));
- const band=detail?(mode==='all'?32:0):mode==='all'&&h>=410?46:0;
- const y=top+(detail?18:66);
- if(band){
-  c.font='700 '+cap+'px Standard';
-  const wide=Math.max(c.measureText(title).width+cap*2,detail?130:210);
+ const rects=controls.slice();
+ paintWater(p,rects);
+ if(mode==='all'&&(detail||h>=410)){
+  const size=Math.round(Math.min(38,Math.max(25,w*.036)));
+  const title=lettering(detail?'Java & Bali':'Monumental Indonesia',hand(detail?size*.9:size));
+  const subtitle=detail?null:lettering('Fifty structures from before 1800',note(Math.max(13,size*.44)));
+  const half=Math.max(title.a,subtitle?.a||0)+6;
+  const start=detail?top+3:controls[0][3]+3;
+  const end=start+title.b*2+(subtitle?subtitle.b*2:0);
   const tx=w/2;
-  rects.push([tx-wide/2,y-band/2,tx+wide/2,y+band/2]);
-  // Leave a softly cleared patch for the heading on the finished sheet.
-  c.save();c.translate(tx,y);c.scale(wide*.66,band*.84);
+  rects.push([tx-half,start,tx+half,end]);
+  c.save();c.translate(tx,(start+end)/2);c.scale(half*1.45,(end-start)*.88);
   const fade=c.createRadialGradient(0,0,.48,0,0,1);
   fade.addColorStop(0,paper);fade.addColorStop(1,'#fffefa00');
   c.fillStyle=fade;c.fillRect(-1,-1,2,2);c.restore();
-  c.letterSpacing=(cap*.05)+'px';
-  textAt(title,tx,y-(detail?0:7),'700 '+cap+'px Standard',detail?red:ink,3);c.letterSpacing='0px';
-  if(!detail)textAt('Fifty structures from before 1800',tx,y+11,'italic '+Math.max(12,cap*.63)+'px Source',red,2)
+  inscribe(title,tx,start+title.b,detail?red:ink,3);
+  if(subtitle)inscribe(subtitle,tx,end-subtitle.b,red)
  }
- if(top===inset())rects.push([w/2-155,top,w/2+155,top+44]);
- rects.push([w-56,h-(w<=600?161:193),w,h]);
  const km=[1,2,5,10,20,50,100,200,500,1000].filter(v=>v/111*p.s<Math.min(120,w*.18)).pop();
  if(km&&(p.detail||mode!=='all'||w>530)){
   const len=km/111*p.s,l=left+12,b=bottom-18;
-  rects.push([left,b-18,l+len+8,bottom]);
+  const scale=lettering(km+' km',note(13));
+  const middle=Math.max(l+len/2,left+scale.a+4);
+  rects.push([left,b-22,Math.max(l+len+8,middle+scale.a),bottom]);
   segment(l,b,l+len,b,ink,1.2);
   for(let i=0;i<=4;i++)segment(l+len*i/4,b-4,l+len*i/4,b+1,ink,1);
-  textAt(km+' km',l+len/2,b-11,'11px Source')
+  inscribe(scale,middle,b-12)
  }
  placePins(p,rects);paintWords(p,rects);
  c.restore();c.lineWidth=1;c.strokeStyle=ink;c.strokeRect(left+.5,top+.5,width-1,height-1)
@@ -242,6 +265,13 @@ function updateZoom(){
 function measure(saved={panes,current}){
  hideTip();
  w=frame.clientWidth;h=frame.clientHeight;
+ // The tabs and zoom stack change size with the panel layout, even when
+ // two breakpoints happen to leave the same width for the chart.
+ const box=frame.getBoundingClientRect();
+ controls=['#views','.zoom','.map-actions'].map(selector=>{
+  const r=$(selector).getBoundingClientRect();
+  return [r.left-box.left-3,r.top-box.top-3,r.right-box.left+3,r.bottom-box.top+3]
+ });
  const dpr=Math.min(2.5,window.devicePixelRatio||1);
  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);c.setTransform(dpr,0,0,dpr,0,0);
  pinSize=Math.max(h<350?14:16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
@@ -336,7 +366,7 @@ frame.addEventListener('keydown',e=>{
 });
 document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>switchView(b.dataset.view,b.dataset.view===mode));
 document.addEventListener('DOMContentLoaded',async()=>{
- await Promise.allSettled(['13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
+ await Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  const centre=document.createElement('button');centre.id='centre';centre.setAttribute('aria-label','Centre on map');
  centre.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
  $('#entry nav .close').before(centre);
@@ -345,7 +375,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
   current=0;
   const p=panes[0];move(p,active.lon,active.lat,Math.min(1500,Math.max(300,w))/p.base)
  };
- new ResizeObserver(()=>{if(w!==frame.clientWidth||h!==frame.clientHeight)measure()}).observe(frame);
+ const resize=new ResizeObserver(()=>measure());
+ for(const el of [frame,$('#views'),$('.zoom')])resize.observe(el);
  if(returning?.view){
   cameras.set(returning.view.mode,returning.view);
   switchView(returning.view.mode)
