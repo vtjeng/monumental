@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node tools/stage.mjs",
+    "pretest": "npm run build",
     "test": "for test in tests/*.cjs; do node \"$test\" || exit 1; done"
   },
   "devDependencies": {

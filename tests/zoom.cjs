@@ -1,6 +1,6 @@
 // Both volumes must wait out future collisions, even during a clear spell.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const {reservations,reveal}=new Function(fs.readFileSync('dist/zoom.js','utf8')+
+const {reservations,reveal}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
  ';return {reservations,reveal}')();
 const {reserve,clearFrom}=reservations(1,24);
 const box=(x,dx)=>({x,y:0,dx,dy:0,rx:1,ry:1});

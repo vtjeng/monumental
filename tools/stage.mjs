@@ -17,22 +17,24 @@ function check(root, dir = root) {
       'Unexpected asset or symlink at ' + path);
   }
 }
-for (const dir of ['dist','series','indonesia']) {
+const volumes = ['india','indonesia'];
+check('shared');
+for (const dir of ['series',...volumes]) {
   check(dir);
   assert(lstatSync(dir+'/index.html').isFile());
 }
+for (const name of readdirSync('shared')) {
+  for (const volume of volumes) {
+    assert(!existsSync(volume+'/'+name), 'Cannot shadow shared resource '+volume+'/'+name);
+  }
+}
 rmSync('public', { recursive: true, force: true });
 cpSync('series','public',{recursive:true});
-cpSync('dist','public/india',{recursive:true});
-cpSync('indonesia','public/indonesia',{recursive:true});
-// Keep India runnable in place for the historical rendering tests.
-// Every edition receives exactly the same reader, typography and controls.
-for (const name of ['fonts','mark.svg','atlas.css','inscriptions.css','revised.css',
-                    'illustrations.css','illustrations.js','reader.js','share.js','zoom.js','controls.js','splitter.js','swipe.js']) {
-  assert(!existsSync('indonesia/'+name), 'Cannot shadow shared resource '+name);
-  cpSync('dist/'+name,'public/indonesia/'+name,{recursive:true});
+for (const volume of volumes) {
+  cpSync('shared','public/'+volume,{recursive:true});
+  cpSync(volume,'public/'+volume,{recursive:true});
 }
-cpSync('dist/mark.svg','public/mark.svg');
+cpSync('shared/mark.svg','public/mark.svg');
 for(const name of ['favicon.png','apple-touch-icon.png']){
   cpSync('series/'+name,'public/indonesia/'+name);
 }

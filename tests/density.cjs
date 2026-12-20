@@ -3,7 +3,7 @@
 // for edge-based map load. This is a relative contrast measure for our
 // linework alone. The browser test in bench.html?clutter includes labels.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const src=['geometry','monuments','terrain','map'].map(f=>fs.readFileSync('dist/'+f+'.js','utf8')).join('\n');
+const src=['geometry','monuments','terrain','map'].map(f=>fs.readFileSync('india/'+f+'.js','utf8')).join('\n');
 function measure(){
  const centres=[...sites.map(s=>[s.lon,s.lat]),...cities.slice(0,22).map(c=>c.slice(1,3))].map(p=>conic(...p));
  const N=128,grey=new Float32Array(N*N);

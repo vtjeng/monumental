@@ -4,9 +4,16 @@
 set -eu
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-cp -R dist/. "$dir/"
+cp -R shared/. india/. "$dir/"
 mkdir "$dir/baseline"
-git archive "${1:-HEAD^}" dist | tar -x --strip-components=1 -C "$dir/baseline"
+revision=${1:-HEAD^}
+# The old benchmark baseline can predate the split into two source trees.
+if git cat-file -e "$revision:india/index.html" 2>/dev/null; then
+ set -- india shared
+else
+ set -- dist
+fi
+git archive "$revision" "$@" | tar -x --strip-components=1 -C "$dir/baseline"
 for path in "$dir" "$dir/baseline";do
  cat tests/positions.js tests/clutter.js >"$path/positions.js"
  sed 's#<script defer src="atlas.js"></script>#&<script defer src="positions.js"></script>#' "$path/index.html" >"$path/measure.html"

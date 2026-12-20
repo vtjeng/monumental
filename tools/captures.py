@@ -12,7 +12,7 @@ import subprocess
 parser=ArgumentParser()
 parser.add_argument('--refresh',action='store_true')
 args=parser.parse_args()
-demo=Path('dist/demo')
+demo=Path('india/demo')
 out=Path('test-results')
 out.mkdir(exist_ok=True)
 scenes={'atlas':('',1360,860),'mountain-detail':('?view=32.65,77.5,6.5',1360,860),'mobile-entry':('',390,844)}
@@ -85,9 +85,10 @@ def capture(browser,name,query,w,h,folder):
     page.close()
     return Image.open(frame).convert('RGB')
 
-server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory='dist'))
+subprocess.run(['node','tools/stage.mjs'],check=True)
+server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory='public'))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-url=f'http://127.0.0.1:{server.server_port}/'
+url=f'http://127.0.0.1:{server.server_port}/india/'
 failed=[]
 try:
     with TemporaryDirectory() as tmp, sync_playwright() as pw:

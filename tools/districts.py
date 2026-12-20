@@ -5,7 +5,7 @@ import collections, json, re, subprocess, sys, zipfile
 from pathlib import Path
 from osgeo import ogr
 ogr.UseExceptions()
-out=Path('dist')
+out=Path('india')
 def known():
     cities=(out/'map.js').read_text().split('const cities=')[1].split('];')[0]
     code=(out/'towns.js').read_text()+'\nconst cities='+cities+'];'

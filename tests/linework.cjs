@@ -1,6 +1,6 @@
 // Geometry and camera regression checks. Run from the checkout with Node.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const read=name=>fs.readFileSync('dist/'+name+'.js','utf8');
+const read=name=>fs.readFileSync('india/'+name+'.js','utf8');
 const src=['geometry','monuments','terrain','map'].map(read).join('\n')+
  '\n'+read('atlas').split('const centreButton=')[0];
 function check(){

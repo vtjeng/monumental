@@ -2,7 +2,7 @@
 // and the local rendering path can be checked without clock assumptions.
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const src=['map','atlas'].map(name=>{
- const s=fs.readFileSync('dist/'+name+'.js','utf8');
+ const s=fs.readFileSync('india/'+name+'.js','utf8');
  return name==='map'?s.slice(0,s.indexOf('function queueDraw')):s.slice(0,s.indexOf('const centreButton='))
 }).join('\n');
 function check(){

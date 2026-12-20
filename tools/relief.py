@@ -46,5 +46,5 @@ for pos in np.flatnonzero(strength>.085):
     out.extend([skip, round(angle.flat[pos]*128/math.pi)%256,round(strength.flat[pos]*255)])
     prev=pos
 data=base64.b64encode(out).decode()
-Path('dist/slopes.js').write_text("// GeoNames IN, CC BY 4.0. Rebuild with tools/relief.py.\nconst slopes='"+data+"';\n")
+Path('india/slopes.js').write_text("// GeoNames IN, CC BY 4.0. Rebuild with tools/relief.py.\nconst slopes='"+data+"';\n")
 print('Slope samples:',np.sum(strength>.085),'packed bytes:',len(data))
