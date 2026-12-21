@@ -6,6 +6,7 @@ india 1360 93.8942,7.0083 Campbell Bay 2=coast max=coast
 india 390 93.8942,7.0083 Campbell Bay 2=coast max=coast
 india 390 96.1489,29.1563 Bruini max=mountain
 indonesia 1360 123.0492,-10.7263 Baa 1=coast
+indonesia 1360 131.0333,0.3833 Imbik Kuan 2=coast
 indonesia 390 100.2955,0.8646 Pasir Pengaraian 0.5=river
 indonesia 390 103.6687,-1.47599 Candi Tinggi, Muaro Jambi max=lake
 indonesia 390 108.3435,4.0153 Tanjung 1=coast

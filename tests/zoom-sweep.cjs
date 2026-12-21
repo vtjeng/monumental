@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {drawSymbol,reveal}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
  ';return {drawSymbol,reveal}')();
-const sweep=new Function(fs.readFileSync('tools/zoom_sweep.js','utf8')+';return zoomSweep')();
+const {zoomSweep:sweep,checkSettlementLabels:checkLabels}=new Function(
+ fs.readFileSync('tools/zoom_sweep.js','utf8')+';return {zoomSweep,checkSettlementLabels}')();
 
 // Two towns share a name. One retires before the other appears.
 const west='Town at 1,2',east='Town at 3,4';
@@ -89,3 +90,17 @@ assert.throws(()=>sweep(4,(z,mark)=>{
  last=z
 }),/reversal/);
 console.log('Zoom sweep checks visibility, motion, changes of form and reversal');
+
+// A long name can have a distant centre but sit close to its dot.
+// With 12px type, allow up to 8px between the dot and the name.
+const label={name:'West',x:0,y:0,r:2,cx:46,cy:0,hw:40,hh:5,em:12};
+const other={...label,name:'East',x:96,cx:142};
+assert.equal(checkLabels([other,label]).checked,2);
+assert.throws(()=>checkLabels([{...label,cx:41}]),/label gap/);
+assert.throws(()=>checkLabels([{...label,cx:51}]),/label gap/);
+assert.throws(()=>checkLabels([{...label,cx:48,cy:12}]),/label gap/);
+assert.throws(()=>checkLabels([label,{...other,x:91,leader:true}]),/West.*East/);
+assert.throws(()=>checkLabels([label,{...other,x:92,leader:true}]),/West.*East/);
+assert.equal(checkLabels([label,{...other,cx:165,leader:true}]).checked,1);
+assert.throws(()=>checkLabels([]),/No settlement/);
+console.log('Settlement label distance and association passed');

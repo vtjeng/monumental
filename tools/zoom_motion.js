@@ -4,7 +4,8 @@
 // features. The adapters depend on the drawing engines, never the volume.
 ()=>{
  const noop=()=>{};
- let mark;
+ let mark,closest;
+ const towns=new Map();
  const pins=new Set(),labels=new Set(),lines=new Set(),symbols=new Set();
  // Each planned label owns a single range. Catch a second range even
  // when the entire gap would fit between two sampled scales.
@@ -24,8 +25,10 @@
  }
  // Both engines draw the symbol and the lettering from the same plan.
  // Subtract the projected site to measure only motion relative to it.
- function lettering(anchorX,anchorY){
+ function lettering(anchorX,anchorY,bounds){
+  let symbol;
   drawSymbol=(ctx,item,x,y,size,paint,weight=1)=>{
+   if(closest&&weight&&ctx.globalAlpha>=.5)symbol={item,x,y,r:size};
    mark.symbol(names.get(item),paint.name,ctx.globalAlpha,x-anchorX(item),y-anchorY(item),size,weight)
   };
   c.drawImage=(item,x,y,width,height)=>{
@@ -36,6 +39,12 @@
    }
    labels.add(id);
    x+=width/2;y+=height/2;
+   // Both renderers draw the dot immediately before its name. Ignore
+   // transparent bitmap margins and measure in the same units as the dot.
+   if(closest&&symbol?.item===item&&!item.feature&&!item.peak){
+    towns.set(item,{...symbol,name:id,cx:x,cy:y,leader:item.leader,...bounds(item)});
+    symbol=null
+   }
    if(item.angle){const m=c.getTransform();x+=m.e;y+=m.f}
    mark(id,c.globalAlpha,x-anchorX(item),y-anchorY(item),width,height)
   }
@@ -43,7 +52,8 @@
  function chart(){
   sheet.layout.extend(chartLimit);
   const p={...sheet,x:0,y:0,mx:0,my:0,left:-Infinity,right:Infinity,top:-Infinity,bottom:Infinity};
-  lettering(item=>item.lon*p.s,item=>-item.lat*p.s);
+  lettering(item=>item.lon*p.s,item=>-item.lat*p.s,
+            ({word})=>({hw:word.width,hh:word.height,em:parseFloat(word.font)}));
   // Stand in for the cached lettering without allocating its canvas.
   inkStamp=item=>item;
   for(const item of p.names){
@@ -64,6 +74,7 @@
              stroke(path){path.alpha=this.globalAlpha;path.width=this.lineWidth*p.s;ink.add(path)}};
   return zoomSweep(chartLimit/p.base,(z,emit)=>{
    mark=emit;
+   closest=z===chartLimit/p.base;
    p.z=z;p.s=z*p.base;p.fixed=[];markers=[];
    placePins(p);
    for(const {s,X,Y} of markers)pin(s,X-s.lon*p.s,Y+s.lat*p.s,Number(s.button.style.opacity),pinSize);
@@ -85,7 +96,8 @@
   }
   c.fill=c.arc=c.beginPath=c.moveTo=c.lineTo=c.closePath=noop;
   c.resetTransform();
-  lettering(item=>item.x*level+tx,item=>item.y*level+ty);
+  lettering(item=>item.x*level+tx,item=>item.y*level+ty,
+            ({W,H,fs})=>({hw:W*ratio/2,hh:(H||fs)*ratio/2,em:fs*ratio}));
   const layers=new Map(penPaths().map((layer,i)=>[layer,(layer.network||'line')+' '+i]));
   ruleLines=(data,W,H,ox,oy,sx,sy,px,layer,path,tier,alpha)=>line(layers.get(layer),alpha/255,layer.width);
   const roads=new Map();
@@ -96,6 +108,7 @@
   };
   return zoomSweep(24,(z,emit)=>{
    mark=emit;
+   closest=z===24;
    level=layoutZoom=z;scale=base*z;ratio=inkRatio(z);
    movePins();
    for(const {s,x,y,X,Y} of markers)if(!s.button.hidden)pin(s,X-x,Y-y,1,pinBase*ratio);
@@ -110,5 +123,5 @@
  const result=typeof paintWords==='function'?chart():plate();
  if(!labels.size||!lines.size||pins.size!==sites.length)
   throw Error('Incomplete zoom sweep: '+[labels.size,lines.size,pins.size]);
- return {...result,labels:labels.size,lines:lines.size,pins:pins.size,symbols:symbols.size}
+ return {...result,spacing:checkSettlementLabels([...towns.values()]),labels:labels.size,lines:lines.size,pins:pins.size,symbols:symbols.size}
 }

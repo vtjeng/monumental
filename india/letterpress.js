@@ -161,7 +161,9 @@ function composeNames(inBatches=false){
   const sx=(important?.94:1)*(base<15?.92:base<22?.97:1),sy=important?.99:.94;
   const font=fontOf(face,fs),W=sizeOf(name,font)*sx,H=fs*sy;
   const dot=national?3.25:major?2.65:important?2.4:tier===1?1.95:1.42;
-  const dotBox=box(x,y,0,0,2*dot+1.15,2*dot+1.15);
+  // Leave more room for neighbouring dots than for the name’s own
+  // dot. A diagonal needs less clearance along each axis.
+  const dotBox=box(x,y,0,0,2*dot+2.5,2*dot+2.5);
   const start=Math.max(1,minScale/base,small&&important&&!major&&str.length>9?1.25:1);
   const on=startFor(dotBox,start);
   if(!important&&on>=maxT)return;
@@ -174,8 +176,9 @@ function composeNames(inBatches=false){
    if(n>0&&score<=n*(coast?.043:.08))break;
    for(let i=0;i<seq.length;i++){
     const d=seq[i],[u,v]=dir[d];
-    const dx=u*(W/2+dot+(tier<2?3:2)+n),dy=v*(H*.48+dot+1.6+(u?n*.54:n));
-    const b=box(x,y,dx,dy,W+2.2,H*.91+1.15);
+    const dx=u*(W/2+dot+(v?1:1.8)+n);
+    const dy=v*(H*.48+dot+(u?1:1.6)+(u?n*.54:n));
+    const b=box(x,y,dx,dy,W+2.2,H+.5);
     let t=startFor(b,first);
     if(t>=maxT)continue;
     if(t===1&&(x+dx-W/2<inset+2||x+dx+W/2>w-inset-2||y+dy-H/2<inset+2||y+dy+H/2>h-inset-2))t=1.03;
@@ -183,7 +186,7 @@ function composeNames(inBatches=false){
     const preference=(i<1?0:i<2?.095:.14+.037*i)+(candidates.length&&i>=candidates.length?.19:0);
     const cost=time+preference+n*(coast?.043:.08)+(u&&v?.033:0)+(str==='Mumbai'&&u!==-1?.8:0);
     if(cost>=score)continue;
-    score=cost;win={x,y,dx,dy,str:name,font,fs,sx,sy,W,H,b,t,dot,national,city:tier<2&&!regional,leader:n>3,secondary:tier>0&&!regional&&!(tier===1&&overviewTowns.has(str)),fill:tier>1?'#37312d':inks.place,halo:tier>1?1.25:1.8}
+    score=cost;win={x,y,dx,dy,str:name,font,fs,sx,sy,W,H,b,t,dot,national,city:tier<2&&!regional,leader:n>0,secondary:tier>0&&!regional&&!(tier===1&&overviewTowns.has(str)),fill:tier>1?'#37312d':inks.place,halo:tier>1?1.25:1.8}
    }
   }
   if(!win)return;

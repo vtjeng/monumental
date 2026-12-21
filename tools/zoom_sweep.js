@@ -89,3 +89,33 @@ function zoomSweep(limit,draw){
  for(let i=steps;i>=0;i--)frame(i,true);
  return {features:history.size,scales:scales.length,blendSamples:changes}
 }
+
+// Measure from the dot's edge to the nearest edge or corner of the
+// unpadded name. The limit allows extra room for diagonal placements.
+function checkSettlementLabels(towns){
+ const dots=towns.slice().sort((a,b)=>a.x-b.x);
+ let radius=0,checked=0,widest=0;
+ for(const dot of dots)radius=Math.max(radius,dot.r);
+ for(const [i,t] of dots.entries()){
+  // A leader explicitly connects a displaced name. Its dot can still
+  // compete with an unconnected name beside it.
+  if(t.leader)continue;
+  const gap=dot=>Math.hypot(Math.max(0,Math.abs(t.cx-dot.x)-t.hw),
+                            Math.max(0,Math.abs(t.cy-dot.y)-t.hh))-dot.r;
+  const own=gap(t);
+  if(!(t.em>0&&own>=0&&own<=t.em*2/3))
+   throw Error(t.name+' label gap '+own.toFixed(2)+'px outside 0–'+(t.em*2/3).toFixed(2)+'px');
+  checked++;
+  widest=Math.max(widest,own/t.em);
+  // Search only the strip in which another dot could be as close.
+  const reach=t.hw+own+radius;
+  for(const step of [-1,1])for(let j=i+step;dots[j];j+=step){
+   const other=dots[j];
+   if(Math.abs(other.x-t.cx)>reach)break;
+   if(gap(other)<=own)
+    throw Error(t.name+' label is no closer to its own dot than to '+other.name)
+  }
+ }
+ if(!checked)throw Error('No settlement names without leaders measured');
+ return {checked,widestEm:+widest.toFixed(3)}
+}

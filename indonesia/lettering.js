@@ -182,7 +182,7 @@ function planNames(p){
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);
   reserve(choice,start,end);
-  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,site,feature,
+  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,site,feature,leader:choice.leader,
               end:end===chartLimit?Infinity:end})
  }
  for(const plan of [p.plan,p.javaPlan]){
@@ -231,17 +231,27 @@ function planNames(p){
  // Earlier places have first choice of side. Keep small villages lighter
  // and admit them only as the area around them opens up.
  function town([name,lon,lat],first,rank){
-  const dot=[2.1,1.65,1.25][rank],pad=rank===2?8:1;
+  const dot=[2.1,1.65,1.25][rank];
   const point=block(lon,lat,0,0,dot+1,dot+1);
   const at=rank===0?Math.max(first,base):clearFrom(point,Math.max(first,base));
   if(at>=chartLimit)return;
-  const word=nameInk(name,note([base<24?17:18,15,13][rank])),a=word.a+pad,h=word.b+pad;
-  const choices=[[0,-h-3],[0,h+3],[a+3,0],[-a-3,0]];
-  if(rank<2){
-   for(const dy of [-18,18,-24,24])choices.push([a+3,dy],[-a-3,dy],[0,dy],[a*.52,dy],[-a*.52,dy])
-  }
-  if(rank<2||at<850)for(const u of [-1,1])for(const v of [-1,1])choices.push([u*(a+3),v*(h+2)]);
-  place(word,choices.map(([dx,dy])=>block(lon,lat,dx,dy,a,h)),at,inks.place[rank],{dot})
+  const word=nameInk(name,note([base<24?17:18,15,13][rank]));
+  // Keep the name close to its own dot. Reserve extra space around
+  // village names only when testing clearance from other features.
+  const x=word.a+4,y=word.b+4,pad=rank===2?8:1;
+  const choices=[[0,-y],[0,y],[x,0],[-x,0]];
+  // Crowded coasts need a wider choice for the cities on the opening chart.
+  if(rank===0){
+   const shift=(word.a+pad)*.52;
+   for(const dy of [-18,18,-24,24])choices.push([x,dy],[-x,dy],[0,dy],[shift,dy],[-shift,dy])
+  }else if(rank===1)for(const dy of [-y,y])choices.push([x*.52,dy],[-x*.52,dy]);
+  if(rank<2||at<850)for(const u of [-1,1])for(const v of [-1,1])choices.push([u*x,v*(y-1)]);
+  const boxes=choices.map(([dx,dy])=>{
+   const b=block(lon,lat,dx,dy,word.a+pad,word.b+pad);
+   if(rank===0&&Math.abs(dy)-word.height>10)b.leader=true;
+   return b
+  });
+  place(word,boxes,at,inks.place[rank],{dot})
  }
  const localScale=420,fineScale=1900;
  function landmark([name,lon,lat,feature='temple'],i,earliest=localScale){
@@ -351,6 +361,13 @@ function chartSign(ctx,item,x,y,r){
  ctx.restore()
 }
 function townDot(ctx,item,x,y,r){
+ if(item.leader){
+  const {dx,dy,word}=item;
+  const u=Math.sign(dx)*Math.max(0,Math.abs(dx)-word.width);
+  const v=dy-Math.sign(dy)*(word.height+2);
+  ctx.strokeStyle='#3a2c22aa';ctx.lineWidth=.65;
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+u,y+v);ctx.stroke()
+ }
  ctx.fillStyle=item.color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
 }
 function printWord(item,l,t,alpha){
