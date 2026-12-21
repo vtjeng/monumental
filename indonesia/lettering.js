@@ -275,13 +275,14 @@ function planNames(p){
  names.sort((a,b)=>a.start-b.start);
  return {names,extend}
 }
+function townDot(ctx,item,x,y,r){
+ ctx.fillStyle=item.color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
+}
 function printWord(item,l,t,alpha){
  if(alpha<.005)return;
  const {word,color,dot,dx,dy}=item;
  c.globalAlpha=alpha;
- if(dot){
-  c.fillStyle=color;c.beginPath();c.arc(l-dx,t-dy,dot,0,Math.PI*2);c.fill()
- }
+ if(dot)drawSymbol(c,item,l-dx,t-dy,dot,townDot);
  inscribe(word,l,t,color,2,item)
 }
 function paintWords(p){

@@ -673,6 +673,13 @@ function inkWord(item){
  }
  item.bitmap=bitmap;item.W0=bitmap.width/q;item.H0=bitmap.height/q
 }
+function townDot(ctx,item,x,y,r){
+ ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+ if(item.village){ctx.fillStyle=item.fill;ctx.fill();return}
+ ctx.lineWidth=ratio*(item.dot>1.6?1.14:.89);
+ ctx.strokeStyle=item.fill;ctx.fillStyle='#fffdef';ctx.fill();ctx.stroke();
+ if(item.national){ctx.beginPath();ctx.arc(x,y,1.27*ratio,0,Math.PI*2);ctx.fillStyle='#121619';ctx.fill()}
+}
 function printNames(){
  // Downsample the engraved strokes with a wider kernel. Bilinear sampling
  // drops parts of thin serifs on 1× screens when reducing the 3× type.
@@ -721,13 +728,7 @@ function printNames(){
     const r=item.dot*ratio;
     c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y+r*.78);c.lineTo(x-r,y+r*.78);c.closePath();
     c.fillStyle='#fffbed';c.fill();c.strokeStyle=item.fill;c.lineWidth=ratio;c.stroke()
-   }else if(item.village){
-    c.beginPath();c.arc(x,y,item.dot*ratio,0,Math.PI*2);c.fillStyle=item.fill;c.fill()
-   }else{
-    c.beginPath();c.arc(x,y,item.dot*ratio,0,Math.PI*2);c.lineWidth=ratio*(item.dot>1.6?1.14:.89);
-    c.strokeStyle=item.fill;c.fillStyle='#fffdef';c.fill();c.stroke();
-    if(item.national){c.beginPath();c.arc(x,y,1.27*ratio,0,Math.PI*2);c.fillStyle='#121619';c.fill()}
-   }
+   }else drawSymbol(c,item,x,y,item.dot*ratio,townDot)
   }
   if(!item.bitmap)inkWord(item);
   // Leave a little extra paper around city names on the national sheet.

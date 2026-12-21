@@ -8,6 +8,18 @@ function reveal(scale,start,width=.18,end=Infinity){
  return end===Infinity?opacity:opacity*(1-smooth((scale/(end*.8)-1)/.25))
 }
 
+// Give each form of a place its own named drawing function. To change
+// form, draw both at the same anchor with weights 1-t and t from reveal().
+// Keep the place's own fade independent of the transition between forms.
+function drawSymbol(ctx,place,x,y,size,paint,weight=1){
+ if(!weight)return;
+ if(weight===1)return paint(ctx,place,x,y,size);
+ ctx.save();
+ ctx.globalAlpha*=weight;
+ paint(ctx,place,x,y,size);
+ ctx.restore()
+}
+
 // A box has fixed half-extents (rx,ry) and centre (x*s+dx,y*s+dy).
 // Index its entire sweep in map coordinates, from the starting scale
 // towards its anchor. All neighbours matter, even those off screen.
