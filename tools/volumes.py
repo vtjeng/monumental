@@ -173,11 +173,16 @@ def check_search(page,volume):
     if volume=='india':
         queries={'Konark Sun Temple':6,'Cave 26':17,'Eḷḷora':1,'महाराष्ट्र':1}
         city='Kolkata'
-        field.fill('Kawar Lake')
-        assert page.get_by_role('button',name='Show Kawar Lake on map').is_visible()
+        # Accents survive on the map and in search results. Matching ignores them.
+        assert page.evaluate("[...pilgrimageTowns].some(([name])=>name==='Vrindāvan')")
+        for query, label in [('Kawar Lake', 'Kawar Lake'), ('Bad Reserved Forest', 'Bād Reserved Forest')]:
+            field.fill(query)
+            assert page.get_by_role('button',name=f'Show {label} on map').is_visible()
     elif volume=='indonesia':
         queries={'Jawa Tengah':1,'Candi Borobudur':1,'Jogja':2}
         city='Medan'
+        assert page.evaluate("detailTowns.some(([name])=>name==='Wör Bugaq')")
+        assert page.evaluate("[...chartLandmarks,...localLandmarks].some(([name])=>name==='Gunúng Tobaru')")
     else:
         return
     for query,rank in queries.items():

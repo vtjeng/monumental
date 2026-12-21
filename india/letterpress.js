@@ -89,7 +89,7 @@ if(typeof localTowns!=='undefined'){
   ['Sringeri',[75.25,13.42]],['Gokarna',[74.32,14.55]],['Srirangam',[78.70,10.86]]
  ]);
  for(const place of localTowns){
-  const near=centres.get(place[0]);
+  const near=centres.get(withoutAccents(place[0]));
   if(near&&Math.abs(place[1]-near[0])<.02&&Math.abs(place[2]-near[1])<.02)pilgrimageTowns.add(place)
  }
 }

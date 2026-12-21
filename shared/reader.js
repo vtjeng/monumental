@@ -118,9 +118,11 @@ function initPins(){
  }
 }
 // Strip Latin accents but keep non-Latin letters and vowel marks.
+function withoutAccents(text){
+ return text.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+}
 function normal(text){
- return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-  .replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim()
+ return withoutAccents(text.toLowerCase()).replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim()
 }
 const catalogue=new Map(sites.map(s=>[s,normal([s.name,s.town,s.state,s.period,s.alias,
  faiths[s.faith],s.keywords].join(' '))]));

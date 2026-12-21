@@ -2,16 +2,21 @@
 
 Run from the repository root with python tools/gazetteer.py ID.zip.
 The optional second argument overrides the output path.
-Generated from the 2026-12-20 dump, SHA-256:
-e21da96ddc73f5716fc29e0efbbc1b063095f1d4e11dd822e5f73961c050aee3
+GeoNames archive SHA-256:
+6b95f23b4dd62930595d9dfe46e874845878a66929ff6e331cf65db0989238c5
 """
 from collections import defaultdict
 from io import TextIOWrapper
-import json, math, re, sys
+import json, math, re, sys, unicodedata
 from pathlib import Path
 from zipfile import ZipFile
 
 LOCAL_GAP = 1.18
+# These records in the Indonesia dump plot in Malaysia or Timor-Leste.
+outside = {'1622503', '1633493', '1640146', '1945496', '1945498', '6942039'}
+# Hold Liangggugung and Pasirputlh until their local spellings can be verified.
+unverified = {'6725856', '8605474'}
+
 # Use the Smithsonian summit heights where GeoNames understates the
 # height of these cones. Keep the original selection and label priorities.
 SUMMITS = {
@@ -79,12 +84,16 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
         code = r[7]
         if code not in seats and code not in ('PK','MT','VLC'):
             continue
-        name = ' '.join(r[1].split())
+        if r[0] in outside or r[0] in unverified:
+            continue
+        name = unicodedata.normalize('NFC', ' '.join(r[1].split()))
         if not name or len(name)>24 or re.search(r'[0-9<>]',name):
             continue
         x,y = round(float(r[5]),4),round(float(r[4]),4)
         dist,match = proximity(name,x,y)
         if code in seats:
+            # Retain internal capitals and particles, including in compound names.
+            name = 'Villa Permata Hijau' if r[0] == '6695809' else name[0].upper()+name[1:]
             pop = int(r[14])
             # First preserve administrative centres and populated towns.
             # Fill gaps with villages, using closer spacing around the sites.

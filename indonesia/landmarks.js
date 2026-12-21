@@ -4457,7 +4457,6 @@ const localLandmarks=[
 ["Dolok Sempurur",98.1316,2.5771,"mountain",6725182],
 ["Dolok Silomba",98.9179,3.0636,"mountain",6725381],
 ["Deleng Cingkes",98.5959,3.0386,"mountain",6725736],
-["Dolok Kalinjohang",98.6134,3.1807,"mountain",6725758],
 ["Deleng Singkui",98.5175,3.2141,"mountain",6725824],
 ["Dolok Gukbuk",99.0654,2.107,"mountain",6726221],
 ["Dolok Tolong",99.0259,2.3234,"mountain",6726404],

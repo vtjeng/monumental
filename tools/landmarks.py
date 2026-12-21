@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 import zipfile
 
 # Use point symbols only. The gazetteer gives no outline for a wood or lake.
@@ -17,12 +18,16 @@ def candidates(archive):
             code = fields[7]
             if code not in kinds:
                 continue
-            name = fields[2]
-            name = re.sub(r' (Reserved|Protected|State) Forest$', ' Forest', name)
-            if not re.fullmatch(r"[A-Z][A-Za-z' -]{2,22}", name):
+            # The source reads Mallayyya Konda. Several nearby hills have similar names.
+            if fields[0] == '11317657':
+                continue
+            # Budget space by the distinctive part, but print the full designation.
+            key = re.sub(r' (Reserved|Protected|State) Forest$', ' Forest', fields[2])
+            if not re.fullmatch(r"[A-Z][A-Za-z' -]{2,22}", key):
                 continue
             x, y = round(float(fields[5]), 4), round(float(fields[4]), 4)
             if 67 < x < 98 and 6 < y < 37:
+                name = unicodedata.normalize('NFC', fields[1])
                 yield code, int(fields[0]), name, x, y
 
 
@@ -48,4 +53,4 @@ if __name__ == '__main__':
     print(Counter(place[3] for place in places))
     Path('india/landmarks.js').write_text(
         '// Selected from GeoNames IN (CC BY 4.0, https://www.geonames.org/). Run tools/landmarks.py IN.zip.\n'
-        'const landmarks=[\n' + ',\n'.join(json.dumps(row, separators=(',', ':')) for row in places) + '];\n')
+        'const landmarks=[\n' + ',\n'.join(json.dumps(row, ensure_ascii=False, separators=(',', ':')) for row in places) + '];\n')

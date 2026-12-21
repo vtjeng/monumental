@@ -1,10 +1,21 @@
 """Build close-scale detail with GDAL from the GeoNames IN.zip and Natural
 Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
-import collections, json, re, subprocess, sys, zipfile
+import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
-from osgeo import ogr
-ogr.UseExceptions()
+
+# Local spellings keyed by GeoNames ID so namesakes remain untouched.
+spellings = {
+    '1259402': 'Pooh',  # https://eudyan.hp.gov.in/Department/Portal/All_PCDO_Details.aspx
+    '10785671': 'Ampavilli',  # https://dilrmp.gov.in/dilrmpold/PhyscialComponent/CLR/village-level/4852
+    '12530178': 'Belṭāḍī',  # Source adds a second dot to i before the macron.
+}
+excluded = {
+    1255216, 1272062,  # Taka-rōait and Ellatūru plot in open water in the Bay of Bengal.
+    6695222, 6695223, *range(6695237, 6695244),  # ITC, BIAL, airport parking and directions.
+    6620397, 6695457,  # Sarjapur Road Signal and Total Sarjapur Rd in Bengaluru.
+}
+
 out=Path('india')
 def known():
     cities=(out/'map.js').read_text().split('const cities=')[1].split('];')[0]
@@ -22,27 +33,31 @@ def towns(path):
         for row in f:
             cols=row.decode().split('\t')
             if cols[7] not in ('PPL','PPLA2','PPLA3','PPLA4'):continue
-            name=cols[2]
-            if not re.fullmatch("[A-Za-z][A-Za-z '-]{2,18}",name):continue
+            if int(cols[0]) in excluded:continue
+            # Use the ASCII key only for selection and matching, never for lettering.
+            key=cols[2]
+            if not re.fullmatch("[A-Za-z][A-Za-z '-]{2,18}",key):continue
+            name=unicodedata.normalize('NFC',spellings.get(cols[0],cols[1]))
             x,y=float(cols[5]),float(cols[4])
             if not (67<x<98 and 6<y<37):continue
-            ranked.append((-int(cols[14]),int(cols[0]),name,x,y))
+            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y))
     grid=collections.defaultdict(list)
     for n,x,y,*_ in existing:grid[int(x*10),int(y*10)].append((x,y))
     selected=[]
     ranked.sort()
     # Preserve the lower zoom hierarchy when admitting closer neighbours.
     for spacing in (.09,.052):
-        for _,_,name,x,y in ranked:
+        for _,_,key,name,x,y in ranked:
             i,j=int(x*10),int(y*10)
             if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
                    for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
-            key=norm(name)
             if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
             grid[i,j].append((x,y));names[key].append((x,y))
-            selected.append([name,round(x,4),round(y,4)])
+            selected.append([name[:1].upper()+name[1:],round(x,4),round(y,4)])
     return selected
 def roads(path):
+    from osgeo import ogr
+    ogr.UseExceptions()
     src=ogr.Open('/vsizip/'+str(Path(path).resolve())+'/ne_10m_roads.shp')
     layer=src.GetLayer()
     layer.SetSpatialFilterRect(66,5,99,37)
@@ -51,10 +66,12 @@ def roads(path):
         if f['type']=='Track' or g.GetPointCount()<2:continue
         yield [0 if f['type']=='Major Highway' else 1 if f['type']=='Road' else 2,
                [round(a,4) for xy in g.GetPoints() for a in xy[:2]]]
-target=out/'districts.tmp'
-with target.open('w') as dest:
-    dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads.\n')
-    for name,items in [('localTowns',towns(sys.argv[1])),('roadLines',list(roads(sys.argv[2])))]:
-        print(name,len(items))
-        dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,separators=(',',':')) for i in items)+'];\n')
-target.replace(out/'districts.js')
+
+if __name__ == '__main__':
+    target=out/'districts.tmp'
+    with target.open('w') as dest:
+        dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads.\n')
+        for name,items in [('localTowns',towns(sys.argv[1])),('roadLines',list(roads(sys.argv[2])))]:
+            print(name,len(items))
+            dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,ensure_ascii=False,separators=(',',':')) for i in items)+'];\n')
+    target.replace(out/'districts.js')

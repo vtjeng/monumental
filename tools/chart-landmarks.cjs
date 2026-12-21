@@ -78,7 +78,7 @@ async function build(){
   const [id,label,,aliases,lat,lon,,code,country]=line.split('\t');
   const kind=kinds.get(code);
   if(!kind||country!=='ID')continue;
-  const name=label.trim().replace(/\s+/g,' ');
+  const name=label.normalize('NFC').trim().replace(/\s+/g,' ');
   if(name.length>24||name.length<3||/[0-9<>]/.test(name))continue;
   // An English "Road" in this extract denotes a roadstead.
   if(kind==='anchorage'&&/\bRoad\b/.test(name))continue;
