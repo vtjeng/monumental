@@ -56,13 +56,13 @@ function paintLand(p,ctx=c){
  const west=p.x+(p.left-mx-pad)/s,east=p.x+(p.right-mx+pad)/s;
  const north=-p.y+(p.top-my-pad)/s,south=-p.y+(p.bottom-my+pad)/s;
  for(const [group,items] of paths.entries()){
-  const coast=group===1,road=group===3||group===5;
+  const coast=group===1,road=roadStarts[group];
   // For hairlines, blend the two nib sizes only around their midpoint.
   const blend=coast?smooth(s/unit-1):smooth((s/unit-1.2)/.6);
   // Crossfading two pen sizes should not suddenly double the ink at
   // the first level that resolves the nib. Let the fibres emerge slowly.
   const edge=coast?1:group===0?.72:road?.48:.5*reveal(s,80,2)+.22*reveal(s,440,1);
-  const base=road?reveal(s,group===3?105:360,.55):1;
+  const base=road?reveal(s,road,.55):1;
   if(!base)continue;
   for(const a of items){
    if(a.l>east||a.r<west||a.t>south||a.b<north)continue;

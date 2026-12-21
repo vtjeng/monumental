@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict');
+const {checkRoutes}=require('./route-graph.js');
+const line=(start,...points)=>({start,points});
+const check=(...lines)=>checkRoutes(lines,.001);
+const west=line(1,0,0,1,0),east=line(1,2,0,3,0);
+// True termini, a spur and a loop are all legitimate. A side road that
+// joins later does not mean the main road is broken.
+assert.deepEqual(check(west,east,line(2,.5,0,.5,2)),[]);
+assert.deepEqual(check(line(1,0,0,1,1,2,0,0,0)),[]);
+assert.deepEqual(check(west,line(1,1,0,2,0),east),[]);
+assert.deepEqual(check(west,line(1,1.0005,0,2,0)),[]);
+// The short segment joining two visible ends must not disappear into
+// a lower tier. Changing path direction or chunking cannot mask the gap.
+const missing=check(west,east,line(2,2,0,1,0));
+assert.equal(missing.length,1);
+assert.equal(missing[0].kind,'late');
+assert.deepEqual(check(west,east,line(2,1.5,0,1,0),line(2,1.5,0,2,0)),missing);
+assert.deepEqual(check(west,east,line(1,1.5,-1,1.5,1)),[]);
+assert.equal(check(west,line(1,1.006,-1,1.006,1))[0].kind,'near');
+assert.deepEqual(check(west,line(1,1,-1,1,1)),[]);
+assert.equal(check(west,line(1,.994,-1,.994,1))[0].kind,'past');
+assert.equal(check(west,line(1,1.009,0,2,0)).length,1);
+assert.throws(()=>check(),/No routes/);
+console.log('Route termini, crossings, nearby lines and delayed links passed');
+
+const {drawing,index,checkGaps}=require('./map-paths.js');
+const current=[],report=['volume,mode,region,issue,reveal_units,visible_from,connected_from,longitude1,latitude1,longitude2,latitude2'];
+for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
+ const map=drawing(volume,config),home=index(map.home.map(points=>({points})),0);
+ const point=xy=>map.lonlat(...xy).map(v=>+v.toFixed(5)).join(',');
+ assert(Object.keys(map.routes).length,volume+' needs a route layer');
+ for(const [mode,lines] of Object.entries(map.routes)){
+  const counts={home:{near:0,past:0,late:0},surroundings:{near:0,past:0,late:0}};
+  for(const {kind,a,b,at,until} of checkRoutes(lines,map.tolerance)){
+   const region=[a,b].some(p=>home(...p).inside.size%2)?'home':'surroundings';
+   counts[region][kind]++;
+   const points=[point(a),point(b)];
+   if(kind==='late')points.sort();
+   current.push([volume,mode,kind,at,until,...points].filter(v=>v!==undefined).join(' '));
+   report.push([volume,mode,region,kind,map.units,at,until,...points].join(','))
+  }
+  console.log(volume,mode,lines.length,'strokes checked',counts)
+ }
+}
+checkGaps('route','test-results/route-gaps.csv',current,report);

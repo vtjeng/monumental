@@ -481,7 +481,7 @@ if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
 let roadPaths;
 function drawRoads(){
  const z=Math.min(level,scale/14);
- if(z<=1.95)return;
+ if(z<=roadStarts[0])return;
  if(!roadPaths)roadPaths=roadLines.map(([rank,places])=>{
   const path=new Path2D();
   let l=Infinity,r=-Infinity,t=-Infinity,b=Infinity;
@@ -496,7 +496,7 @@ function drawRoads(){
  c.save();c.translate(...screen(0,0));c.scale(scale,scale);
  c.lineJoin='round';c.lineCap='round';c.strokeStyle='#965317';
  const extraWeight=small?.32*detailOpacity(z,5):0;
- const opacity=[.76*detailOpacity(z,1.95),.66*detailOpacity(z,2.4),.57*detailOpacity(z,3.15)];
+ const opacity=[.76,.66,.57].map((alpha,i)=>alpha*detailOpacity(z,roadStarts[i]));
  for(const {rank,path,l,r,t,b} of roadPaths){
   if(!opacity[rank]||l>cx+dx||r<cx-dx||b>cy+dy||t<cy-dy)continue;
   c.globalAlpha=opacity[rank];c.lineWidth=(1.16-.17*rank+extraWeight)/scale;c.stroke(path)

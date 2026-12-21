@@ -164,6 +164,7 @@ function atScale(line,unit){
  line.levels.set(unit,reduced);
  return reduced
 }
+const roadStarts={3:105,5:360};
 const paths=coasts.map(()=>[]);
 // Allow the reader to respond even partway through a long coastline.
 // Keep survey order across groups since a river can change pens.

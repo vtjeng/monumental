@@ -1,33 +1,4 @@
-// Index the drawing in horizontal strips. This keeps both a point-in-polygon
-// ray and an endpoint-to-segment distance query local to one strip.
-function index(lines,tolerance,polygons=true){
- // Strips 1/40 degree high limit the search even on long rivers.
- const strips=new Map(),row=y=>Math.floor(y*40);
- for(const line of lines){
-  const q=line.points;
-  for(let i=2;i<q.length;i+=2){
-   const a=q[i-2],b=q[i-1],u=q[i],v=q[i+1];
-   const edge={a,b,u,v,line};
-   for(let j=row(Math.min(b,v)-tolerance);j<=row(Math.max(b,v)+tolerance);j++){
-    if(!strips.has(j))strips.set(j,[]);
-    strips.get(j).push(edge)
-   }
-  }
- }
- return (x,y)=>{
-  const touching=new Set(),inside=new Set();
-  for(const {a,b,u,v,line} of strips.get(row(y))||[]){
-   if(polygons&&(b>y)!==(v>y)&&x<a+(y-b)*(u-a)/(v-b)){
-    if(!inside.delete(line))inside.add(line)
-   }
-   if(x<Math.min(a,u)-tolerance||x>Math.max(a,u)+tolerance)continue;
-   const dx=u-a,dy=v-b;
-   const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
-   if(Math.hypot(x-a-t*dx,y-b-t*dy)<=tolerance)touching.add(line)
-  }
-  return {touching,inside}
- }
-}
+const {index}=require('./map-paths.js');
 
 // Only endpoints can join a reach to another line. Never connect two
 // interiors at a crossing or infer flow direction from digitisation order.
@@ -92,4 +63,4 @@ function checkOutlets({rivers,lakes,shores,tolerance}){
  }
  return issues
 }
-module.exports={checkOutlets,index};
+module.exports={checkOutlets};

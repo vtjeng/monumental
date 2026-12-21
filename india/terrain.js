@@ -46,6 +46,7 @@ const land=platePath(geometry.coast),frontier=platePath(geometry.india),adjacent
 const outlines=Object.entries(geometry.states).map(([name,p])=>[name,platePath(p)]);
 const lakes=platePath(geometry.lakePath);
 const water=!needsLines?[]:geometry.rivers.map(p=>platePath(p,false));
+const roadStarts=[1.95,2.4,3.15],railStarts=[0,1.25,2.25,3.65];
 const rails=!needsLines?[]:geometry.railPaths.map(p=>platePath(p,false));
 const colors=['#f2c8b9','#ffedb2','#d9e6ce','#f6d5b9','#e5d1ce'];
 const tints=[1,0,1,3,1,2,3,0,2,0,2,1,0,1,3,0,1,3,1,0,0,0,0,2,1,2,0,0,1,2,1,2,1,3,2,4];
@@ -198,7 +199,7 @@ function* preparePenPaths(){
  yield* pen([adjacent],54,56,52,255,.78);
  for(const [i,p] of water.entries())yield* pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
  yield* pen([lakes],34,79,105,225,.61);
- for(const [i,p] of rails.entries())yield* pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],[0,1.25,2.25,3.65][i],'rail');
+ for(const [i,p] of rails.entries())yield* pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],railStarts[i],'rail');
  result.pathsAt=pathsAt;
  return result
 }
