@@ -134,13 +134,27 @@ const inks={
  island:'#982d1d',sea:'#114c73',river:'#00605c',country:'#654a30',
  place:['#1c1c1c','#3a2c22','#554433'],peak:'#814b20',site:'#65233f'
 };
+// Neighbouring structures in Indonesia's national heritage register.
+// Record numbers at https://budaya.data.kemdikbud.go.id/cagarbudaya/objek/
+// refer to the complex or site. Only the fifty entries in the index get pins.
+const neighbouringTemples=[
+ ['Candi Gunung Wukir',110.296821,-7.634301], // KB000397
+ ['Candi Sojiwan',110.496024,-7.761071], // KB000396
+ ['Candi Barong',110.496944,-7.775556], // KB000093
+ ['Candi Banyunibo',110.494167,-7.778056], // KB000071
+ ['Candi Ijo',110.511944,-7.783611], // KB000068
+ ['Candi Abang',110.469089,-7.810037], // KB003597
+ ['Candi Brahu',112.374448,-7.542988], // KB000416
+ ['Candi Gumpung',103.667048,-1.477192], // KB000220
+ ['Candi Kedaton',103.644168,-1.477535] // KB000224
+];
 function planNames(p){
  const {reserve,clearFrom}=reservations(.5,chartLimit),names=[];
  const base=p.base;
  // Choose an offset once. A modest delay is preferable to striking
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
- function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,region=false}={}){
+ function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,feature=null,region=false}={}){
   let score=Infinity,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
@@ -154,7 +168,7 @@ function planNames(p){
      const [x,y]=project(p,b.x,-b.y);
      cost+=base*.4*(1-clearance(p,x,y,word.a,word.b,12,controls))
     }
-   }else if(last>s*1.62){
+   }else if(!feature&&last>s*1.62){
     // A coastal village can wait longer for an inland position than
     // a city needed for orientation on the fitted map.
     cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
@@ -168,7 +182,7 @@ function planNames(p){
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);
   reserve(choice,start,end);
-  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,site,
+  names.push({word,lon:choice.x,lat:-choice.y,dx:choice.dx,dy:choice.dy,start,color,dot,site,feature,
               end:end===chartLimit?Infinity:end})
  }
  for(const plan of [p.plan,p.javaPlan]){
@@ -229,6 +243,27 @@ function planNames(p){
   if(rank<2||at<850)for(const u of [-1,1])for(const v of [-1,1])choices.push([u*(a+3),v*(h+2)]);
   place(word,choices.map(([dx,dy])=>block(lon,lat,dx,dy,a,h)),at,inks.place[rank],{dot})
  }
+ const localScale=420,fineScale=1900;
+ function landmark([name,lon,lat,feature='temple'],i,earliest=localScale){
+  // A bay or island gets lettering only, centred at the source point.
+  // Wait until the whole name fits on its side of the shore.
+  if(feature==='bay'||feature==='island'){
+   if(coastalNames.some(([label])=>label===name)||labels.some(([label])=>'Pulau '+label===name))return;
+   const word=nameInk(name,note(15));
+   place(word,[block(lon,lat,0,0,word.a,word.b)],620,feature==='bay'?inks.sea:inks.island,{feature});
+   return
+  }
+  const {color,first}=chartSigns[feature];
+  // Spread each group over a range of scales. The ordered gazetteer
+  // gives better attested names first choice among nearby features.
+  const dot=7,point=block(lon,lat,0,0,dot+1,dot+1);
+  const at=clearFrom(point,Math.max(first,earliest)+i*.15);
+  if(at>=chartLimit)return;
+  const word=nameInk(name,note(14)),a=word.a+dot+3,b=word.b+dot+3;
+  const offsets=[[0,-b],[0,b],[a,0],[-a,0],[a*.55,b],[-a*.55,b],[a*.55,-b],[-a*.55,-b]];
+  const boxes=offsets.map(([dx,dy])=>block(lon,lat,dx,dy,word.a+1,word.b+1));
+  place(word,boxes,at,color,{dot,feature})
+ }
  // A continuation keeps all earlier reservations intact. Each yield is
  // a lower bound for the remaining names, including villages at scale 90.
  function* localNames(){
@@ -255,10 +290,28 @@ function planNames(p){
    const boxes=[10,-10].map(d=>block(lon,lat,d*Math.sin(angle),-d*Math.cos(angle),word.a+3,word.b+3));
    place(word,boxes,Math.max(540+name.length*60,riverNameZoom[i]*2),inks.river)
   }
-  for(const [i,t] of detailTowns.entries()){
-   const first=villageScale+Math.sqrt(i)*5;
-   if(i%32===0)yield first;
-   town(t,first,2)
+  // Reserve the earlier towns before local signs, and fit the smallest
+  // villages around both. Keep the same order on a jump or a slow zoom.
+  const townStart=i=>villageScale+Math.sqrt(i)*5;
+  let i=0;
+  for(;i<detailTowns.length&&townStart(i)<localScale;i++){
+   if(i%32===0)yield townStart(i);
+   town(detailTowns[i],townStart(i),2)
+  }
+  yield localScale;
+  for(const [j,t] of neighbouringTemples.entries())landmark(t,j);
+  for(const [j,t] of chartLandmarks.entries()){
+   if(j%32===0)yield localScale;
+   landmark(t,j)
+  }
+  for(;i<detailTowns.length;i++){
+   if(i%32===0)yield townStart(i);
+   town(detailTowns[i],townStart(i),2)
+  }
+  // The finest features use only the space left by the village names.
+  for(const [j,t] of localLandmarks.entries()){
+   if(j%32===0)yield fineScale;
+   landmark(t,j,fineScale)
   }
  }
  const remaining=localNames();
@@ -275,6 +328,28 @@ function planNames(p){
  names.sort((a,b)=>a.start-b.start);
  return {names,extend}
 }
+// Small pen signs mark surveyed points. Use blue for sailing marks,
+// teal for inland water and a stepped roof for unnumbered temples.
+function sign(color,first,shape){return {color,first,path:new Path2D(shape)}}
+const chartSigns={
+ anchorage:sign(inks.sea,420,'M0 -3V6 M-3 -1H3 M-6 1Q-4 5 0 6Q4 5 6 1 M-6 1v3 M6 1v3 M-1.6 -4.6a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0'),
+ reef:sign(inks.sea,420,'M-7 3q2 -1 4 0t4 0t5 0 M-4 5q2 -1 4 0t4 0 M-6 0l2 -2l2 2 M-1 -1l2 -4l3 5 M1 -3l-.4 3 M4 -2l2 2'),
+ lake:sign(inks.river,460,'M-4 -3q2 -1.6 4 0t4 0 M-6 0q2 -1.5 4 0t4 0t4 0 M-4 3q2 -1.5 4 0t4 0'),
+ falls:sign(inks.river,440,'M-6 -4h3q3 0 3 4v3 M-6 -2h2q2 0 2 3v1 M-1 -5q4 0 4 4v3 M-5 4q2 -1 4 0t4 0l2 -1 M5 0l1 -1'),
+ marsh:sign(inks.river,420,'M-6 3h7m2 0h3 M-3 5h7 M-1 2q0 -4 -4 -6 M-1 2v-8 M-1 2q0 -5 3 -6 M3 2l2 -3 M-4 2l-2 -2'),
+ wood:sign('#31573b',480,'M-6 5h12 M-4 5v-3m8 3v-3 M0 5v-6 M-2 -2q-1 -2 2 -5q4 4 2 6q-2 1 -4 -1 M-2 1q-4 3 -4 -1l2 -4l2 3 M2 1q5 2 4 -2l-2 -3l-2 3'),
+ cave:sign(inks.peak,530,'M-7 4l2 -4l1 -3l4 -2l4 2l3 7Z M-3 4q0 -9 6 0 M0 3v-3 M-1.5 3v-2 M1.5 3v-2'),
+ mountain:sign(inks.peak,690,'M-7 3Q-4 2 -3 -1Q0 -6 3 -1L5 2L7 3Q0 4 -7 3 M0 -3L-3 2 M1 -2L-1 2 M2 0L1 2'),
+ temple:sign('#8d3822',650,'M-6 5h12 M-5 3h10 M-4 3v-5h8v5 M-5 -2l2 -2h6l2 2 M-2 -4l2 -3l2 3 M-1 3v-3h2v3')
+};
+function chartSign(ctx,item,x,y,r){
+ const {path}=chartSigns[item.feature];
+ ctx.save();ctx.translate(x,y);ctx.scale(r/7,r/7);
+ ctx.lineJoin=ctx.lineCap='round';
+ ctx.strokeStyle='#f8ebd2';ctx.lineWidth=2.8;ctx.stroke(path);
+ ctx.strokeStyle=item.color;ctx.lineWidth=1.15;ctx.stroke(path);
+ ctx.restore()
+}
 function townDot(ctx,item,x,y,r){
  ctx.fillStyle=item.color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()
 }
@@ -282,7 +357,7 @@ function printWord(item,l,t,alpha){
  if(alpha<.005)return;
  const {word,color,dot,dx,dy}=item;
  c.globalAlpha=alpha;
- if(dot)drawSymbol(c,item,l-dx,t-dy,dot,townDot);
+ if(dot)drawSymbol(c,item,l-dx,t-dy,dot,item.feature?chartSign:townDot);
  inscribe(word,l,t,color,2,item)
 }
 function paintWords(p){

@@ -27,6 +27,18 @@
    const box=block(x,y,0,0,item.word.a,item.word.b);
    check(borderClearance(box,item.word,item.start+.001,5000).first===Infinity,name+' crosses a coast')
   }
+  const drawnKinds=new Set();
+  for(const item of words){
+   const {feature,word,lon,lat,dx,dy,start,dot}=item;
+   if(!feature)continue;
+   drawnKinds.add(feature);
+   const area=feature==='bay'||feature==='island';
+   check(area?!dot:dot&&chartSigns[feature],'wrong sign for '+word.label);
+   check(borderClearance(block(lon,lat,dx,dy),word,start+.001,chartLimit).first===Infinity,
+         word.label+' crosses a shore')
+  }
+  for(const kind of [...Object.keys(chartSigns),'bay','island'])
+   check(drawnKinds.has(kind),'no close-up labels for '+kind);
   const towns=[2.1,1.65,1.25].map(dot=>words.find(n=>n.dot===dot));
   check(size(towns[0])>size(towns[1])&&size(towns[1])>size(towns[2]),'place hierarchy');
   // Intercept actual compass strokes on both sides of a zoom reversal.
@@ -159,8 +171,10 @@
     frames.push(next);
     for(const [item,at] of next){
      if(!item.dot)continue;
-     observations++;
-     if(at.alpha>.1&&at.alpha<.9)faded++;
+     if(!item.feature){
+      observations++;
+      if(at.alpha>.1&&at.alpha<.9)faded++
+     }
      const [a,b]=project(cam,item.lon,item.lat);
      check(Math.hypot(at.x-a-item.dx,at.y-b-item.dy)<.001,'moving '+item.word.label);
     }
@@ -214,7 +228,7 @@
      let towns=0;
      for(const [item,at] of names){
       if(at.alpha<.5)continue;
-      if(item.dot)towns++;
+      if(item.dot&&!item.feature)towns++;
       if(s===5000&&item.site===site)captions++
      }
      list.push(towns)

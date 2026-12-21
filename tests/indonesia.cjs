@@ -33,3 +33,40 @@ for(const volume of ['series','indonesia']){
  assert.equal(image.readUInt32BE(20),630);
 }
 console.log('Indonesia ranks, links, image credits, coordinates and social cards passed');
+
+// Check the actual drawn shore. A reef on land or a hill in
+// open water can still pass the variety check.
+const {drawing,index}=require('./map-paths.js');
+const map=drawing('indonesia',require('../tools/volumes.json').indonesia);
+// The decoder splits a coast into short paths for drawing. Rejoin its
+// contiguous pieces so a ray crossing two pieces still exits one island.
+const outlines=[];
+for(const piece of map.home){
+ const ring=outlines.at(-1);
+ if(ring&&ring.points.at(-2)===piece[0]&&ring.points.at(-1)===piece[1])
+  ring.points.push(...piece.slice(2));
+ else outlines.push({points:[...piece]})
+}
+for(const {points} of outlines)assert.deepEqual(points.slice(0,2),points.slice(-2));
+const land=index(outlines,0),named=new Set();
+const water=index(map.lakes,0);
+const landmarks=new Function(read('landmarks.js')+';return [...chartLandmarks,...localLandmarks]')();
+const ids=new Set();
+for(const [name,x,y,kind,id] of landmarks){
+ assert(Number.isInteger(id)&&!ids.has(id),'Missing or repeated GeoNames record for '+name);
+ ids.add(id);
+ const marine=['reef','anchorage','bay'].includes(kind);
+ const {inside}=land(x,-y);
+ assert.equal(inside.size%2,marine?0:1,name+' on wrong side of shore');
+ if(kind==='island'){
+  const [island]=inside;
+  assert(!named.has(island),name+' shares an island outline with another name');
+  named.add(island)
+ }
+ if(kind!=='lake')assert.equal(water(x,-y).inside.size,0,name+' in inland water')
+}
+// One symbol type can tell a richer story too. Keep the three neighbouring
+// lakes of north Bali distinct, even though the test scores them just once.
+for(const name of ['Danau Buyan','Danau Beratan','Danau Tamblingan'])
+ assert(landmarks.some(([label,,,kind])=>kind==='lake'&&name===label),name);
+console.log(landmarks.length,'Indonesian landmark sources and shoreline positions passed');

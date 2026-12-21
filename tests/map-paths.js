@@ -37,8 +37,8 @@ function index(lines,tolerance,polygons=true){
 
 // Collect the paths from the production decoders, after smoothing,
 // omission of unplotted reaches and assignment of reveal scales.
-function drawing(volume,{mapData}){
- const read=file=>fs.readFileSync('public/'+volume+'/'+file,'utf8');
+function drawing(volume,{mapData},root='public'){
+ const read=file=>fs.readFileSync(root+'/'+volume+'/'+file,'utf8');
  const html=read('index.html');
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
