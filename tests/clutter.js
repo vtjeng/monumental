@@ -51,13 +51,13 @@ function clutter(){
 
 // Limits are changes in percentage points. A relative change is unstable
 // in a nearly blank tile, for example when an island enters open water.
-// The largest measured steps on the two opening routes were about
-// 0.7 and 1 point. Leave headroom for differences in font rendering.
-function checkClutter(previous,current){
- for(const [key,index,limit] of [['mean',1,1],['p90',2,1.5]]){
+// Measure every map. Limits depend on its paper, lettering and linework.
+function checkClutter(previous,current,limits){
+ for(const [key,index] of [['mean',1],['p90',2]]){
+  const limit=limits?.[key];
   const value=current[index];
   if(!Number.isFinite(value)||value<=0)throw Error('Invalid '+key+' contrast: '+value);
-  if(previous&&value-previous[index]>limit)
+  if(previous&&limit!=null&&value-previous[index]>limit)
    throw Error(key+' contrast rose from '+previous[index]+' to '+value+' (limit +'+limit+')')
  }
 }
@@ -78,7 +78,7 @@ function closeUps(places){
  return chosen
 }
 
-async function checkMapClutter(){
+async function checkMapClutter(limits){
  const scales=clutterScales(),areas=closeUps(sites);
  let meanRise=0,p90Rise=0;
  async function sweep(focus,steps,centred){
@@ -93,7 +93,7 @@ async function checkMapClutter(){
    if(back)samples.reverse();
    for(const [i,sample] of samples.entries()){
     const previous=samples[i-1];
-    try{checkClutter(previous,sample)}
+    try{checkClutter(previous,sample,limits)}
     catch(e){throw Error('Monument '+focus.num+' zoom '+(back?'out':'in')+' at '+steps[i]+'×: '+e.message)}
     if(previous){
      meanRise=Math.max(meanRise,sample[1]-previous[1]);

@@ -91,22 +91,25 @@ function zoomSweep(limit,draw){
 }
 
 // Measure from the dot's edge to the nearest edge or corner of the
-// unpadded name. The limit allows extra room for diagonal placements.
-function checkSettlementLabels(towns){
+// unpadded name. Report the widest gap in every style. Only enforce
+// a particular distance where the map has a calibrated limit.
+function checkSettlementLabels(towns,maxGapEm=Infinity){
+ if(!towns.length)throw Error('No settlement names measured');
  const dots=towns.slice().sort((a,b)=>a.x-b.x);
- let radius=0,checked=0,widest=0;
+ let radius=0,checked=0,widest=0,widestName;
  for(const dot of dots)radius=Math.max(radius,dot.r);
  for(const [i,t] of dots.entries()){
-  // A leader explicitly connects a displaced name. Its dot can still
-  // compete with an unconnected name beside it.
-  if(t.leader)continue;
   const gap=dot=>Math.hypot(Math.max(0,Math.abs(t.cx-dot.x)-t.hw),
                             Math.max(0,Math.abs(t.cy-dot.y)-t.hh))-dot.r;
   const own=gap(t);
-  if(!(t.em>0&&own>=0&&own<=t.em*2/3))
-   throw Error(t.name+' label gap '+own.toFixed(2)+'px outside 0–'+(t.em*2/3).toFixed(2)+'px');
+  if(!(Number.isFinite(t.em)&&t.em>0&&Number.isFinite(own)&&own>=0))
+   throw Error(t.name+' invalid label gap '+own+'px');
+  // A leader resolves ambiguity, but its dot can compete with other names.
+  if(t.leader)continue;
+  if(own>t.em*maxGapEm)
+   throw Error(t.name+' label gap '+own.toFixed(2)+'px exceeds '+(t.em*maxGapEm).toFixed(2)+'px');
   checked++;
-  widest=Math.max(widest,own/t.em);
+  if(own/t.em>widest){widest=own/t.em;widestName=t.name}
   // Search only the strip in which another dot could be as close.
   const reach=t.hw+own+radius;
   for(const step of [-1,1])for(let j=i+step;dots[j];j+=step){
@@ -116,6 +119,5 @@ function checkSettlementLabels(towns){
     throw Error(t.name+' label is no closer to its own dot than to '+other.name)
   }
  }
- if(!checked)throw Error('No settlement names without leaders measured');
- return {checked,widestEm:+widest.toFixed(3)}
+ return {checked,linked:dots.length-checked,widestEm:+widest.toFixed(3),widestName}
 }

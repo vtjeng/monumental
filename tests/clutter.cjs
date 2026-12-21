@@ -25,10 +25,12 @@ for(let i=0;i<128*128;i++)if((i+Math.floor(i/128))%2)lines[4*i+3]=128;
 assert(Math.abs(tileContrast(lines,128,128)[1]-100*128/255)<.001);
 
 // The mean and the busiest tenth of the map can change independently.
-const start=[3,1,2];
-checkClutter(start,[3,1.05,2.1]);
-assert.throws(()=>checkClutter(start,[3,2.2,2.3]),/mean/);
-assert.throws(()=>checkClutter(start,[3,1,3.6]),/p90/);
+const start=[3,1,2],rise={mean:1,p90:1.5};
+checkClutter(start,[3,1.05,2.1],rise);
+checkClutter(start,[3,2.2,3.6]);
+checkClutter(start,[3,2.2,3.6],{mean:1.3,p90:2});
+assert.throws(()=>checkClutter(start,[3,2.2,2.3],rise),/mean/);
+assert.throws(()=>checkClutter(start,[3,1,3.6],rise),/p90/);
 assert.throws(()=>checkClutter(null,[3,0,0]),/Invalid/);
 assert.throws(()=>checkClutter(null,[3,1,NaN]),/Invalid/);
 // One tight cluster, three well separated towns and an outlying island.

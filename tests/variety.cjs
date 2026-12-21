@@ -16,6 +16,8 @@ assert.equal(variety(7,1000,[],[]).status,'sparse');
 assert.equal(variety(8,1000,[],[]).status,'review');
 assert.equal(variety(4,390,['river'],[]).status,'review');
 assert.equal(variety(8,1000,['lake'],['lake','lake']).status,'review');
+assert.deepEqual(variety(8,1000,['inland-water'],['lake']).kinds,['lake']);
+assert.deepEqual(variety(8,1000,['inland-water'],[]).kinds,['inland-water']);
 assert.equal(variety(8,1000,['coast','river'],[]).status,'mixed');
 assert.equal(variety(8,1000,[],['wood','fort']).status,'mixed');
 assert.equal(variety(8,1000,['river'],['market']).status,'mixed');

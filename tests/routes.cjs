@@ -23,12 +23,23 @@ assert.equal(check(west,line(1,1.009,0,2,0)).length,1);
 assert.throws(()=>check(),/No routes/);
 console.log('Route termini, crossings, nearby lines and delayed links passed');
 
-const {drawing,index,checkGaps}=require('./map-paths.js');
+const {drawing,index,checkGaps,checkNetworks,needsReview}=require('./map-paths.js');
+assert(needsReview('route','sample roads near 1,1 1,1.001'));
+assert(needsReview('route','sample railways past 1,1 1,1.001'));
+assert(!needsReview('route','sample roads late 1 2 1,1 1,2'));
+assert(!needsReview('river','sample isolated 1,1 1,2'));
+// Test whatever the map draws, including modes beyond those expected.
+// An empty layer only signals a loss if the volume promises to show it.
+const network={routes:{roads:[],ferries:[west]},rivers:[]};
+assert.deepEqual(checkNetworks(network,[]).routes,{ferries:[west]});
+assert.throws(()=>checkNetworks(network,['roads']),/roads/);
+assert.throws(()=>checkNetworks(network,['rivers']),/rivers/);
+assert.throws(()=>checkNetworks(network,['railways']),/railways/);
+assert.deepEqual(checkNetworks({routes:{},rivers:[]},[]).routes,{});
 const current=[],report=['volume,mode,region,issue,reveal_units,visible_from,connected_from,longitude1,latitude1,longitude2,latitude2'];
 for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
  const map=drawing(volume,config),home=index(map.home.map(points=>({points})),0);
  const point=xy=>map.lonlat(...xy).map(v=>+v.toFixed(5)).join(',');
- assert(Object.keys(map.routes).length,volume+' needs a route layer');
  for(const [mode,lines] of Object.entries(map.routes)){
   const counts={home:{near:0,past:0,late:0},surroundings:{near:0,past:0,late:0}};
   for(const {kind,a,b,at,until} of checkRoutes(lines,map.tolerance)){

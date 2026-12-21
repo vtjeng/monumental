@@ -1,8 +1,8 @@
 // Measure the symbols actually drawn after layout and fading. The two
 // rendering engines share the same sample locations and review rules.
-async ()=>{
+async (areas=[])=>{
  const districts=sampleDistricts(seaChart?detailTowns:localTowns,sites);
- const locations=[...closeUps(sites),...districts];
+ const locations=[...closeUps(sites),...districts,...areas];
  const scales=detailScales(w,seaChart?sheet.base:base,clutterScales().at(-1));
  const views=[];
  const mask=document.createElement('canvas');
@@ -42,7 +42,9 @@ async ()=>{
   if(seaChart){
    const groups=paths.slice();
    try{
-    for(const [kind,ids] of [['river',[2,4]],['coast',[1]],['lake',[6]]]){
+    // The national outline includes land borders. The water polygons
+    // include both lakes and the banks of broad river channels.
+    for(const [kind,ids] of [['river',[2,4]],['land-outline',[1]],['inland-water',[6]]]){
      groups.forEach((group,i)=>paths[i]=ids.includes(i)?group:[]);
      ink(kind,()=>paintLand(sheet,g))
     }
@@ -80,9 +82,9 @@ async ()=>{
     else symbols.push(kind)
    }
    const {name,lon,lat}=focus;
-   views.push({name,lon,lat,span,zoom:+z.toFixed(2),...variety(towns,w,landscape(margin,blocks),symbols)})
+   views.push({name,lon,lat,span,zoom:z,...variety(towns,w,landscape(margin,blocks),symbols)})
   }
-  if(views.every(v=>v.status==='sparse'))throw Error('No close-up had enough towns to assess variety');
+  if(!views.length)throw Error('No close-ups sampled');
   return views
  }finally{
   drawSymbol=symbol;

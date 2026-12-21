@@ -112,11 +112,11 @@ def check_zoom_input(page):
     }""")
     # MouseEvent rounds client coordinates at a fractional divider position.
     assert len(calls)==3 and all(abs(v-10)<1 for _,x,y in calls for v in (x,y)),calls
-    assert 1<calls[0][0]<calls[1][0] and calls[2][0]==1.55,calls
+    assert 1<calls[0][0]<calls[1][0] and calls[2][0]==page.evaluate('zoomStep'),calls
 
 def live_resize(page, session):
     page.locator('#map').press('+')
-    page.wait_for_function('(saveCamera().z ?? saveCamera().level)>1.5')
+    page.wait_for_function('(saveCamera().z ?? saveCamera().level)>1 && !motion')
     page.keyboard.press('ArrowRight')
     camera=page.evaluate('saveCamera()')
     selected=page.url

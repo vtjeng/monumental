@@ -1,7 +1,14 @@
 {
   "india": {
+    "networks": ["rivers", "roads", "railways"],
+    "maxLabelGapEm": 0.667,
+    "maxContrastRise": {"mean": 1, "p90": 1.5},
     "mapData": "geometry.js",
     "fonts": ["AtlasBold", "AtlasRoman", "AtlasSloped"],
+    "reviewAreas": [
+      {"name": "Gangetic plain near Kanpur", "lon": 80.6, "lat": 26.38},
+      {"name": "Gangetic plain east of Patna", "lon": 85.72, "lat": 25.75}
+    ],
     "riverSites": [
       [77.21,28.61], [81.85,25.43], [82.97,25.32], [85.138,25.594],
       [88.364,22.573], [91.74,26.15], [75.79,26.91], [79.97,23.18],
@@ -9,6 +16,9 @@
     ]
   },
   "indonesia": {
+    "networks": ["rivers", "roads"],
+    "maxLabelGapEm": 0.667,
+    "maxContrastRise": {"mean": 1, "p90": 1.5},
     "mapData": "coasts.js",
     "fonts": ["ChartHand", "ChartNote"],
     "riverSites": [

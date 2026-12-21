@@ -96,11 +96,18 @@ console.log('Zoom sweep checks visibility, motion, changes of form and reversal'
 const label={name:'West',x:0,y:0,r:2,cx:46,cy:0,hw:40,hh:5,em:12};
 const other={...label,name:'East',x:96,cx:142};
 assert.equal(checkLabels([other,label]).checked,2);
+// The same unambiguous gap can suit a different lettering style.
+const loose={...label,cx:51};
+assert.equal(checkLabels([loose]).widestEm,.75);
+assert.equal(checkLabels([loose],.8).checked,1);
+assert.equal(checkLabels([{...label,leader:true}]).linked,1);
 assert.throws(()=>checkLabels([{...label,cx:41}]),/label gap/);
-assert.throws(()=>checkLabels([{...label,cx:51}]),/label gap/);
-assert.throws(()=>checkLabels([{...label,cx:48,cy:12}]),/label gap/);
+assert.throws(()=>checkLabels([loose],2/3),/label gap/);
+assert.throws(()=>checkLabels([{...label,cx:48,cy:12}],2/3),/label gap/);
 assert.throws(()=>checkLabels([label,{...other,x:91,leader:true}]),/West.*East/);
 assert.throws(()=>checkLabels([label,{...other,x:92,leader:true}]),/West.*East/);
 assert.equal(checkLabels([label,{...other,cx:165,leader:true}]).checked,1);
 assert.throws(()=>checkLabels([]),/No settlement/);
+assert.throws(()=>checkLabels([{...label,em:0}]),/label gap/);
+assert.throws(()=>checkLabels([{...label,cx:41,leader:true}]),/label gap/);
 console.log('Settlement label distance and association passed');

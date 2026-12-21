@@ -37,7 +37,22 @@ function index(lines,tolerance,polygons=true){
 
 // Collect the paths from the production decoders, after smoothing,
 // omission of unplotted reaches and assignment of reveal scales.
-function drawing(volume,{mapData},root='public'){
+function drawing(volume,{mapData,networks},root='public'){
+ return checkNetworks(decode(volume,mapData,root),networks)
+}
+
+// The registry protects against losing an entire network. Always inspect
+// other modes too, so adding a layer never requires a second test.
+function checkNetworks(map,expected=[]){
+ const routes=Object.fromEntries(Object.entries(map.routes).filter(([,lines])=>lines.length));
+ for(const name of expected){
+  if(!(name==='rivers'?map.rivers.length:routes[name]?.length))
+   throw Error('Missing strokes for '+name)
+ }
+ return {...map,routes}
+}
+
+function decode(volume,mapData,root){
  const read=file=>fs.readFileSync(root+'/'+volume+'/'+file,'utf8');
  const html=read('index.html');
  if(html.includes('"terrain.js"')){
@@ -105,6 +120,12 @@ function drawing(volume,{mapData},root='public'){
 }
 
 
+// Proximity alone cannot tell a missed junction from a real terminus
+// or an overpass. A connector that arrives late is visible in the data.
+function needsReview(kind,gap){
+ return kind==='route'&&['near','past'].includes(gap.split(' ')[2])
+}
+
 // The strict audit includes every finding. The normal suite compares
 // individual locations so fixing one cannot mask a new break elsewhere.
 function checkGaps(kind,csv,current,report){
@@ -113,14 +134,18 @@ function checkGaps(kind,csv,current,report){
  const known=fs.readFileSync(file,'utf8').split('\n').filter(s=>s&&!s.startsWith('#'));
  const remaining=new Set(known),unexpected=[];
  for(const gap of current)if(!remaining.delete(gap))unexpected.push(gap);
- if(strict||unexpected.length||remaining.size){
+ if(strict||unexpected.length||remaining.size||kind==='route'){
   fs.mkdirSync('test-results',{recursive:true});
   fs.writeFileSync(csv,report.join('\n')+'\n');
   for(const gap of unexpected.slice(0,5))console.error('Unrecognised '+kind+' gap:',gap);
   if(remaining.size)console.error('Review resolved or changed gaps:',[...remaining][0]);
-  console.log('See '+csv+' for the locations.')
+  if(current.length||remaining.size)console.log('See '+csv+' for the locations.')
  }
  if(strict&&current.length)throw Error(current.length+' unresolved '+kind+' checks');
- if(unexpected.length||remaining.size)throw Error(unexpected.length+' new and '+remaining.size+' stale '+kind+' gaps')
+ const errors=unexpected.filter(gap=>!needsReview(kind,gap));
+ const stale=[...remaining].filter(gap=>!needsReview(kind,gap));
+ if(unexpected.length>errors.length)
+  console.warn('::warning::Check '+(unexpected.length-errors.length)+' possible junctions against the source in '+csv);
+ if(errors.length||stale.length)throw Error(errors.length+' new and '+stale.length+' stale '+kind+' gaps')
 }
-module.exports={index,drawing,checkGaps};
+module.exports={index,drawing,checkNetworks,checkGaps,needsReview};

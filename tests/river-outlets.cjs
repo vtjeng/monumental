@@ -32,7 +32,9 @@ console.log('River mouths, tributaries, loops, inland water and reveal order pas
 
 const current=[],report=['volume,region,group,issue,reveal,strokes,longitude1,latitude1,longitude2,latitude2'];
 for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
- const map=drawing(volume,config),issues=checkOutlets(map);
+ const map=drawing(volume,config);
+ if(!map.rivers.length)continue;
+ const issues=checkOutlets(map);
  // The drawings include adjoining countries. Classify a group as local
  // if it has a point in the country. Check all groups across borders.
  const home=index(map.home.map(points=>({points})),0);

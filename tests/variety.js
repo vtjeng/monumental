@@ -46,9 +46,11 @@ function detailScales(width,baseScale,limit){
 // the transport network and the itinerary out of the count so roads
 // between towns and clusters of numbered pins cannot satisfy it alone.
 function variety(towns,width,layers,symbols){
- const kinds=[...new Set([...layers,...symbols])].sort();
+ // Where a more specific lake symbol is present, count it only once.
+ const kinds=new Set([...layers,...symbols]);
+ if(kinds.has('lake'))kinds.delete('inland-water');
  // Four towns in a phone view or eight across a wider sheet give
  // enough evidence to distinguish a settlement pattern from a lone dot.
- const status=towns<(width<600?4:8)?'sparse':kinds.length<2?'review':'mixed';
- return {towns,kinds,symbols:[...new Set(symbols)].sort(),status}
+ const status=towns<(width<600?4:8)?'sparse':kinds.size<2?'review':'mixed';
+ return {towns,kinds:[...kinds].sort(),symbols:[...new Set(symbols)].sort(),status}
 }

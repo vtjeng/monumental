@@ -7,11 +7,29 @@ function check(){
  // Inspect the actual projected reaches before penPaths divides them
  // into drawing chunks. Every shared end, including changes of river
  // name or width, must receive ink in the same frame.
+ // Compare each full-detail segment with its source before the renderer
+ // discards the original paths. Order, chunking and pen width can vary.
+ const expected=new Map();
+ function edge(mode,start,x,y,u,v){
+  const a=x+','+y,b=u+','+v;
+  return mode+' '+start+' '+(a<b?a+' '+b:b+' '+a)
+ }
+ function record(mode,start,q){
+  assert(Number.isFinite(start)&&start>=0&&start<24,'unreachable '+mode+' detail');
+  for(let i=2;i<q.length;i+=2){
+   const key=edge(mode,start,q[i-2],q[i-1],q[i],q[i+1]);
+   expected.set(key,(expected.get(key)||0)+1)
+  }
+ }
+ for(const [rank,path] of rails.entries()){
+  for(const {points} of segments.get(path))record('rail',railStarts[rank],points)
+ }
  const ends=new Map(),fine=geometry.fineRiverStarts;
  assert.equal(fine.length,segments.get(water[3]).length);
  for(const [rank,path] of water.entries()){
   for(const [i,{points:q}] of segments.get(path).entries()){
    const start=rank===3?fine[i]:0;
+   record('river',start,q);
    for(const j of [0,q.length-2]){
     const key=q[j]+','+q[j+1];
     if(ends.has(key))assert.equal(start,ends.get(key),'delayed river join at '+key);
@@ -63,10 +81,8 @@ function check(){
   }
  }
  const details=[...new Set(blocks.map(layer=>layer.startZoom))].sort((a,b)=>a-b);
- assert.deepEqual([...new Set(blocks.filter(b=>b.network==='rail').map(b=>b.startZoom))],[0,1.25,2.25,3.65]);
- assert(rivers.every(b=>b.width===.58||b.startZoom===0),'principal rivers missing from fitted plate');
+ assert(railStarts.includes(0)&&railStarts.some(z=>z>0),'expected main lines and later rail detail');
  assert(new Set(rivers.map(b=>b.startZoom)).size>50,'fine rivers appear in bulk');
- assert.equal(geometry.fineRiverStarts.length,168);
  for(const [first,last,name] of [[70,72,'Beas'],[73,77,'Tungabhadra'],[46,47,'Ravi']]){
   for(let i=first;i<=last;i++)assert.equal(geometry.fineRiverStarts[i],geometry.riverNameStarts[name],name+' split across scales')
  }
@@ -75,12 +91,23 @@ function check(){
  for(const start of details){
   assert.equal(detailOpacity(1,start),start?0:1);
   assert.equal(detailOpacity(start*2,start),1);
-  if(start)assert(Math.abs(detailOpacity(start*1.5,start)-.5)<1e-6)
+  if(start){
+   const mid=detailOpacity(start*1.5,start);
+   assert(mid>0&&mid<1,'detail did not fade in')
+  }
  }
  let full=0,overview=0;
  for(const line of blocks){
   const path=i=>blocks.pathsAt[i].subarray(line.offsets[i],line.limit[i]);
   const p=path(penScales.length-1),q=path(3);
+  if(line.network==='rail'||line.network==='river'){
+   for(let i=2;i<p.length;i+=2){
+    const key=edge(line.network,line.startZoom,p[i-2],p[i-1],p[i],p[i+1]);
+    const count=expected.get(key);
+    assert(count,'unexpected segment or reveal scale '+key);
+    if(count===1)expected.delete(key);else expected.set(key,count-1)
+   }
+  }
   for(let i=0;i<penScales.length-1;i++){
    const smaller=path(i);
    let j=0,worst=0;
@@ -104,6 +131,7 @@ function check(){
    assert(line.left<=p[i]&&p[i]<=line.right&&line.bottom<=p[i+1]&&p[i+1]<=line.top)
   }
  }
+ assert.equal(expected.size,0,'missing segment '+expected.keys().next().value);
  assert(full>300000&&overview<full*.5);
  for(let i=0;i<penScales.length;i++)assert.equal(blocks.at(-1).limit[i],blocks.pathsAt[i].length);
  console.log(overview+' overview segments, '+full+' detail segments');

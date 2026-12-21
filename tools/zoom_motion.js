@@ -2,7 +2,7 @@
 // but give the pen unlimited paper. Edges and controls may legitimately hide
 // ink. Capture the draw calls instead of rasterising thousands of offscreen
 // features. The adapters depend on the drawing engines, never the volume.
-()=>{
+maxGapEm=>{
  const noop=()=>{};
  let mark,closest;
  const towns=new Map();
@@ -123,5 +123,5 @@
  const result=typeof paintWords==='function'?chart():plate();
  if(!labels.size||!lines.size||pins.size!==sites.length)
   throw Error('Incomplete zoom sweep: '+[labels.size,lines.size,pins.size]);
- return {...result,spacing:checkSettlementLabels([...towns.values()]),labels:labels.size,lines:lines.size,pins:pins.size,symbols:symbols.size}
+ return {...result,spacing:checkSettlementLabels([...towns.values()],maxGapEm??undefined),labels:labels.size,lines:lines.size,pins:pins.size,symbols:symbols.size}
 }

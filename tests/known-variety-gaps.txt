@@ -5,17 +5,17 @@ india 1360 73.0038,11.4858 Kiltan 4=coast 2=coast
 india 1360 93.8942,7.0083 Campbell Bay 2=coast max=coast
 india 390 93.8942,7.0083 Campbell Bay 2=coast max=coast
 india 390 96.1489,29.1563 Bruini max=mountain
-indonesia 1360 123.0492,-10.7263 Baa 1=coast
-indonesia 1360 131.0333,0.3833 Imbik Kuan 2=coast
+indonesia 1360 123.0492,-10.7263 Baa 1=land-outline
+indonesia 1360 131.0333,0.3833 Imbik Kuan 2=land-outline
 indonesia 390 100.2955,0.8646 Pasir Pengaraian 0.5=river
-indonesia 390 103.6687,-1.47599 Candi Tinggi, Muaro Jambi max=lake
-indonesia 390 108.3435,4.0153 Tanjung 1=coast
+indonesia 390 103.6687,-1.47599 Candi Tinggi, Muaro Jambi max=inland-water
+indonesia 390 108.3435,4.0153 Tanjung 1=land-outline
 indonesia 390 110.49118,-7.752 Shiva Temple, Prambanan 0.125=none max=temple
 indonesia 390 115.3833,-2.5833 Barabai 0.5=river 0.25=river
-indonesia 390 116.5318,-8.6503 Selong 0.25=coast
+indonesia 390 116.5318,-8.6503 Selong 0.25=land-outline
 indonesia 390 119.87753,-3.04244 Sakkoda’s Tomb, Lemo max=river
-indonesia 390 121.2717,-8.5613 Mbay 0.25=coast
-indonesia 390 123.0492,-10.7263 Baa 1=coast 0.5=coast
-indonesia 390 134.4226,-6.7152 Krei Baru 0.5=coast
-indonesia 390 137.0013,-2.199 Barapas 0.5=coast
-indonesia 390 140.8913,-8.5408 Janggandur 0.5=coast
+indonesia 390 121.2717,-8.5613 Mbay 0.25=land-outline
+indonesia 390 123.0492,-10.7263 Baa 1=land-outline 0.5=land-outline
+indonesia 390 134.4226,-6.7152 Krei Baru 0.5=land-outline
+indonesia 390 137.0013,-2.199 Barapas 0.5=land-outline
+indonesia 390 140.8913,-8.5408 Janggandur 0.5=land-outline
