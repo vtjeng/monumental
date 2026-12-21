@@ -59,9 +59,7 @@ async function compareDensity(){
  const spikes=[];
  for(const [width,height] of [[1280,840],[390,844]]){
   const pair=await Promise.all([setup(pane,'baseline',width,height),setup(other,'.',width,height)]);
-  // Atlas-specific regression limits, not perceptual constants. Allow
-  // for subpixel rendering, different fonts and tiles entering the sample.
-  let last=Infinity,tail=Infinity;
+  let previous;
   log(width+'  zoom tiles   mean old/new   p90 old/new');
   for(const z of [1,1.15,1.35,1.55,1.8,2,2.2,2.4,2.6,2.8,3.2,3.6,4,4.8,6,8,12,16,20,24]){
    const [[n,m,p],[count,mean,p90]]=await Promise.all(pair.map(async({page})=>{
@@ -69,8 +67,10 @@ async function compareDensity(){
     return page.clutter()
    }));
    if(n!==count)throw Error('Inconsistent sample');
-   if(mean>last*1.03||p90>tail*1.08)spikes.push(width+' at '+z+'×');
-   last=mean;tail=p90;
+   const current=[count,mean,p90];
+   try{pair[1].page.checkClutter(previous,current)}
+   catch(e){spikes.push(width+' at '+z+'× '+e.message)}
+   previous=current;
    log([z,n,...[m,mean,p,p90].map(v=>v.toFixed(2))].join('  '))
   }
  }

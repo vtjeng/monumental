@@ -318,7 +318,6 @@ def check_gestures(browser,url):
     p.set_default_timeout(8000)
     p.goto(url+'indonesia/#borobudur')
     p.wait_for_selector('#map[data-ready] .pin.on')
-    print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
     def sample():
         p.wait_for_function("!scheduled && !motion")
         # Compare the visible DOM centres to projected ground coordinates.
@@ -380,17 +379,8 @@ def check_gestures(browser,url):
     print(f"Borobudur transition {max(jumps):.4f}px, maximum drift {max(shifts):.4f}px across {len(shifts)} samples")
     assert max(jumps)<2 and max(shifts)<1,(max(jumps),max(shifts))
 
-def check_india_rivers(browser,url):
-    for width,height,dpr in [(1360,860,1),(390,844,2)]:
-        p=browser.new_page(viewport=dict(width=width,height=height),device_scale_factor=dpr,
-                           is_mobile=width<500,has_touch=width<500)
-        p.goto(url+'india/')
-        p.wait_for_selector('#map[data-ready]')
-        print('India river coverage',p.evaluate(Path('tools/india_river_density.js').read_text()))
-        p.close()
-
 def check_zoom(browser,url):
-    for volume in VOLUMES:
+    for volume,config in VOLUMES.items():
         for width,height,dpr in [(1360,860,1),(390,844,2)]:
             # The sweep replaces rasterisation with draw-call recorders.
             # Give it a fresh, unfiltered layout and discard the page after it.
@@ -399,8 +389,16 @@ def check_zoom(browser,url):
             try:
                 p.goto(url+volume+'/')
                 p.wait_for_selector('#map[data-painted]')
-                # The opening plate can paint before the last villages are set.
-                p.wait_for_function("typeof printNames!=='function' || !words.pending")
+                # Measure real pixels before installing the draw-call recorders.
+                p.add_script_tag(path='tests/positions.js')
+                p.add_script_tag(path='tests/clutter.js')
+                p.wait_for_function("!letteringPending() && penStatus()!=='starting'")
+                print(volume,width,'contrast',p.evaluate('checkMapClutter()'))
+                if 'riverSites' in config:
+                    p.add_script_tag(path='tests/river-ink.js')
+                    renderer='river_density' if p.evaluate('seaChart') else 'india_river_density'
+                    coverage=p.evaluate(Path(f'tools/{renderer}.js').read_text(),config['riverSites'])
+                    print(volume,width,'river coverage',coverage)
                 p.add_script_tag(path='tools/zoom_sweep.js')
                 result=p.evaluate(Path('tools/zoom_motion.js').read_text())
                 print(volume,width,'zoom in and out',result)
@@ -478,8 +476,6 @@ def check(browser,url):
         assert ranks==set(range(1,51))
         p.locator('[data-view=all]').click()
         p.wait_for_function('!motion')
-        if width==1360:
-            print('river coverage',p.evaluate(Path('tools/river_density.js').read_text()))
         if width in (390,1360):
             print(width,'motion and town counts (min, median, max)',p.evaluate(Path('tools/chart_motion.js').read_text()))
         print(width,height,len(ranks))
@@ -586,7 +582,6 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
-            check_india_rivers(browser,url)
             check_zoom(browser,url)
             check(browser,url)
             interactions(browser,url)
