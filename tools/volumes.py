@@ -1,6 +1,6 @@
 """Smoke test the staged website. With --refresh, render map crops and social cards."""
 from pathlib import Path
-import argparse, json, os, subprocess
+import argparse, csv, json, os, subprocess
 from playwright.sync_api import sync_playwright
 from PIL import Image
 from atlas_server import serve
@@ -427,7 +427,34 @@ def check_gestures(browser,url):
     print(f"Borobudur transition {max(jumps):.4f}px, maximum drift {max(shifts):.4f}px across {len(shifts)} samples")
     assert max(jumps)<2 and max(shifts)<1,(max(jumps),max(shifts))
 
+def check_variety(samples):
+    report=Path('test-results/feature-variety.csv')
+    report.parent.mkdir(exist_ok=True)
+    gaps={}
+    with report.open('w',newline='') as stream:
+        out=csv.writer(stream)
+        out.writerow(['volume','viewport_px','location','longitude','latitude','approx_width_deg',
+                      'zoom','towns','other_kinds','other_symbols','status'])
+        for volume,width,views in samples:
+            for v in views:
+                kinds=' '.join(v['kinds'])
+                out.writerow([volume,width,v['name'],v['lon'],v['lat'],v['span'],v['zoom'],
+                              v['towns'],kinds,' '.join(v['symbols']),v['status']])
+                if v['status']=='review':
+                    key=f"{volume} {width} {v['lon']},{v['lat']} {v['name']}"
+                    gaps.setdefault(key,[]).append(f"{v['span']}={kinds or 'none'}")
+    # Keep each existing finding tied to its location, layout and scales.
+    # An improvement should retire the old entry before it can regress.
+    current={key+' '+' '.join(spans) for key,spans in gaps.items()}
+    known={line for line in Path('tests/known-variety-gaps.txt').read_text().splitlines()
+           if line and not line.startswith('#')}
+    if current!=known:
+        for line in sorted(current-known):print('New or changed close-up:',line)
+        for line in sorted(known-current):print('Resolved or changed close-up:',line)
+        raise AssertionError(f'Review feature variety in {report}')
+
 def check_zoom(browser,url):
+    samples=[]
     for volume,config in VOLUMES.items():
         for width,height,dpr in [(1360,860,1),(390,844,2)]:
             # The sweep replaces rasterisation with draw-call recorders.
@@ -443,6 +470,11 @@ def check_zoom(browser,url):
                 p.wait_for_function("!letteringPending() && penStatus()!=='starting'")
                 print(volume,width,'contrast',p.evaluate('checkMapClutter()'))
                 print(volume,width,'spatial stability',p.evaluate(Path('tools/spatial.js').read_text()))
+                p.add_script_tag(path='tests/variety.js')
+                views=p.evaluate(Path('tools/variety.js').read_text())
+                samples.append((volume,width,views))
+                print(volume,width,'feature variety',
+                      {s:sum(v['status']==s for v in views) for s in ['mixed','review','sparse']})
                 p.emulate_media(reduced_motion='reduce')
                 print(volume,width,'centred zoom',p.evaluate(Path('tools/centred_zoom.js').read_text()))
                 if 'riverSites' in config:
@@ -457,6 +489,7 @@ def check_zoom(browser,url):
                 raise AssertionError(f'{volume} at {width}px failed the zoom sweep') from error
             finally:
                 p.close()
+    check_variety(samples)
 
 def visible_ranks(page):
     return set(page.locator('.pin:visible').evaluate_all("""pins=>pins.map(pin=>{
