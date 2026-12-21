@@ -1,5 +1,12 @@
 const fs=require('node:fs');
 
+// Closest point on a segment, including isolated vertices.
+function nearest(x,y,a,b,u,v){
+ const dx=u-a,dy=v-b;
+ const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
+ return [a+t*dx,b+t*dy]
+}
+
 // Index the drawing in horizontal strips. This keeps both a point-in-polygon
 // ray and an endpoint-to-segment distance query local to one strip.
 function index(lines,tolerance,polygons=true){
@@ -23,16 +30,27 @@ function index(lines,tolerance,polygons=true){
     if(!inside.delete(line))inside.add(line)
    }
    if(x<Math.min(a,u)-tolerance||x>Math.max(a,u)+tolerance)continue;
-   const dx=u-a,dy=v-b;
-   const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));
-   const gap=Math.hypot(x-a-t*dx,y-b-t*dy);
+   const [px,py]=nearest(x,y,a,b,u,v);
+   const gap=Math.hypot(x-px,y-py);
    if(gap<=tolerance){
     touching.add(line);
-    if(contact)contact(line,gap,a+t*dx,b+t*dy)
+    if(contact)contact(line,gap,px,py)
    }
   }
   return {touching,inside}
  }
+}
+
+// Rejoin consecutive pieces before testing individual islands for containment.
+function outlines(paths){
+ const rings=[];
+ for(const piece of paths){
+  const ring=rings.at(-1);
+  if(ring&&ring.points.at(-2)===piece[0]&&ring.points.at(-1)===piece[1])
+   ring.points.push(...piece.slice(2));
+  else rings.push({points:[...piece]})
+ }
+ return rings
 }
 
 // Collect the paths from the production decoders, after smoothing,
@@ -58,12 +76,19 @@ function decode(volume,mapData,root){
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
   // compression as the pen. One pixel at 24× with a 42 px/degree base.
-  return new Function('Path2D','document',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
+  const places=localTowns=>new Function('localTowns',read('monuments.js')+'\n'+read('towns.js')+'\n'+read('landmarks.js')+`
+   return [...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
+    ...summits.map(([name,x,y])=>[name,x,y,'peak']),
+    ...[...cities,...extraTowns,...localTowns].map(([name,x,y])=>[name,x,y,'town']),...landmarks]
+  `)(localTowns);
+  return new Function('Path2D','document','places',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
    function lines(path){
     return segments.get(path).map(({points})=>Array.from(points,(v,i)=>(i%2?v:v*.93)/1000))
    }
    return {
     tolerance:.001,units:'zoom',
+    project(lon,lat){const [x,y]=conic(lon,lat);return [x*.93,y]},
+    places:()=>places(localTowns),
     routes:{
      roads:roadLines.map(([rank,places])=>{
       const points=[];
@@ -86,7 +111,7 @@ function decode(volume,mapData,root){
      return [meridian+Math.atan2(dx,dy)/rad/cone,apex-Math.hypot(dx,dy)]
     }
    }
-  `)(class {moveTo(){} lineTo(){}},{})
+  `)(class {moveTo(){} lineTo(){}},{},places)
  }
  if(!html.includes('"linework.js"'))throw Error(volume+': connect this renderer to the network checks');
  class Path{
@@ -106,17 +131,31 @@ function decode(volume,mapData,root){
  const paper=read('manuscript.js');
  const source=[read(mapData),read('river-links.js'),read('river-banks.js'),
   paper.slice(0,paper.indexOf('function parchment')),paper.slice(paper.indexOf('const shorePen=')),read('linework.js')];
- return new Function('Path2D',source.join('\n')+`
+ // Read the point layers only for the place audit. The landmark generator
+ // also decodes the coast, before it can write landmarks.js.
+ const places=()=>new Function(read('monuments.js')+'\n'+read('detail.js')+'\n'+read('landmarks.js')+`
+  // The gazetteer extends beyond the survey clipped in archipelago.py.
+  const inSheet=cities.filter(([,x,y])=>x>=82&&x<=156&&y>=-24&&y<=21);
+  return [...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
+   ...neighbouringTemples.map(([name,x,y])=>[name,x,y,'temple']),
+   ...[...inSheet,...detailTowns].map(([name,x,y])=>[name,x,y,'town']),
+   ...detailPeaks.map(([name,x,y])=>[name,x,y,'peak']),...chartLandmarks,...localLandmarks]
+ `)();
+ return new Function('Path2D','places',source.join('\n')+`
   const lines=i=>paths[i].map(({p,start})=>({points:p.points,start}));
   return {
    tolerance:1/5000,units:'px/degree',
+   project:(x,y)=>[x,-y],
+   places,
    routes:{roads:Object.keys(roadStarts).flatMap(i=>lines(i).map(({points})=>({points,start:roadStarts[i]})))},
    home:paths[1].map(line=>line.p.points),
    shores:[...paths[0],...paths[1]].map(line=>line.p.points),
-   lakes:lines(6),rivers:[...lines(2),...lines(4)],
+   lakes:lines(6).flatMap((body,i)=>[body,...(paths[6][i].islands||[]).map(ring=>({
+    points:ring.map(n=>n/100000),start:body.start
+   }))]),rivers:[...lines(2),...lines(4)],
    lonlat:(x,y)=>[x,-y]
   }
- `)(Path)
+ `)(Path,places)
 }
 
 
@@ -148,4 +187,4 @@ function checkGaps(kind,csv,current,report){
   console.warn('::warning::Check '+(unexpected.length-errors.length)+' possible junctions against the source in '+csv);
  if(errors.length||stale.length)throw Error(errors.length+' new and '+stale.length+' stale '+kind+' gaps')
 }
-module.exports={index,drawing,checkNetworks,checkGaps,needsReview};
+module.exports={index,nearest,outlines,drawing,checkNetworks,checkGaps,needsReview};

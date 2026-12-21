@@ -17,6 +17,9 @@ assert.equal(test([branch,line(3,0,2,8,2)])[0].kind,'early');
 assert.equal(test([line(1,4,4,9,9)],[lake])[0].kind,'early');
 assert.deepEqual(test([line(2,3,4,9,9)],[lake]),[]);
 assert.deepEqual(test([line(2,4,4,9,9)],[lake]),[]);
+// A mapped island is dry even when the outer lake ring contains the endpoint.
+const islet=line(2,3,3.5,3.8,3.5,3.8,4.5,3,4.5,3,3.5);
+assert.equal(test([line(2,3.4,4,9,9)],[lake,islet])[0].kind,'isolated');
 assert.equal(test([line(2,4.01,4,9,9)],[lake])[0].kind,'isolated');
 assert.deepEqual(test([line(1,.0005,4,7,4)]),[]);
 // A loop, an inland border or a crossing without a junction is no outlet.

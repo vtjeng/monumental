@@ -11,6 +11,9 @@ spellings = {
     '12530178': 'Belṭāḍī',  # Source adds a second dot to i before the macron.
 }
 excluded = {
+    # The listed positions for Hirla, Sarjekot, Māhan and Padel are in the Arabian
+    # Sea, 5–11 km from the SWBD shore. Wait for better coordinates.
+    8441277, 8441278, 8441279, 8441451,
     1255216, 1272062,  # Taka-rōait and Ellatūru plot in open water in the Bay of Bengal.
     6695222, 6695223, *range(6695237, 6695244),  # ITC, BIAL, airport parking and directions.
     6620397, 6695457,  # Sarjapur Road Signal and Total Sarjapur Rd in Bengaluru.
@@ -18,8 +21,7 @@ excluded = {
 
 out=Path('india')
 def known():
-    cities=(out/'map.js').read_text().split('const cities=')[1].split('];')[0]
-    code=(out/'towns.js').read_text()+'\nconst cities='+cities+'];'
+    code=(out/'monuments.js').read_text()+'\n'+(out/'towns.js').read_text()
     return json.loads(subprocess.check_output(['node'],input=(code+'\nconsole.log(JSON.stringify([...cities,...extraTowns]))').encode()))
 def towns(path):
     # Prefer populated places with recorded populations. Fill gaps from

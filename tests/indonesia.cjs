@@ -36,17 +36,9 @@ console.log('Indonesia ranks, links, image credits, coordinates and social cards
 
 // Check the actual drawn shore. A reef on land or a hill in
 // open water can still pass the variety check.
-const {drawing,index}=require('./map-paths.js');
+const {drawing,index,outlines:joinRings}=require('./map-paths.js');
 const map=drawing('indonesia',require('../tools/volumes.json').indonesia);
-// The decoder splits a coast into short paths for drawing. Rejoin its
-// contiguous pieces so a ray crossing two pieces still exits one island.
-const outlines=[];
-for(const piece of map.home){
- const ring=outlines.at(-1);
- if(ring&&ring.points.at(-2)===piece[0]&&ring.points.at(-1)===piece[1])
-  ring.points.push(...piece.slice(2));
- else outlines.push({points:[...piece]})
-}
+const outlines=joinRings(map.home);
 for(const {points} of outlines)assert.deepEqual(points.slice(0,2),points.slice(-2));
 const land=index(outlines,0),named=new Set();
 const water=index(map.lakes,0);
@@ -63,7 +55,7 @@ for(const [name,x,y,kind,id] of landmarks){
   assert(!named.has(island),name+' shares an island outline with another name');
   named.add(island)
  }
- if(kind!=='lake')assert.equal(water(x,-y).inside.size,0,name+' in inland water')
+ if(kind!=='lake')assert.equal(water(x,-y).inside.size%2,0,name+' in inland water')
 }
 // One symbol type can tell a richer story too. Keep the three neighbouring
 // lakes of north Bali distinct, even though the test scores them just once.

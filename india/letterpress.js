@@ -487,14 +487,7 @@ function composeNames(inBatches=false){
   ['Nilgiri Hills',76.54,11.41,1.35,-9,.07],
   ['Khasi Hills',91.63,25.47,1.6,6,.05]
  ])arc(name,lo,la,len,angle,bow,11.15,'landform',reliefAt);
- for(const [str,lo,la] of [
-  ['Guru Shikhar',72.77625,24.64986],['Girnar',70.52732,21.52783],
-  ['Kalsubai',73.707,19.59973],['Dhupgarh',78.3714,22.44892],
-  ['Parasnath',86.14569,23.96563],['Nanda Devi',79.97077,30.37584],
-  ['Kamet',79.59337,30.91982],['Saramati',95.03762,25.73976],
-  ['Doddabetta',76.73658,11.40196],['Anamudi',77.0618,10.16846],
-  ['Pushpagiri',75.68889,12.66073]
- ]){
+ for(const [str,lo,la] of summits){
   const [x,y]=planPoint(lo,la),fs=10.6,font=fontOf('italic',fs),W=sizeOf(str,font);
   let best=null;
   for(const [side,v] of [[1,0],[-1,0],[0,-1],[0,1]]){

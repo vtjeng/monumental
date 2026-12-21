@@ -10,6 +10,15 @@ from shapely.ops import substring
 
 SOURCE = 'https://srtm.kurviger.de/SWBD/SWBDeast/'
 
+def swbd_archive(folder, name):
+    path = Path(folder)/(name+'.zip')
+    if not path.exists():
+        temp = path.with_suffix('.part')
+        subprocess.run(['curl','-fsSL','--retry','2',SOURCE+path.name,'-o',str(temp)],check=True)
+        temp.replace(path)
+    return path
+
+
 def landmask(folder, bounds):
     """Dissolve BA040 (ocean) before extracting complete island outlines."""
     west, south, east, north = bounds
@@ -20,11 +29,7 @@ def landmask(folder, bounds):
             if (y == -9 and 105 <= x < 110) or (y == -6 and x in (109,111,113,115)):
                 ocean.append(box(x,y,x+1,y+1))
                 continue
-            path = Path(folder)/f'e{x:03d}s{-y:02d}e.zip'
-            if not path.exists():
-                temp = path.with_suffix('.part')
-                subprocess.run(['curl','-fsSL','--retry','2',SOURCE+path.name,'-o',str(temp)],check=True)
-                temp.replace(path)
+            path = swbd_archive(folder,f'e{x:03d}s{-y:02d}e')
             with shapefile.Reader(str(path)) as src:
                 for row in src.iterShapeRecords():
                     if row.record['FACC_code'] == 'BA040':

@@ -93,7 +93,7 @@ function paintLand(p,ctx=c){
     ctx.strokeStyle='#fff8ea';ctx.lineWidth=(group===3?1:.68)/s;ctx.stroke(path);continue
    }
    if(group===6){
-    ctx.fillStyle='#4e888452';ctx.fill(path);
+    ctx.fillStyle='#4e888452';ctx.fill(path,'evenodd');
     ctx.strokeStyle='#32676398';ctx.lineWidth=.72/s;ctx.stroke(path);continue
    }
    if(group===2||group===4){

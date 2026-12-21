@@ -105,6 +105,7 @@ function* readLines(data,group){
    const line=group<2?build():new DetailLine(build);
    line.brush=brush;
    line.index=lines.length;
+   if(group===6)line.islands=bankIslands[line.index];
    line.l=Math.min(l,tail.ox);line.r=Math.max(r,tail.ox);
    line.t=Math.min(t,tail.oy);line.b=Math.max(b,tail.oy);
    if(starts){
@@ -128,10 +129,22 @@ function* readLines(data,group){
   ring++
  }
 }
+// Keep islands in the same fill and stroke as their river. The original
+// outer bank remains available for tracing the river network.
+function withIslands(line){
+ const p=new Path2D(line.p);
+ for(const ring of line.islands){
+  p.moveTo(ring[0]/100000,ring[1]/100000);
+  for(let j=2;j<ring.length;j+=2)p.lineTo(ring[j]/100000,ring[j+1]/100000)
+ }
+ return {p}
+}
+
 // Flatten the same bends for small views. At 128 px/degree two chords
 // per quadratic cost at most .002*128/4 = .064 px. Allow another .15 px
 // for replacing almost-collinear runs. Never skip a junction.
 function atScale(line,unit){
+ if(line.islands)return line.compound??=withIslands(line);
  if(unit>128||!line.samples)return line;
  if(line.levels.has(unit))return line.levels.get(unit);
  const pts=line.samples,last=pts.length-3;

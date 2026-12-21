@@ -16,6 +16,12 @@ LOCAL_GAP = 1.18
 outside = {'1622503', '1633493', '1640146', '1945496', '1945498', '6942039'}
 # Hold Liangggugung and Pasirputlh until their local spellings can be verified.
 unverified = {'6725856', '8605474'}
+# These specific settlement records plot offshore on both the original
+# chart and SWBD. Keep namesakes such as Oebufu in Kupang eligible.
+unverified.update({
+    '1633678', '1946893', '1651363',  # Oebufu, Naefatu, Ansudu
+    '1214680', '9011544', '1642043', '1642297',  # Leumah, Gilimatra, Kalangan, Kabailu
+})
 
 # Use the Smithsonian summit heights where GeoNames understates the
 # height of these cones. Keep the original selection and label priorities.

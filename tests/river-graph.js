@@ -29,7 +29,8 @@ function checkOutlets({rivers,lakes,shores,tolerance}){
    const x=q[i],y=q[i+1];
    if(sea(x,y))start=0;
    const {touching,inside}=water(x,y);
-   for(const body of [...touching,...inside])start=Math.min(start,body.start);
+   for(const body of touching)start=Math.min(start,body.start);
+   if(inside.size%2)for(const body of inside)start=Math.min(start,body.start);
    for(const next of channels(x,y).touching){
     links.get(r).add(next);
     links.get(next).add(r)

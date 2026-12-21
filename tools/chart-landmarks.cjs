@@ -100,7 +100,7 @@ async function build(){
   const {inside,touching}=land(x,-y);
   // Never shift a point to fit a generalised coastline.
   if(touching.size||Boolean(inside.size%2)===marine)continue;
-  if(kind!=='lake'&&lakes(x,-y).inside.size)continue;
+  if(kind!=='lake'&&lakes(x,-y).inside.size%2)continue;
   const nearPeak=hill&&peaks.some(([,u,v])=>distance(x,y,u,v)<6);
   if(!nearPeak&&admit(name,x,y,kind,false))rows.push([name,x,y,kind,id]);
   else if(kind==='lake'||kind==='marsh'||hill&&nearTown(x,y))later.push([name,x,y,kind,id])

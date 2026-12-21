@@ -134,20 +134,6 @@ const inks={
  island:'#982d1d',sea:'#114c73',river:'#00605c',country:'#654a30',
  place:['#1c1c1c','#3a2c22','#554433'],peak:'#814b20',site:'#65233f'
 };
-// Neighbouring structures in Indonesia's national heritage register.
-// Record numbers at https://budaya.data.kemdikbud.go.id/cagarbudaya/objek/
-// refer to the complex or site. Only the fifty entries in the index get pins.
-const neighbouringTemples=[
- ['Candi Gunung Wukir',110.296821,-7.634301], // KB000397
- ['Candi Sojiwan',110.496024,-7.761071], // KB000396
- ['Candi Barong',110.496944,-7.775556], // KB000093
- ['Candi Banyunibo',110.494167,-7.778056], // KB000071
- ['Candi Ijo',110.511944,-7.783611], // KB000068
- ['Candi Abang',110.469089,-7.810037], // KB003597
- ['Candi Brahu',112.374448,-7.542988], // KB000416
- ['Candi Gumpung',103.667048,-1.477192], // KB000220
- ['Candi Kedaton',103.644168,-1.477535] // KB000224
-];
 function planNames(p){
  const {reserve,clearFrom}=reservations(.5,chartLimit),names=[];
  const base=p.base;

@@ -18,27 +18,6 @@ let ratio=1, tx=0,ty=0, pinBase,layoutKey='',words=[],readyToPrint=false;
 let resizePlan=null,layoutZoom=1;
 const screen=(u,v)=>[w/2+(u-cx)*scale*.93,h/2+(cy-v)*scale];
 const project=(lon,lat)=>screen(...conic(lon,lat));
-const cities=[
-['New Delhi',77.209,28.614,1],['Mumbai',72.878,19.076,1],['Kolkata',88.364,22.573,1],['Chennai',80.27,13.083,1],
-['Bengaluru',77.595,12.972,1],['Hyderabad',78.487,17.385,1],['Ahmedabad',72.57,23.023,1],['Jaipur',75.788,26.912,1],
-['Lucknow',80.947,26.847,1],['Patna',85.138,25.594,1],['Guwahati',91.736,26.145,1],['Bhopal',77.412,23.26,1],
-['Pune',73.857,18.52,1],['Srinagar',74.797,34.084,1],['Kochi',76.267,9.931,1],['Varanasi',82.973,25.317,1],
-['Nagpur',79.088,21.146,1],['Bhubaneswar',85.824,20.296,1],['Chandigarh',76.78,30.734,1],['Visakhapatnam',83.218,17.69,1],
-['Agra',78.008,27.177,1],['Madurai',78.12,9.925,1],['Leh',77.58,34.15,1.24],['Jodhpur',73.024,26.239,1.2],
-['Raipur',81.63,21.25,1.18],['Ranchi',85.31,23.34,1.35],['Imphal',93.93,24.82,1.45],
-['Indore',75.86,22.72,1.28],['Surat',72.83,21.17,1.22],['Thiruvananthapuram',76.95,8.524,1.4],
-['Kanpur',80.33,26.45,1.7],['Coimbatore',76.96,11.02,1.55],['Mysuru',76.64,12.3,1.65],['Jammu',74.857,32.727,1.42],
-['Amritsar',74.87,31.634,1.43],['Shimla',77.17,31.1,1.6],['Udaipur',73.71,24.59,1.48],['Nashik',73.79,20,1.7],
-['Dehradun',78.03,30.32,1.6],['Panaji',73.83,15.49,1.4],['Tiruchirappalli',78.7,10.79,2.8],['Puducherry',79.81,11.94,2.6],
-['Mangaluru',74.84,12.91,1.8],['Prayagraj',81.85,25.43,1.55],['Gaya',85,24.79,2.2],['Jabalpur',79.97,23.18,1.7],
-['Gwalior',78.18,26.22,1.7],['Siliguri',88.43,26.72,1.7],['Shillong',91.89,25.57,2.1],['Agartala',91.29,23.83,2.1],
-['Vijayawada',80.65,16.51,1.7],['Vadodara',73.18,22.31,2.2],['Rajkot',70.8,22.3,1.7],['Chhatrapati Sambhajinagar',75.34,19.88,2.8],
-['Sri Vijaya Puram',92.74,11.62,1.6],['Diu',70.99,20.71,3],['Daman',72.85,20.41,3.3],['Silvassa',73.01,20.27,4],
-['Gangtok',88.61,27.33,3],['Kavaratti',72.64,10.57,2.7],['Hubballi',75.12,15.36,1.85],['Dharamshala',76.32,32.22,2],
-['Ludhiana',75.85,30.9,1.7],['Gurugram',77.026,28.46,4.5],['Thanjavur',79.13,10.78,3],['Bhilai',81.38,21.19,3.5],
-['Puri',85.83,19.8,2.5],['Cuttack',85.88,20.46,2.7],['Tirupati',79.42,13.63,2.15],['Ayodhya',82.2,26.79,2.3],
-['Jaisalmer',70.908,26.915,2],['Bikaner',73.32,28.02,2],['Kota',75.86,25.19,2.2],['Mathura',77.67,27.49,3.3]
-];
 // Present pins, names and linework for one camera together. Keep at most
 // one frame in flight and the latest destination, even on fast trackpads.
 let inkWorker=null,inkReady=false,inFlight=null,pendingView=null,firstInk=null;

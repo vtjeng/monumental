@@ -28,6 +28,7 @@ jobs:
             test-results/feature-variety.csv
             test-results/map-review.html
             test-results/route-gaps.csv
+            test-results/place-water.csv
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
