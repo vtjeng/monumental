@@ -16,6 +16,10 @@ document.addEventListener('keydown',e=>{
  }else return;
  e.preventDefault()
 });
+const skipMap=node('button','skipMap',index);
+index.prepend(skipMap);
+skipMap.textContent='Skip to map';
+skipMap.onclick=()=>frame.focus({preventScroll:true});
 const filters=document.querySelectorAll('.filters button');
 function setFilter(value){
  tradition=value;
@@ -27,7 +31,13 @@ filters.forEach(btn=>btn.addEventListener('click',()=>{
  setFilter(tradition===btn.dataset.f?'all':btn.dataset.f)
 }));
 search.addEventListener('input',applyFilter);
-search.addEventListener('keydown',e=>{if(e.key==='Enter'&&within.length){lastFocus=search;select(within[0],true)}});
+search.addEventListener('keydown',e=>{
+ if(e.key!=='Enter'||e.isComposing)return;
+ // Selecting focuses the back button. Do not activate it with this same key.
+ e.preventDefault();
+ if(within.length){lastFocus=search;select(within[0],true)}
+ else list.querySelector('.place')?.click()
+});
 // Only a history traversal may restore the departed index. A reload or
 // a newly opened URL starts with its own explicit view and default filters.
 const returning=performance.getEntriesByType('navigation')[0]?.type==='back_forward'

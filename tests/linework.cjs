@@ -2,7 +2,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const read=name=>fs.readFileSync('india/'+name+'.js','utf8');
 const src=['geometry','monuments','terrain','map'].map(read).join('\n')+
- '\n'+read('atlas').split('const centreButton=')[0];
+ '\n'+read('atlas').split('function findPlace(')[0];
 function check(){
  // Inspect the actual projected reaches before penPaths divides them
  // into drawing chunks. Every shared end, including changes of river

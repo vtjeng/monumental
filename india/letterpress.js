@@ -506,6 +506,21 @@ function composeNames(inBatches=false){
   const group=extraTowns.filter(t=>t[3]===tier);
   group.forEach((t,i)=>town(t,tier,start+(end-start)*i/group.length))
  }
+ // Give water, terrain and historic landmarks a place before fitting
+ // villages. Keep the sign and its name together as the map scales.
+ for(const [str,lon,lat,feature] of landmarks){
+  const [x,y]=planPoint(lon,lat),fs=10.8,font=fontOf('italic',fs),W=sizeOf(str,font);
+  const first=Math.max(5,(feature==='fort'||feature==='lake'?104:132)/base);
+  let best;
+  for(const [a,b] of [[1,0],[-1,0],[0,-1],[0,1]]){
+   const dx=a*(W/2+8),dy=b*(fs/2+7);
+   const bounds=box(x,y,a*(W/2+1),b*fs/2,W+(a?20:6),fs+(a?7:17));
+   const t=startFor(bounds,first,best?.t??maxT);
+   if(t<(best?.t??maxT))best={x,y,dx,dy,str,W,fs,font,sx:1,sy:1,t,b:bounds,dot:5,feature,fill:signs[feature].ink,halo:1.65};
+   if(t===first)break
+  }
+  if(best)add(best,[best.b],best.t)
+ }
  // Small settlements take free space only after sites, states and towns.
  // Each combined box includes both the dot and the label. Its starting
  // scale is stable as the camera moves in either direction.
@@ -673,6 +688,23 @@ function inkWord(item){
  }
  item.bitmap=bitmap;item.W0=bitmap.width/q;item.H0=bitmap.height/q
 }
+// Each sign marks a point. Its size carries no information about area.
+const signs={
+ lake:{ink:inks.water,path:new Path2D('M-4 -2 Q-3 -3 -1 -2 T2 -2 M-5 .5 Q-4 -.5 -2 .5 T1 .5 T4 .5 M-3 3 Q-2 2 0 3 T3 3')},
+ marsh:{ink:inks.water,path:new Path2D('M-5 3h3 M0 3h4 M-4 1h7 M-1 1q0 -3 -3 -4 M-1 1v-5 M-1 1q0 -3 3 -4 M2 1l2 -2')},
+ falls:{ink:inks.water,path:new Path2D('M-5 -3h3q2 0 2 3v3 M-5 -1h2v3 M-1 -4q3 0 3 3v3 M-4 4h8 M3 2l1 -1')},
+ wood:{ink:'#225a45',path:new Path2D('M-3 3v-2 M-4 1a1.8 2 0 1 1 2 0Z M0 2v-3 M-1 -1a1.9 2 0 1 1 2 0Z M3 3v-2 M2 1a1.8 2 0 1 1 2 0Z M-4 4h8')},
+ fort:{ink:inks.province,path:new Path2D('M-4 3v-7h2v2h1v-2h2v2h1v-2h2v7h-3v-2a1 1 0 0 0 -2 0v2Z')},
+ mountain:{ink:inks.relief,path:new Path2D('M-4 3L0 -4L4 3Z M0 -2L2 2')}
+};
+function landmarkSign(ctx,item,x,y,r){
+ const {path}=signs[item.feature];
+ ctx.save();ctx.translate(x,y);ctx.scale(r/5,r/5);
+ ctx.lineJoin='round';ctx.lineCap='round';
+ ctx.lineWidth=2.4;ctx.strokeStyle='#fff9e5';ctx.stroke(path);
+ ctx.lineWidth=.95;ctx.strokeStyle=item.fill;ctx.stroke(path);
+ ctx.restore()
+}
 function townDot(ctx,item,x,y,r){
  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
  if(item.village){ctx.fillStyle=item.fill;ctx.fill();return}
@@ -728,7 +760,7 @@ function printNames(){
     const r=item.dot*ratio;
     c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y+r*.78);c.lineTo(x-r,y+r*.78);c.closePath();
     c.fillStyle='#fffbed';c.fill();c.strokeStyle=item.fill;c.lineWidth=ratio;c.stroke()
-   }else drawSymbol(c,item,x,y,item.dot*ratio,townDot)
+   }else drawSymbol(c,item,x,y,item.dot*ratio,item.feature?landmarkSign:townDot)
   }
   if(!item.bitmap)inkWord(item);
   // Leave a little extra paper around city names on the national sheet.

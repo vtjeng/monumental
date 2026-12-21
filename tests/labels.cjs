@@ -1,7 +1,7 @@
 // Run from the checkout with node tests/labels.cjs. The map uses the same
 // polygon projection, plate scale, lettering, collision grid and pin layout.
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const src=['geometry','monuments','towns','waterways','terrain','map','capitals','zoom','letterpress']
+const src=['geometry','monuments','towns','landmarks','waterways','terrain','map','capitals','zoom','letterpress']
  .map(f=>fs.readFileSync((f==='zoom'?'shared/':'india/')+f+'.js','utf8')).join('\n');
 // Simulate different town widths as obstacles. State capitals are vector paths
 // with exact advances and do not depend on browser fonts.
@@ -18,7 +18,7 @@ function fixture(){
    pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
    within=faith?sites.filter(s=>s.faith===faith):sites;
    layout();
-   return {items:composeNames(),markers,pinBase,unit:base/plateScale,relativeToPlate,maxT};
+   return {items:composeNames(),landmarks,planPoint,markers,pinBase,unit:base/plateScale,relativeToPlate,maxT};
   }
   return {regions,plan:letteringPlan.concat(smallRegions),compose}
  }
@@ -67,7 +67,7 @@ let layouts=0;
 for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],[890,800],[1008,936],[1220,960],[1760,1440]]){
  for(const faith of [null,'H','B','J']){
   em=faith==='J'?.62:.54;
-  const {items,markers,pinBase,unit,relativeToPlate,maxT}=compose(W,H,faith);
+  const {items,landmarks,planPoint,markers,pinBase,unit,relativeToPlate,maxT}=compose(W,H,faith);
   // Once the detail is visible the cities must still have different
   // ranks. Check the actual point sizes and symbols in the drawing plan.
   if(W===1008&&!faith){
@@ -76,7 +76,16 @@ for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],
    assert(city.fs>regional.fs&&regional.fs>town.fs);
    assert(city.dot>regional.dot&&regional.dot>town.dot);
    assert(items.some(i=>i.str==='Aravalli Range'&&i.points.length>5));
-   assert(items.some(i=>i.str==='Nanda Devi'&&i.peak))
+   assert(items.some(i=>i.str==='Nanda Devi'&&i.peak));
+   const details=items.filter(i=>i.feature);
+   assert.deepEqual(new Set(details.map(i=>i.feature)),new Set(landmarks.map(p=>p[3])));
+   assert(details.every(i=>i.t>1));
+   // Two stretches of the Gangetic plain previously showed mostly towns.
+   for(const [lon,lat] of [[80.6,26.38],[85.72,25.75]]){
+    const [x,y]=planPoint(lon,lat);
+    const nearby=details.filter(i=>Math.abs(x-i.x)*24<450&&Math.abs(y-i.y)*24<380);
+    assert(new Set(nearby.map(i=>i.feature)).size>=2,'Sparse close-up at '+lon+','+lat)
+   }
   }
   const states=items.filter(i=>i.local);
   const ap=states.filter(i=>i.str==='ANDHRA PRADESH');

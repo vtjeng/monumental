@@ -204,7 +204,13 @@ const notes = [
 const sourceNames={UN:'UNESCO World Heritage Centre',UT:'UNESCO Tentative Lists',ASH:'Sahapedia',SH:'Smarthistory',II:'Incredible India',RT:'Rajasthan Tourism',ASI:'Archaeological Survey of India',JP:'JAINpedia',RM:'Rubin Museum of Himalayan Art',OT:'Odisha Tourism',ND:'University of Notre Dame',IG:'Indira Gandhi National Centre for the Arts',EBA:'Encyclopedia of Buddhist Arts',KT:'Karnataka Tourism',AA:'Asianart.com',GC:'Google Arts & Culture'};
 const prefixes={UN:'https://whc.unesco.org/en/list/',UT:'https://whc.unesco.org/en/tentativelists/',EBA:'https://www.fgstranslation.org/EBA/searchDisplay.php?entryNum='};
 const faiths={H:'Hindu',B:'Buddhist',J:'Jain'};
+const localNames={
+ Maharashtra:'महाराष्ट्र','Tamil Nadu':'தமிழ்நாடு','Madhya Pradesh':'मध्य प्रदेश',
+ Odisha:'ଓଡ଼ିଶା Orissa',Rajasthan:'राजस्थान',Gujarat:'ગુજરાત',Karnataka:'ಕರ್ನಾಟಕ',
+ Bihar:'बिहार',Ladakh:'लद्दाख','Himachal Pradesh':'हिमाचल प्रदेश','Uttar Pradesh':'उत्तर प्रदेश',
+ 'Jammu and Kashmir':'जम्मू और कश्मीर',Telangana:'తెలంగాణ',Tripura:'ত্রিপুরা'
+};
 const sites=notes.map(([name,town,state,lat,lon,faith,date,period,why,look,source,plate,alias],i)=>{
  const [s,k]=source.split('|'),[img,caption]=(plate||'').split('|');
- return {num:i+1,name,town,state,lat,lon,faith,date,period,why,look,sourceName:sourceNames[s],url:(prefixes[s]||'')+k+(['UN','UT'].includes(s)?'/':''),img,caption,alias:alias||name+' '+town.split(' · ')[0]};
+ return {num:i+1,name,town,state,keywords:localNames[state],lat,lon,faith,date,period,why,look,sourceName:sourceNames[s],url:(prefixes[s]||'')+k+(['UN','UT'].includes(s)?'/':''),img,caption,alias:alias||name+' '+town.split(' · ')[0]};
 });

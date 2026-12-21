@@ -117,26 +117,85 @@ function initPins(){
   }
  }
 }
+// Strip Latin accents but keep non-Latin letters and vowel marks.
+function normal(text){
+ return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim()
+}
+const catalogue=new Map(sites.map(s=>[s,normal([s.name,s.town,s.state,s.period,s.alias,
+ faiths[s.faith],s.keywords].join(' '))]));
+function matchesQuery(query){
+ if(!query.trim())return ()=>true;
+ const q=normal(query);
+ if(!q)return ()=>false;
+ if(/^\d+$/.test(q))return s=>s.num===Number(q);
+ const terms=q.split(' ');
+ return s=>{
+  const text=catalogue.get(s);
+  if(terms.length===1)return text.includes(q)||text.replaceAll(' ','').includes(q);
+  return terms.every(term=>/^\d+$/.test(term)?text.split(' ').includes(term):text.includes(term))
+ }
+}
 function applyFilter(){
  hideTip();
- const normal=str=>str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
- const q=normal(search.value);
+ const match=matchesQuery(search.value);
  within=sites.filter(s=>{
-  const show=(tradition==='all'||s.faith===tradition)&&(!q||String(s.num)===q||normal([s.name,s.town,s.state,s.period,s.alias,faiths[s.faith]].join(' ')).includes(q));
+  const show=(tradition==='all'||s.faith===tradition)&&match(s);
   s.row.parentElement.hidden=!show;return show;
  });
- $('#count').textContent=within.length===50?'1–50':within.length+' of 50';
- if(list.querySelector('.empty'))list.querySelector('.empty').remove();
+ $('#count').textContent=within.length===sites.length?'1–'+sites.length:within.length+' of '+sites.length;
+ list.querySelector('.empty')?.remove();
  if(!within.length){
-  const box=node('div','empty',list);box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
+  const box=node('div','empty',list);
+  box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
   box.querySelector('button').onclick=()=>{search.value='';setFilter('all');search.focus({preventScroll:true})};
+  offerPlace()
+ }
+ if(within.length===1){
+  const s=within[0];
+  s.row.after(showResult);
+  showResult.innerHTML=icon('locate')+'Show '+s.num+' on map';
+  showResult.setAttribute('aria-label','Show '+s.num+' on map, '+s.name)
  }
  list.scrollTop=0;syncEdges(list);if(frame.hasAttribute('data-ready'))draw();
 }
+// Map locations are separate from ranked entries. Only navigate on request.
+function offerPlace(){
+ const box=list.querySelector('.empty'),q=normal(search.value);
+ if(!box||!q||!frame.hasAttribute('data-ready'))return;
+ const place=findPlace(q);
+ if(!place)return;
+ const button=node('button','place',box);
+ button.textContent='Show '+place.name+' on map';
+ button.onclick=()=>{showPlace(place);frame.focus({preventScroll:true})};
+ box.prepend(button)
+}
 // Leave the header and paging controls mounted. Only the reading surface
 // is replaced, so a delayed image can never displace the controls.
-entry.innerHTML='<nav><button id="back">'+icon('book')+'Ranked index</button><button class="close" aria-label="Close details">'+icon('closeIcon')+'</button></nav>'+
+entry.innerHTML='<nav><button id="back">'+icon('book')+'Ranked index</button>'+
+ '<button id="centre" aria-controls="map">'+icon('locate')+'<span><span class="action">Centre</span><span class="suffix"> on map</span></span></button>'+
+ '<button class="close" aria-label="Close details">'+icon('closeIcon')+'</button></nav>'+
  '<div class="page"></div><div class="paging"><button id="prev">Previous</button><span aria-live="polite" aria-atomic="true"></span><button id="next">Next</button></div>';
+const centreButton=$('#centre'),showResult=document.createElement('button');
+centreButton.onclick=()=>centreOnSite();
+showResult.id='showResult';showResult.hidden=true;
+showResult.onclick=()=>{
+ const s=within[0];
+ lastFocus=s.row;select(s,true);centreOnSite()
+};
+const centreAction=centreButton.querySelector('.action');
+// Pin visibility follows the drawing, including pans and changes of layout.
+function syncLocation(){
+ if(active){
+  const label=active.button.hidden?'Show '+active.num:'Centre';
+  if(centreAction.textContent!==label)centreAction.textContent=label;
+  const name=active.button.hidden?label+' on map, '+active.name:'Centre on map';
+  if(centreButton.getAttribute('aria-label')!==name)centreButton.setAttribute('aria-label',name)
+ }
+ const hide=!!active||within.length!==1||!within[0].button.hidden;
+ if(showResult.hidden!==hide)showResult.hidden=hide
+}
+frame.addEventListener('monumentchange',syncLocation);
 const previous=$('#prev'),next=$('#next');
 $('#entry .close').onclick=$('#back').onclick=()=>back();
 function stepEntry(by){

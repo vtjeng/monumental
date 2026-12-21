@@ -148,6 +148,53 @@ def check_splitter(p,touch=None):
     p.keyboard.press('Enter')
     assert sizes()==initial and p.evaluate('saveCamera()')==camera
 
+def check_search(page,volume):
+    page.locator('.skipMap').press('Enter')
+    assert page.evaluate('document.activeElement===frame')
+    field=page.locator('#search')
+    # A bare number always identifies a pin, even when another site has a cave number.
+    page.evaluate("""()=>{
+        for(const site of sites){
+            search.value=String(site.num);
+            search.dispatchEvent(new Event('input'));
+            if(within.length!==1||within[0]!==site)throw Error('Ambiguous rank '+site.num)
+        }
+    }""")
+    field.fill('1')
+    field.press('Enter')
+    assert page.locator('#entry').is_visible() and '#' in page.url
+    assert page.evaluate('entry.contains(document.activeElement) && active===sites[0]')
+    page.locator('#back').click()
+    page.wait_for_selector('#index')
+    field.fill('🧭')
+    assert page.locator('.empty').is_visible()
+    if volume=='india':
+        queries={'Konark Sun Temple':6,'Cave 26':17,'Eḷḷora':1,'महाराष्ट्र':1}
+        city='Kolkata'
+        field.fill('Kawar Lake')
+        assert page.get_by_role('button',name='Show Kawar Lake on map').is_visible()
+    elif volume=='indonesia':
+        queries={'Jawa Tengah':1,'Candi Borobudur':1,'Jogja':2}
+        city='Medan'
+    else:
+        return
+    for query,rank in queries.items():
+        field.fill(query)
+        assert page.evaluate('within[0]?.num')==rank,query
+        assert page.locator('.row:visible').count()<50
+    field.fill(city)
+    page.get_by_role('button',name=f'Show {city} on map').click()
+    page.wait_for_function('(saveCamera().z ?? saveCamera().level)>1 && !motion')
+    assert page.evaluate("""city=>{
+        const [,x,y]=cities.find(([name])=>name===city);
+        const [u,v]=typeof sheet==='undefined'?project(x,y):project(sheet,x,y);
+        return Math.abs(u-w/2)<1&&Math.abs(v-h/2)<h*.1
+    }""",city)
+    field.fill('1')
+    page.locator('#showResult').click()
+    page.wait_for_selector('.pin.on:visible')
+    assert page.locator('#centre').inner_text().startswith('Centre')
+
 def interactions(browser,url):
     for volume in VOLUMES:
         path=url+volume+'/'
@@ -282,6 +329,7 @@ def interactions(browser,url):
         p.wait_for_selector('#map[data-ready]')
         assert p.evaluate('search.value==="" && tradition==="all" && list.scrollTop===0')
         assert p.evaluate(zoom)==1
+        check_search(p,volume)
         assert not errors,errors
         p.close()
         print(volume,'navigation, resize and touch passed')

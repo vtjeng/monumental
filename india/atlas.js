@@ -58,20 +58,31 @@ function centreTarget(marker){
   z=Math.min(24,z*1.08)
  }
 }
-const centreButton=document.createElement('button');
-centreButton.id='centre';centreButton.type='button';
-centreButton.setAttribute('aria-controls','map');
-centreButton.setAttribute('aria-label','Centre on map');
-centreButton.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
-$('#entry nav .close').before(centreButton);
-centreButton.onclick=()=>{
+function findPlace(q){
+ const named=([name])=>normal(name)===q;
+ const city=cities.find(named)||extraTowns.find(named);
+ if(city)return {name:city[0],lon:city[1],lat:city[2]};
+ const matches=landmarks.filter(named);
+ if(matches.length===1){
+  const [name,lon,lat]=matches[0];
+  return {name,lon,lat,detail:true}
+ }
+}
+function showPlace({lon,lat,detail}){
+ stopMotion();zoomAnchor=null;
+ // Small landmarks have later label thresholds than the main towns.
+ const z=detail?24:Math.min(24,Math.max(9,180/base));
+ goal=limitCamera(...conic(lon,lat),z);
+ motion=requestAnimationFrame(tick)
+}
+function centreOnSite(){
  const marker=markers.find(m=>m.s===active);
  if(!readyToPrint||!marker)return;
  stopMotion();
  goal=centreTarget(marker);
  zoomAnchor=conic(active.lon,active.lat);
  motion=requestAnimationFrame(tick)
-};
+}
 
 function stepZoom(k,x,y){zoomTo((goal?.z||requestedView()?.z||level)*k,x,y)}
 bindMapGestures({
@@ -139,7 +150,7 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>
  readyToPrint=true;
  if(w===frame.clientWidth&&h===frame.clientHeight)draw();
  else measure();
- frame.dataset.ready='';
+ frame.dataset.ready='';offerPlace();
  observeMapResize(()=>{stopMotion();measure()});
  if(window.requestIdleCallback&&!strokes)requestIdleCallback(penPaths);
  document.documentElement.classList.remove('loading');

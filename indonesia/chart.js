@@ -411,7 +411,8 @@ function draw(){
  }
  zoomStatus(sheet.z,chartLimit/sheet.base,'Indonesia');
  const visiblePins=new Set(markers.map(m=>m.s));
- for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true
+ for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true;
+ syncLocation()
 }
 function queueDraw(){
  hideTip();
@@ -517,6 +518,23 @@ function measure(saved=saveCamera()){
  const {x,y,z}=views[saved.view]||saved;
  position(sheet,x,y,z);
  draw()
+}
+function findPlace(q){
+ const city=cities.find(([name,x,y])=>Math.abs(x-home.x)<24.5&&Math.abs(y-home.y)<9.8&&normal(name)===q);
+ if(city)return {name:city[0],lon:city[1],lat:city[2]};
+ return peaks.find(p=>normal(p.name)===q)
+}
+function showPlace({lon,lat}){
+ stopMotion();zoomAnchor=null;
+ move(sheet,lon,lat,Math.max(400,w)/sheet.base)
+}
+function centreOnSite(){
+ stopMotion();
+ const p=sheet,plan=active.isInset?p.javaPlan:p.plan;
+ const {dx,dy}=plan.pins.find(m=>m.s===active);
+ const scale=Math.min(1500,Math.max(300,w));
+ zoomAnchor=[active.lon,active.lat];
+ move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
 }
 function restore(){switchView('all')}
 let journey=null;
@@ -625,19 +643,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
  vellum=await vellum;
  await fonts;
  await new Promise(resolve=>setTimeout(resolve,0));
- const centre=document.createElement('button');centre.id='centre';centre.setAttribute('aria-label','Centre on map');
- centre.innerHTML=icon('locate')+'<span>Centre<span class="suffix"> on map</span></span>';
- $('#entry nav .close').before(centre);
- centre.onclick=()=>{
-  stopMotion();
-  const p=sheet,plan=active.isInset?p.javaPlan:p.plan;
-  const {dx,dy}=plan.pins.find(m=>m.s===active);
-  const scale=Math.min(1500,Math.max(300,w));
-  zoomAnchor=[active.lon,active.lat];
-  move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
- };
  measure(returning?.view);
- frame.dataset.ready='';
+ frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');
  const fixed=[$('#views'),$('.zoom')];
  observeMapResize(finishResize,fixed,()=>fixed.some((el,i)=>{

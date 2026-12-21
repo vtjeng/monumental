@@ -15,7 +15,15 @@ async ()=>{
  let steps=0;
  sites[0].row.click();
  for(const s of sites){
-  if(s!==sites[0])$('#next').click();
+  if(s!==sites[0]){
+   const camera=JSON.stringify(saveCamera());
+   $('#next').click();
+   if(JSON.stringify(saveCamera())!==camera)throw Error('Paging moved the map at '+s.name);
+   if(s.button.hidden&&!$('#centre').textContent.includes('Show '+s.num))
+    throw Error('Missing location cue for '+s.name);
+   $('#home').click();
+   await settle()
+  }
   $('#centre').click();
   await settle();
   if(active!==s||zoom()<=1)throw Error('Failed to centre '+s.name);
@@ -34,9 +42,9 @@ async ()=>{
    if(!(zoom()>z))throw Error(where+' failed to zoom in');
    steps++
   }
-  $('#home').click();
-  await settle()
  }
+ $('#home').click();
+ await settle();
  if(!steps)throw Error('No centred zoom steps tested');
  // After a deliberate pan, zoom at the new camera centre again.
  $('#centre').click();

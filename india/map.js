@@ -162,7 +162,7 @@ function draw(ink){
  c.save();c.beginPath();c.rect(inset,inset,w-inset*2,h-inset*2);c.clip();
  leaders();printNames();c.restore();
  scaleBar();
- zoomStatus(level,24);
+ zoomStatus(level,24);syncLocation();
  frame.toggleAttribute('data-painted',!resizePlan&&(level>1.9?matches(detail)&&covers(detail)&&!words.pending:matches(overview)&&!overview.preview));
 }
 // Print coordinates at the actual intersections of the projected graticule

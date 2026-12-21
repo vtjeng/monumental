@@ -6,9 +6,14 @@ main:has(#map.fold:not(.compact)) .shortTitle{display:none}
 main:has(#map.fold:not(.compact)) .folio{display:block}
 #markers{clip-path:inset(var(--inset))}
 .water-ink{color:#005294}.province-ink{color:#752326}#key .water-ink .river:before{border-color:#0c609a}
+.skipMap{position:absolute;top:6px;left:var(--edge);z-index:2;background:var(--paper);padding:8px;color:var(--blue)}
+.skipMap:not(:focus){clip-path:inset(50%);pointer-events:none}
+#showResult,.empty .place{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;color:var(--blue);margin:4px auto}
+#showResult svg{width:17px;height:17px}
+.empty .place{margin-top:0}
 #centre{white-space:nowrap;color:var(--blue);gap:5px;min-height:36px}
 @media(hover:hover){#centre:hover span:first-of-type{text-decoration:underline;text-underline-offset:3px}}
-@container (max-width:360px){
+@container (max-width:330px){
  #centre .suffix{display:none}
  #entry nav button{gap:4px}
 }

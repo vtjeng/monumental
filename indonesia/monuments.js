@@ -711,9 +711,15 @@ const structures = [
   "slug": "pemedal-agung-klungkung"
  }
 ];
+const localNames={
+ 'Central Java':'Jawa Tengah','East Java':'Jawa Timur','West Java':'Jawa Barat',
+ 'South Sulawesi':'Sulawesi Selatan','Southeast Sulawesi':'Sulawesi Tenggara',
+ 'North Sumatra':'Sumatera Utara',Sumatra:'Sumatera',Yogyakarta:'Jogja Jogjakarta'
+};
 const sites=structures.map(s=>{
  const [town,state]=s.place.split(', ');
- return {...s,town,state,num:s.rank,period:s.type,faith:s.group,why:s.note,
+ const keywords=[localNames[state],/temple/i.test(s.type)?'Candi':'',s.name.includes('Shiva')?'Siva':''].join(' ');
+ return {...s,town,state,keywords,num:s.rank,period:s.type,faith:s.group,why:s.note,
    url:s.source,alias:s.name+' '+town,isInset:s.lat < -5.7 && s.lon>105 && s.lon<116};
 });
 // GeoNames via Indonesia before 1800

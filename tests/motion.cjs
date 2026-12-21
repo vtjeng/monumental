@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const src=fs.readFileSync('shared/gestures.js','utf8')+'\n'+['map','atlas'].map(name=>{
  const s=fs.readFileSync('india/'+name+'.js','utf8');
- return name==='map'?s.slice(0,s.indexOf('function queueDraw')):s.slice(0,s.indexOf('const centreButton='))
+ return name==='map'?s.slice(0,s.indexOf('function queueDraw')):s.slice(0,s.indexOf('function findPlace('))
 }).join('\n');
 function check(){
  w=1000;h=900;dpr=2;base=28;readyToPrint=true;
