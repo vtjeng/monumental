@@ -1,7 +1,7 @@
 // Emulate a slow worker so wheel reversals, stale replies, lost workers
 // and the local rendering path can be checked without clock assumptions.
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const src=['map','atlas'].map(name=>{
+const src=fs.readFileSync('shared/gestures.js','utf8')+'\n'+['map','atlas'].map(name=>{
  const s=fs.readFileSync('india/'+name+'.js','utf8');
  return name==='map'?s.slice(0,s.indexOf('function queueDraw')):s.slice(0,s.indexOf('const centreButton='))
 }).join('\n');

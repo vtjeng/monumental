@@ -2,11 +2,26 @@
 // The reader uses the same pointer state to distinguish taps from drags.
 const pointers=new Map(),zoomStep=1.55;
 let dragged=false;
+// Centre places the number in the middle. Keep the ground point at the
+// other end of its leader fixed through subsequent button and key steps.
+// Start from the requested camera so rapid steps compose during animation.
+let zoomAnchor=null;
+function zoomPosition(start,z,pointer){
+ if(pointer||z===1)zoomAnchor=null;
+ if(zoomAnchor){
+  const [x,y]=zoomAnchor,k=start.z/z;
+  return [x+(start.x-x)*k,y+(start.y-y)*k]
+ }
+ // Pointer offsets are in map units at the opening scale.
+ const [dx,dy]=pointer||[0,0],k=1/start.z-1/z;
+ return [start.x+dx*k,start.y+dy*k]
+}
 function local(e){
  const box=frame.getBoundingClientRect();
  return [e.clientX-box.left,e.clientY-box.top]
 }
 function bindMapGestures({ready,exclude,moveTarget,threshold,cursor,camera,pan}){
+ frame.addEventListener('monumentchange',()=>{zoomAnchor=null});
  let start;
  function span(){
   const [a,b]=pointers.values();
@@ -29,6 +44,7 @@ function bindMapGestures({ready,exclude,moveTarget,threshold,cursor,camera,pan})
   pointers.set(e.pointerId,local(e));
   const current=span();
   if(!dragged&&Math.hypot(start.x-current.x,start.y-current.y)<threshold)return;
+  zoomAnchor=null;
   dragged=true;frame.style.cursor='grabbing';
   if(!frame.hasPointerCapture(e.pointerId))frame.setPointerCapture(e.pointerId);
   pan(start,current)

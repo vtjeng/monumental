@@ -395,6 +395,8 @@ def check_zoom(browser,url):
                 p.wait_for_function("!letteringPending() && penStatus()!=='starting'")
                 print(volume,width,'contrast',p.evaluate('checkMapClutter()'))
                 print(volume,width,'spatial stability',p.evaluate(Path('tools/spatial.js').read_text()))
+                p.emulate_media(reduced_motion='reduce')
+                print(volume,width,'centred zoom',p.evaluate(Path('tools/centred_zoom.js').read_text()))
                 if 'riverSites' in config:
                     p.add_script_tag(path='tests/river-ink.js')
                     renderer='river_density' if p.evaluate('seaChart') else 'india_river_density'

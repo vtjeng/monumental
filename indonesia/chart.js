@@ -521,6 +521,7 @@ function measure(saved=saveCamera()){
 function restore(){switchView('all')}
 let journey=null;
 function switchView(view,animate=true){
+ zoomAnchor=null;
  stopMotion();
  hideTip();
  const to=sheet.views[view];
@@ -589,14 +590,13 @@ function tick(time){
 function stepZoom(factor,x,y){
  if(journey)stopMotion();
  const p=sheet;
- x??=p.mx;y??=p.my;
  if(goal&&goal.p!==p)stopMotion();
  const start=goal||p;
  const z=Math.min(chartLimit/p.base,Math.max(1,start.z*factor));
  if(z===start.z)return;
- const k=(1/start.z-1/z)/p.base;
+ const pointer=x==null?null:[(x-p.mx)/p.base,(p.my-y)/p.base];
  goal={p,base:p.base};
- position(goal,start.x+(x-p.mx)*k,start.y-(y-p.my)*k,z);
+ position(goal,...zoomPosition(start,z,pointer),z);
  hideTip();
  if(reduceMotion.matches){
   position(p,goal.x,goal.y,z);stopMotion();queueDraw()
@@ -633,6 +633,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const p=sheet,plan=active.isInset?p.javaPlan:p.plan;
   const {dx,dy}=plan.pins.find(m=>m.s===active);
   const scale=Math.min(1500,Math.max(300,w));
+  zoomAnchor=[active.lon,active.lat];
   move(p,active.lon+dx/scale,active.lat-dy/scale,scale/p.base)
  };
  measure(returning?.view);

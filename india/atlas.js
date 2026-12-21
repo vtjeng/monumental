@@ -30,13 +30,13 @@ function tick(now){
  else motion=requestAnimationFrame(tick);
  sendView({x,y,z})
 }
-function zoomTo(z,x=w/2,y=h/2){
+function zoomTo(z,x,y){
  if(!readyToPrint||!base)return;
  const to=Math.min(24,Math.max(1,z));
  const start=goal||requestedView()||{x:cx,y:cy,z:level};
  if(start.z===to)return;
- const factor=(1/start.z-1/to)/base;
- goal=limitCamera(start.x+(x-w/2)*factor/.93,start.y-(y-h/2)*factor,to);
+ const pointer=x==null?null:[(x-w/2)/(.93*base),(h/2-y)/base];
+ goal=limitCamera(...zoomPosition(start,to,pointer),to);
  if(!motion){
   // Start the pen pass during this event so it can finish before the
   // first refresh. Never run the synchronous fallback in a wheel handler.
@@ -69,6 +69,7 @@ centreButton.onclick=()=>{
  if(!readyToPrint||!marker)return;
  stopMotion();
  goal=centreTarget(marker);
+ zoomAnchor=conic(active.lon,active.lat);
  motion=requestAnimationFrame(tick)
 };
 

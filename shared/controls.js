@@ -12,7 +12,7 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='-')stepZoom(1/zoomStep);
  else if(e.key==='0')restore();
  else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-  panArrow(e.key);
+  zoomAnchor=null;panArrow(e.key);
  }else return;
  e.preventDefault()
 });
