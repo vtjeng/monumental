@@ -299,7 +299,8 @@ def waterways(folder, coasts, banks, islands, rivers):
     # banks.json uses the chart grid (1e-5 degrees, north positive).
     # Paired banks trace ESA WorldCover 2021 v200 water through each bend,
     # checked against USGS SWBD. Use the SWBD shores at all four estuaries
-    # and the river survey at Malinau, Sesayap, Nanga Ela Hilir and Tideng Pale.
+    # and the river survey at Malinau, Sesayap, Nanga Ela Hilir, Tideng Pale
+    # and the confluence at Marabahan.
     data = json.loads(Path(__file__).with_name('banks.json').read_text())
     # Save each contact before changing the outlines. A new shore must
     # still meet the same end of the same river, even if its position moves.

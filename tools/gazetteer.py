@@ -10,6 +10,7 @@ from io import TextIOWrapper
 import json, math, re, sys, unicodedata
 from pathlib import Path
 from zipfile import ZipFile
+from settlements import reviewed_place
 
 LOCAL_GAP = 1.18
 # These records in the Indonesia dump plot in Malaysia or Timor-Leste.
@@ -69,7 +70,7 @@ def sample(candidates, existing):
     for row in existing:
         add(row,0)
     selected = []
-    for _,gap,row in sorted(candidates):
+    for order,gap,row in sorted(candidates):
         if gap == LOCAL_GAP:
             # Coastal sites have less land in view. Fill in nearer villages
             # if the final 8 km phone view would otherwise be sparse.
@@ -79,7 +80,7 @@ def sample(candidates, existing):
                     gap = 1.15
                     break
         if add(row,gap):
-            selected.append(row)
+            selected.append(reviewed_place(order[-1],row))
     return selected
 
 towns, peaks = [], []
@@ -127,11 +128,8 @@ with path.open('w',encoding='utf8') as f:
     f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')
     f.write('// https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/\n')
     f.write('// Peak heights in metres from GeoNames elevation or terrain data, with Agung and Colo from the Smithsonian Global Volcanism Program.\n')
-    # Keep the village selection stable. GeoNames rounds Aeng Batu-batu
-    # to whole minutes, well offshore. Use village 7305060007 instead.
     villages = sample(towns,cities)
-    village, = [row for row in villages if row==['Aengbatubatu',119.3667,-5.25]]
-    village[:] = ['Aeng Batu-batu',119.385,-5.233]
+    f.write('// Reviewed positions from BIG Rupabumi Indonesia and Kemendikdasmen. See tools/settlements.py for source records.\n')
     f.write('// Aeng Batu-batu from https://openadmindata.org/id/districts/galesong-utara-7305060/\n')
     for var, rows in [('detailTowns',villages),('detailPeaks',sample(peaks,[]))]:
         f.write('const '+var+'='+json.dumps(rows,ensure_ascii=False,separators=(',',':'))+';\n')

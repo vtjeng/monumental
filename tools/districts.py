@@ -3,6 +3,7 @@ Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
+from settlements import reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
 spellings = {
@@ -55,13 +56,14 @@ def towns(path):
     ranked.sort()
     # Preserve the lower zoom hierarchy when admitting closer neighbours.
     for spacing in (.09,.052):
-        for _,_,key,name,x,y in ranked:
+        for _,geoname_id,key,name,x,y in ranked:
             i,j=int(x*10),int(y*10)
             if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
                    for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
             if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
             grid[i,j].append((x,y));names[key].append((x,y))
-            selected.append([name[:1].upper()+name[1:],round(x,4),round(y,4)])
+            town = [name[:1].upper()+name[1:],round(x,4),round(y,4)]
+            selected.append(reviewed_place(geoname_id,town))
     return selected
 def roads(path):
     from osgeo import ogr
