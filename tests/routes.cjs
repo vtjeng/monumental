@@ -38,41 +38,53 @@ assert.throws(()=>checkNetworks(network,['railways']),/railways/);
 assert.deepEqual(checkNetworks({routes:{},rivers:[]},[]).routes,{});
 const current=[],report=['volume,mode,region,issue,reveal_units,visible_from,connected_from,longitude1,latitude1,longitude2,latitude2'];
 
-// A whole missing road can leave no nearby ends to compare. Follow
-// surveyed junctions through the actual drawing at the first road tier.
-// Only a shared endpoint connects strokes, never an apparent crossing.
-function checkCorridor(map,name,stops,bounds){
- const roads=map.routes.roads,first=Math.min(...roads.map(l=>l.start));
+// A whole missing road can leave no loose ends. Follow a route chosen
+// from an independent survey, including its approaches, at the first
+// scale for this mode. A distant detour cannot stand in for the pass.
+function checkCorridor(map,{mode,name,stops,bounds}){
+ const lines=map.routes[mode];
+ assert(lines?.length&&stops.length>=2,'Missing route or stops for '+name);
+ const first=Math.min(...lines.map(l=>l.start));
  const [west,south,east,north]=bounds;
- function local(x,y){
-  const [lon,lat]=map.lonlat(x,y);
-  return lon>=west&&lon<=east&&lat>=south&&lat<=north
+ function local({points:p,start}){
+  if(start!==first)return false;
+  for(let i=0;i<p.length;i+=2){
+   const [lon,lat]=map.lonlat(p[i],p[i+1]);
+   if(lon<west||lon>east||lat<south||lat>north)return false
+  }
+  return true
  }
- const links=new Map();
- for(const {points:p,start} of roads){
-  if(start!==first||!local(p[0],p[1])||!local(p.at(-2),p.at(-1)))continue;
-  const a=p.slice(0,2).join(','),b=p.slice(-2).join(',');
-  if(!links.has(a))links.set(a,[]);
-  if(!links.has(b))links.set(b,[]);
-  links.get(a).push(b);
-  links.get(b).push(a)
+ // Allow rounding between surveys at a junction. Neither a crossing
+ // nor parallel strokes in the interior of a line imply a connection.
+ const routes=lines.filter(local),onRoute=index(routes,map.tolerance,false);
+ const ends=new Map();
+ for(const line of routes){
+  const p=line.points;
+  ends.set(line,[p.slice(0,2),p.slice(-2)])
  }
- const nodes=stops.map(p=>map.project(...p).join(','));
- const seen=new Set([nodes[0]]);
- for(const node of seen)for(const next of links.get(node)||[])seen.add(next);
- for(const [i,node] of nodes.entries())
-  assert(links.has(node)&&seen.has(node),name+' disconnected at '+stops[i])
+ const seeds=onRoute(...map.project(...stops[0])).touching;
+ for(const seed of seeds){
+  const seen=new Set([seed]);
+  for(const line of seen)for(const [x,y] of ends.get(line)){
+   for(const other of onRoute(x,y).touching)
+    if(ends.get(other).some(([a,b])=>Math.hypot(a-x,b-y)<=map.tolerance))seen.add(other)
+  }
+  if(stops.every(p=>[...onRoute(...map.project(...p)).touching].some(l=>seen.has(l))))return
+ }
+ assert.fail(name+' disconnected at the first '+mode+' scale')
 }
+
+const trip={mode:'roads',name:'pass',bounds:[-1,-1,4,1],stops:[[0,0],[3,0]]};
+const xy=(x,y)=>[x,y];
+const follow=(...roads)=>checkCorridor({routes:{roads},project:xy,lonlat:xy,tolerance:.001},trip);
+follow(west,line(1,1.0005,0,2,0),east);
+assert.throws(()=>follow(west,east,line(1,1,0,1,2,2,2,2,0)),/disconnected/);
+assert.throws(()=>follow(west,east,line(2,1,0,2,0)),/disconnected/);
+assert.throws(()=>follow(line(1,0,0,2,0),line(1,1,1,1,-1,3,0)),/disconnected/);
+
 for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
  const map=drawing(volume,config),home=index(map.home.map(points=>({points})),0);
- // BIG 611, Bina Marga 06505, 0604311, 06043 and 06042, then the short
- // city streets into Solok and the bypass to the Sawahlunto road. A
- // journey around Lake Singkarak to the north cannot substitute for it.
- if(volume==='indonesia')checkCorridor(map,'Padang–Lubuk Selasih–Solok',[
-  [100.36299,-.94830],[100.37786,-.94555],[100.40314,-.95702],[100.54222,-.94646],
-  [100.59731,-.96705],[100.65276,-.80652],[100.65339,-.79284],
-  [100.66759,-.78827],[100.75213,-.74019]
- ],[100.3,-1.04,100.8,-.70]);
+ for(const corridor of config.corridors||[])checkCorridor(map,corridor)
  const point=xy=>map.lonlat(...xy).map(v=>+v.toFixed(5)).join(',');
  for(const [mode,lines] of Object.entries(map.routes)){
   const counts={home:{near:0,past:0,late:0},surroundings:{near:0,past:0,late:0}};

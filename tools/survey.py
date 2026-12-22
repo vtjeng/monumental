@@ -74,6 +74,13 @@ def features(folder, volume):
     for kind,name,ring in data['islets'].get(volume,[]):
         yield kind,name,Polygon(ring)
 
+    # BIG Rupabumi Indonesia, coastline (layer 21). Use the surveyed
+    # port edges and reclaimed shores where the older SWBD mask differs.
+    # https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/21
+    # Sulawesi 12893/12895/13367, Bima 4465/4533/4534, Semarang 75/79/411/1940/1941.
+    for name,points in data['coastalArcs'].get(volume,[]):
+        yield 'arc',name,LineString(points)
+
 
 def splice(rings, arc, unit):
     # Both crossings must be on the same original ring. Keep the
@@ -160,7 +167,7 @@ def river_mouths(coasts, rivers, fixed):
     # Follow water in ESA WorldCover 2021 and valleys in Copernicus DEM
     # GLO-30, checking drainage against HydroRIVERS v1.0 Australasia.
     # Each row identifies the area, old endpoint, number of terminal
-    # vertices to replace and the downstream course to the SWBD shore.
+    # vertices to replace and the downstream course to the surveyed shore.
     shore = STRtree([LineString(ring) for ring in coasts])
     reaches = endpoints(rivers)
     data = json.loads(Path(__file__).with_suffix('.json').read_text())

@@ -6,6 +6,11 @@ const fs=require('node:fs'),readline=require('node:readline');
 const {drawing,index}=require('../tests/map-paths.js');
 const map=drawing('indonesia',require('./volumes.json').indonesia,'.');
 const land=index(map.home.map(points=>({points})),.0015);
+// Harbours verified against the detailed shore can sit close to a quay.
+// Bima retains its GeoNames position. Use Lampung's port plan for Kota
+// Agung (104°37′13″E, 5°30′01″S), where the gazetteer marks the quay.
+// https://jdih.setwan-dprd.lampungprov.go.id/web/document/attachment/201810001.pdf#page=88
+const harbours=new Map([[7587043,[118.7129,-8.4477]],[13561167,[104.6203,-5.5003]]]);
 const lakes=index(map.lakes,0);
 const sites=new Function(fs.readFileSync('indonesia/monuments.js','utf8')+';return sites')();
 const {peaks,towns}=new Function(fs.readFileSync('indonesia/detail.js','utf8')+
@@ -85,7 +90,7 @@ async function build(){
   if(kind==='bay'&&!name.startsWith('Teluk '))continue;
   if(kind==='island'&&!islands.has(+id))continue;
   if(kind==='reef'&&name.startsWith('Pulau '))continue;
-  const x=+Number(lon).toFixed(4),y=+Number(lat).toFixed(4);
+  const [x,y]=harbours.get(+id)||[+Number(lon).toFixed(4),+Number(lat).toFixed(4)];
   candidates.push({name,x,y,kind,id:+id,aliases:aliases.split(',').length})
  }
  const rows=[],later=[];
@@ -99,7 +104,7 @@ async function build(){
   const marine=kind==='reef'||kind==='anchorage'||kind==='bay';
   const {inside,touching}=land(x,-y);
   // Never shift a point to fit a generalised coastline.
-  if(touching.size||Boolean(inside.size%2)===marine)continue;
+  if(touching.size&&!harbours.has(id)||Boolean(inside.size%2)===marine)continue;
   if(kind!=='lake'&&lakes(x,-y).inside.size%2)continue;
   const nearPeak=hill&&peaks.some(([,u,v])=>distance(x,y,u,v)<6);
   if(!nearPeak&&admit(name,x,y,kind,false))rows.push([name,x,y,kind,id]);

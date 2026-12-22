@@ -21,7 +21,7 @@ const chartLandmarks=[
 ["Jepara Roadstead",110.6496,-6.5828,"anchorage",12493811],
 ["Banjarmasin Roadstead",114.5038,-3.5971,"anchorage",12493812],
 ["Pelabuhan Trikora Tidore",127.4554,0.6801,"anchorage",13561155],
-["Pelabuhan Kota Agung",104.6202,-5.4995,"anchorage",13561167],
+["Pelabuhan Kota Agung",104.6203,-5.5003,"anchorage",13561167],
 ["Karang Takarewataya",118.9223,-6.0632,"reef",1629685],
 ["Karang Hatta",130.0614,-4.636,"reef",1629371],
 ["Gosong Tohorjantan",106.8176,-5.8098,"reef",1634324],
