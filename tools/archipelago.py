@@ -1,5 +1,6 @@
 """Build coasts.js, river-links.js and river-banks.js for Indonesia with pyshp, Shapely 2.1 and curl.
-python tools/archipelago.py DIRECTORY
+python tools/archipelago.py DIRECTORY [--cached-alternatives]
+Use --cached-alternatives to compare only locally available supplemental SRTM shores.
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
 The first run caches BIG coasts, SRTM tiles, World Bank hydrology and Bina Marga roads next to the shapefiles.
 """
@@ -14,7 +15,7 @@ from shore import shorelines
 import survey
 import roads
 from river_order import reaches, main_stems, river_links, zoom
-from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare
+from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
 
 root = Path(sys.argv[1])
@@ -84,8 +85,12 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                     add(2,part)
 
 road_lines, arterial = roads.network(root)
-for group,road in roads.trace(road_lines,arterial,local):
+road_sections = {}
+for group,source,road in roads.trace(road_lines,arterial,local):
+    index = len(out[group])
     add(group,road)
+    if len(out[group])>index:
+        road_sections[group,index] = source,road
 
 for island in additions:
     surveyed.add(len(out[1]))
@@ -232,6 +237,7 @@ def encode(group, fixed):
 fixed = junctions(out[:2]) | junctions(out[2::2]) | junctions(out[3::2])
 # Refine the drawing after ranking the rivers on their original coastline.
 survey.chart(root, out[0], 'neighbours')
+base_coasts = out[1].copy()
 surveyed.update(survey.chart(root, out[1]))
 
 # Extra reaches and the Water_bodies layer from the same World Bank atlas.
@@ -275,12 +281,21 @@ if any(len(out[k]) != len(scales[k]) for k in scales):
     raise ValueError('River scale missing a matching path')
 bank_islands = survey.bank_detail(water, out[6])
 reaches_drawn = out[2]+out[4]
-islands, coastal_pins = survey.refine_islands(root, out[1], out[0], surveyed, road_lines, sites, reaches_drawn)
-fixed.update(coastal_pins)
+drawing = [LineString([(x/100000,y/100000) for x,y in q]) for q in out[3]+out[5]]
+islands, sections = survey.refine_coasts(
+    root, base_coasts, out[1], out[0], surveyed, road_lines, sites, reaches_drawn, fixed,
+    drawing, cached_only='--cached-alternatives' in sys.argv)
 mouths, bank_islands = survey.waterways(root, out[1], out[6], bank_islands, reaches_drawn)
-survey.river_mouths(out[1], reaches_drawn, fixed)
+survey.river_mouths(out[1], reaches_drawn, fixed, sections)
 survey.trim_outlets(islands, reaches_drawn, fixed)
+survey.trim_outlets(out[1], reaches_drawn, fixed, sections)
 fixed.update(mouths)
+land = STRtree(list(map(survey.polygon,out[1])))
+for (group,index),(source,road) in road_sections.items():
+    refined = roads.coastal_bends(source,road,land)
+    if refined is not road:
+        points = survey.grid(refined)
+        out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]
 pins = junctions(out[2::2]) | mouths
 
 encoded = [encode(group[:counts.get(i)],fixed) for i,group in enumerate(out[:6])]

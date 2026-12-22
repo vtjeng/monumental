@@ -146,4 +146,29 @@ def trace(lines, major, local):
         tolerance = .00035 if local.intersects(line) else .00065
         for a,b in zip(cuts,cuts[1:]):
             section = substring(line,a,b) if len(cuts)>2 else line
-            yield 3 if major[i] else 5,section.simplify(tolerance)
+            yield 3 if major[i] else 5,section,section.simplify(tolerance)
+
+
+def coastal_bends(source, sketch, islands):
+    """Restore bends where a shortcut crosses water but the road stays inland."""
+    if not len(islands.query(sketch,predicate='crosses')):
+        return sketch
+    points = list(source.coords)
+    result = []
+    start = 0
+    for a,b in zip(sketch.coords,sketch.coords[1:]):
+        # Douglas-Peucker keeps an ordered subset of the source vertices.
+        end = points.index(b,start+1)
+        if end>start+1 and len(islands.query(LineString([a,b]),predicate='crosses')):
+            section = LineString(points[start:end+1])
+            if len(islands.query(section,predicate='within')):
+                # About nine metres, below one pixel at most scales.
+                bend = section.simplify(.00008)
+                if not len(islands.query(bend,predicate='within')):
+                    bend = section
+                result.extend(bend.coords[:-1])
+                start = end
+                continue
+        result.append(a)
+        start = end
+    return LineString([*result,points[-1]])

@@ -5,6 +5,7 @@ for a coastal arc, the two crossings with the base drawing. These points
 select shapes only. Gazetteer coordinates are never moved.
 """
 from functools import lru_cache
+from math import floor
 import json
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from shapely.ops import substring
 
 from shore import swbd_archive
 import big_coast
+import coastal_sections
+from coastal_sections import grid, polygon, vertex
 
 
 def tile_bounds(name):
@@ -127,14 +130,6 @@ def splice(rings, arc, unit):
     raise ValueError('No land outline at '+str(a))
 
 
-def vertex(point):
-    return tuple(round(v*100000) for v in point)
-
-
-def grid(line):
-    return list(map(vertex,line.coords))
-
-
 def chart(folder, rings, volume='indonesia'):
     protected = set()
     polygons = [Polygon(r) for r in rings]
@@ -174,10 +169,6 @@ def chart_points(sites):
                 marine = file=='landmarks' and meta[0] in ('anchorage','bay','reef')
                 (water if marine else land).append(Point(x,y))
     return STRtree(land),STRtree(water)
-
-
-def polygon(ring):
-    return Polygon([(x/100000,y/100000) for x,y in ring])
 
 
 def island_outline(island, original, land, water, roads, tips):
@@ -232,16 +223,32 @@ def island_outline(island, original, land, water, roads, tips):
         near.extend(misses)
 
 
-def island_surveys(folder):
-    for line in big_coast.coastlines(folder):
+def nearby_islands(shores, land, chart):
+    # A gazetteer point may fall just beyond a small island. Only use
+    # the closest survey line, within about 1 km and closer than any
+    # existing land. Never move the point or bridge an open coast.
+    selected = set()
+    for point in land.geometries:
+        if len(chart.query(point,predicate='within')):
+            continue
+        hits,distance = shores.query_nearest(point,max_distance=.01,return_distance=True)
+        if len(hits)!=1 or not shores.geometries[hits[0]].is_ring:
+            continue
+        if not len(chart.query(point,predicate='dwithin',distance=distance[0])):
+            selected.add(hits[0])
+    return selected
+
+
+def island_surveys(folder, shores, land, rings, other):
+    for line in shores.geometries:
         if line.is_ring:
-            yield Polygon(line)
+            yield Polygon(line),False
         elif line.is_closed:
             # Intersections at survey seams can leave a closed chain
             # with a doubled-back tip. Split it into valid outlines.
             for part in get_parts(build_area(node(line))):
                 if part.area:
-                    yield Polygon(part.exterior)
+                    yield Polygon(part.exterior),False
 
     # Dissolve adjacent tiles first. A cropped island must never acquire
     # a straight coastline along the edge of the surveyed area.
@@ -250,29 +257,57 @@ def island_surveys(folder):
     edges = union_all([tile_bounds(t) for t in tiles]).boundary
     for part in get_parts(union_all(blocks)):
         if part.area and part.disjoint(edges):
-            yield Polygon(part.exterior)
+            yield Polygon(part.exterior),False
+
+    # Prefer a source containing the anchor over a nearby island.
+    mapped = STRtree([*map(polygon,rings),*other.geometries])
+    for i in sorted(nearby_islands(shores,land,mapped)):
+        yield Polygon(shores.geometries[i]),True
 
 
-def refine_islands(folder, rings, neighbours, protected, links, sites, rivers):
-    """Match complete islands to the base chart or to mapped features."""
+def radar_shores(folder, crossings, cached_only):
+    # Derive the tile coverage from survey crossings. Remove the outside
+    # edge of the mosaic so it can never become a straight shoreline.
+    tiles = set()
+    for line in crossings:
+        west,south,east,north = map(floor,line.bounds)
+        for x in range(west,east+1):
+            for y in range(south,north+1):
+                if line.intersects(box(x,y,x+1,y+1)):
+                    tiles.add(f"e{x:03}{'s' if y<0 else 'n'}{abs(y):02}e")
+    if cached_only:
+        missing = {name for name in tiles if not (folder/(name+'.zip')).exists()}
+        if missing:
+            print('Skipping uncached comparison tiles:',*sorted(missing))
+            tiles -= missing
+    if not tiles:
+        return STRtree([])
+    land = union_all([tile(folder,t,'BA040') for t in sorted(tiles)])
+    edges = union_all([tile_bounds(t) for t in sorted(tiles)]).boundary
+    return STRtree(get_parts(line_merge(land.boundary.difference(edges))))
+
+
+def refine_coasts(folder, base, rings, neighbours, protected, links, sites, rivers, fixed,
+                  drawing, cached_only):
+    """Match complete islands first, then refine the remaining shores locally."""
     land,water = chart_points(sites)
-    fixed = set()
     roads = STRtree(links)
     tips = STRtree([Point(x/100000,y/100000) for (x,y),ends in endpoints(rivers).items() if len(ends)==1])
     other = STRtree([polygon(ring) for ring in neighbours])
     chart = STRtree([polygon(ring) for ring in rings])
     chosen = []
     updated = []
-    for island in island_surveys(folder):
+    shores = STRtree(big_coast.coastlines(folder))
+    for island,close in island_surveys(folder,shores,land,rings,other):
         if len(other.query(island,predicate='intersects')):
             continue
         hits = chart.query(island,predicate='intersects')
         original = None
         if not len(hits):
-            if not (len(land.query(island,predicate='contains')) or
+            if not (close or len(land.query(island,predicate='contains')) or
                     len(roads.query(island,predicate='intersects'))):
                 continue
-        elif len(hits)==1:
+        elif len(hits)==1 and not close:
             i, = hits
             original = chart.geometries[i]
             if i in protected:
@@ -305,10 +340,30 @@ def refine_islands(folder, rings, neighbours, protected, links, sites, rivers):
         edges = linestrings(list(zip(shore,shore[1:])))
         for j in land.query(edges,predicate='dwithin',distance=.0014)[0]:
             fixed.update(outline[j:j+2])
-    return updated,fixed
+    candidates = coastal_sections.discover(
+        list(map(polygon,base)),shores,land,water,roads,tips,drawing=STRtree(drawing),
+        radar=lambda lines: radar_shores(folder,lines,cached_only))
+    changes = coastal_sections.refine(rings,other.geometries,candidates,fixed)
+    return updated,STRtree([LineString(grid(line)) for line in changes])
 
 
-def trim_outlets(islands, rivers, fixed):
+def outlet(island, other, tip):
+    # Only trim short overhangs (up to about 330 m). Leave ambiguous
+    # channels and reaches ending inland for geographic review.
+    shore = island.boundary
+    distance = shore.distance(tip)
+    if distance>300 or not island.contains(Point(other)):
+        return
+    # Allow a surveyed end just inland by the drawing's pixel tolerance.
+    if island.covers(tip) and distance<=20:
+        crossing = shore.interpolate(shore.project(tip))
+    else:
+        crossing = shore.intersection(LineString([other,tip]))
+    if crossing.geom_type=='Point' and not crossing.is_empty:
+        return crossing
+
+
+def trim_outlets(islands, rivers, fixed, sections=None):
     """Cut a river's last segment at its single crossing of a revised shore."""
     index = STRtree([Polygon(ring) for ring in islands])
     for point,contacts in endpoints(rivers).items():
@@ -316,22 +371,14 @@ def trim_outlets(islands, rivers, fixed):
             continue
         line,end = contacts[0]
         tip = Point(point)
+        if sections is not None and not len(sections.query(tip,predicate='dwithin',distance=300)):
+            continue
         i = index.nearest(tip)
         if i is None:
             continue
-        island = index.geometries[i]
-        # Only trim short overhangs (up to about 330 m). Leave ambiguous
-        # channels and reaches ending inland for geographic review.
-        if island.boundary.distance(tip)>300:
-            continue
         other = line[1 if end==0 else -2]
-        # A surveyed mouth can lie just inland after rounding. Use the
-        # same one-pixel tolerance as the drawing's outlet check.
-        if island.covers(tip) and island.boundary.distance(tip)<=20:
-            crossing = island.boundary.interpolate(island.boundary.project(tip))
-        else:
-            crossing = island.boundary.intersection(LineString([other,point]))
-        if crossing.geom_type!='Point' or crossing.is_empty or not island.contains(Point(other)):
+        crossing = outlet(index.geometries[i],other,tip)
+        if crossing is None:
             continue
         mouth = round(crossing.x),round(crossing.y)
         if mouth==other:
@@ -367,7 +414,7 @@ def connect(ends, name, old, trim, tail):
         line[len(line)-trim:] = tail
 
 
-def river_mouths(coasts, rivers, fixed):
+def river_mouths(coasts, rivers, fixed, sections):
     """Tie each reviewed channel to a shared vertex in the coastal stroke."""
     # The World Bank lines were generalised against a different shore.
     # Follow water in ESA WorldCover 2021 and valleys in Copernicus DEM
@@ -383,7 +430,16 @@ def river_mouths(coasts, rivers, fixed):
         # Insert the anchor into the chosen surveyed segment before
         # smoothing. The two pens must agree even at overview scales.
         p = Point(mouth)
-        ring = coasts[shore.nearest(p)]
+        i = shore.nearest(p)
+        ring = coasts[i]
+        # A new surveyed shore may cross the last reviewed segment.
+        # Keep the upstream course and cut only at a single crossing.
+        if len(tail)>1 and shore.geometries[i].distance(p)>1.5 and len(
+                sections.query(p,predicate='dwithin',distance=300)):
+            crossing = outlet(Polygon(ring),tail[-2],p)
+            if crossing is not None:
+                mouth = tail[-1] = round(crossing.x),round(crossing.y)
+                p = Point(mouth)
         if mouth not in ring:
             # Both sources round to a 1e-5 degree grid. Allow a diagonal
             # step for rounding the shore and the independently traced end.

@@ -1,0 +1,260 @@
+"""Replace generalised shores with surveyed stretches between real crossings."""
+from bisect import bisect_left, bisect_right
+from itertools import accumulate, groupby
+from math import dist
+
+from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
+
+
+# The atlas stores integer coordinates in hundred-thousandths of a
+# degree. Intersect the two surveys before rounding their crossings.
+def vertex(point):
+    return tuple(round(v*100000) for v in point)
+
+
+def grid(line):
+    return list(map(vertex,line.coords))
+
+
+def polygon(ring):
+    return Polygon([(x/100000,y/100000) for x,y in ring])
+
+
+def stretches(shore, survey):
+    # Split in survey order. A path can be open at a river mouth or a
+    # national border. Both ends of a candidate must meet this same coast.
+    for j in sorted(survey.query(shore,predicate='intersects')):
+        line = survey.geometries[j]
+        # Avoid following a small offshore island back to the mainland.
+        if line.length<min(.4*shore.length,.25):
+            continue
+        parts = list(get_parts(line.difference(shore)))
+        if len(parts)<2:
+            continue
+        if line.is_closed and parts[0].coords[0]==parts[-1].coords[-1]:
+            parts[0] = LineString([*parts.pop().coords[:-1],*parts[0].coords])
+        for arc in parts:
+            if arc.length<.00015 or arc.length>1.6:
+                continue
+            x,y = Point(arc.coords[0]),Point(arc.coords[-1])
+            if max(shore.distance(x),shore.distance(y))>1e-8:
+                continue
+            a,b = shore.project(x),shore.project(y)
+            if (b-a)%shore.length>shore.length/2:
+                a,b,arc = b,a,arc.reverse()
+            if b<a:
+                b += shore.length
+            # Reject detours into another arm of a bay.
+            if .0001<b-a<3*arc.length and arc.length<4*(b-a):
+                yield a,b,arc
+
+
+def vertices(shore):
+    coords = list(shore.coords)
+    return coords,list(accumulate((dist(a,b) for a,b in zip(coords,coords[1:])),initial=0))
+
+
+def replacements(shore, survey, land, water, roads, tips):
+    coords,distances = vertices(shore)
+    for a,b,arc in stretches(shore,survey):
+        start = bisect_right(distances,a+1e-10)
+        end = bisect_left(distances,b-1e-10)
+        if b>shore.length:
+            end = bisect_left(distances,b-shore.length-1e-10)
+            inner = coords[start:-1]+coords[:end]
+        else:
+            inner = coords[start:end]
+
+        # Clockwise island exteriors put the land to the right. The area
+        # between the two lines is either all new land or all new water.
+        if len(arc.coords)+len(inner)<3:
+            continue
+        area = Polygon([*arc.coords,*reversed(inner)])
+        if not area.is_valid or area.area<1e-8:
+            continue
+        cut = area.exterior.is_ccw
+        dry = land.query(area,predicate='contains')
+        wet = water.query(area,predicate='contains')
+        links = roads.geometries[roads.query(area,predicate='intersects')]
+        if cut:
+            if len(dry) or len(links) or not len(wet):
+                continue
+        else:
+            if len(wet) or not (len(dry) or any(r.intersection(area).length>.0005 for r in links)):
+                continue
+        # Preserve a single terminal contact within the same tolerance
+        # used to join river mouths after the shore has been selected.
+        contacts = tips.geometries[tips.query(area,predicate='contains')]
+        if any(arc.distance(p)>.0002 for p in contacts):
+            continue
+
+        # Start at the atlas tolerance, then use the detailed survey
+        # if simplifying a narrow bend would lose a town or road.
+        for error in (.00042,.00015,0):
+            simple = arc.simplify(error)
+            if len(simple.coords)+len(inner)<3:
+                continue
+            patch = Polygon([*simple.coords,*reversed(inner)])
+            if not patch.is_valid or patch.exterior.is_ccw!=cut:
+                continue
+            if any(simple.distance(p)>.0002 for p in contacts):
+                continue
+            points = water.geometries[wet] if cut else land.geometries[dry]
+            if not all(patch.contains(pt) for pt in points):
+                continue
+            if any(r.intersection(area).difference(patch).length>.0005 for r in links):
+                continue
+            yield a,b,simple,patch
+            break
+
+
+def join(shore, patches):
+    # Walk the original coast once. Contiguous stretches share an endpoint,
+    # including where the coast passes its first vertex.
+    coords,distances = vertices(shore)
+    result = []
+    ordered = sorted(patches,key=lambda p:p[:2])
+    cursor = max(0,ordered[-1][1]-shore.length)
+    for a,b,arc in ordered:
+        if a<cursor-1e-10:
+            # Two surveys claim the same span. Retry them separately.
+            return
+        result.extend(coords[bisect_right(distances,cursor):bisect_left(distances,a)])
+        result.extend(arc.coords)
+        cursor = b
+    if cursor<=shore.length:
+        result.extend(coords[bisect_right(distances,cursor):])
+    result.append(result[0])
+    return result
+
+
+def improves_roads(base, old, area, roads, drawing):
+    # Check each surveyed road and its generalised drawing. A gain
+    # smaller than the combined tolerances still matters if it
+    # brings the whole road back onto land within survey precision.
+    region = old.union(area)
+    better = False
+    for tree in (roads,drawing):
+        for r in tree.geometries[tree.query(region,predicate='intersects')]:
+            change = r.intersection(area).length-r.intersection(old).length
+            if change<-.0005:
+                return False
+            if change>.001 or (change>.0005 and r.difference(base).difference(area).length<=.0005):
+                better = True
+    return better
+
+
+def choose_sections(primary, alternatives, base, land, roads, drawing):
+    """Compare competing surveys over the same span, including across the seam."""
+    length = base.length
+    chosen = list(primary)
+    for candidate in alternatives:
+        a,b,_,area = candidate
+        if area.exterior.is_ccw:
+            continue
+        overlaps = [c for c in chosen if any(min(b,c[1]+d)-max(a,c[0]+d)>1e-7
+                                            for d in (-length,0,length))]
+        if not overlaps or any(c[3].exterior.is_ccw for c in overlaps):
+            continue
+        # Compare a long headland with all the shorter ones it would
+        # replace. Never trade one settlement for a better road fit.
+        old = union_all([c[3] for c in overlaps])
+        lost = old.difference(area)
+        if len(land.query(lost,predicate='contains')):
+            continue
+        if improves_roads(base,old,area,roads,drawing):
+            chosen = [c for c in chosen if c not in overlaps]
+            chosen.append(candidate)
+    return chosen
+
+
+def discover(coasts, surveys, land, water, roads, tips, *, drawing=None, radar=None):
+    """Search the unedited chart. No review rows or selected tiles are inputs."""
+    primary = {}
+    for i,p in enumerate(coasts):
+        # Small islands are handled as whole outlines.
+        if p.length>=.2:
+            sections = list(replacements(p.exterior,surveys,land,water,roads,tips))
+            if sections:
+                primary[i] = sections
+
+    # Only seek a second survey where the preferred shore crosses a
+    # road. Include shortcuts introduced by thinning the road line.
+    if radar:
+        crossings = (line for sections in primary.values() for _,_,line,_ in sections
+                     if any(len(t.query(line,predicate='intersects')) for t in (roads,drawing)))
+        secondary = radar(crossings)
+    for i,sections in primary.items():
+        if radar:
+            shore = coasts[i].exterior
+            alternatives = replacements(shore,secondary,land,water,roads,tips)
+            sections = choose_sections(sections,alternatives,coasts[i],land,roads,drawing)
+        for a,b,line,_ in sections:
+            yield i,line,b-a
+
+
+def fit(shore, options, blocked, neighbours):
+    # A reviewed arc elsewhere on this island need not disqualify it.
+    # Check that the two crossings and the span between them survived.
+    patches = []
+    for _,line,length in options:
+        x,y = Point(line.coords[0]),Point(line.coords[-1])
+        # Splicing a neighbouring section rounds its two ends to the
+        # chart grid. Allow a grid step at either end of this span.
+        if max(shore.distance(x),shore.distance(y))>.00001:
+            continue
+        a,b = shore.project(x),shore.project(y)
+        if b<a:
+            b += shore.length
+        if abs(b-a-length)>.00002:
+            continue
+        if len(neighbours.query(line,predicate='intersects')):
+            continue
+        patches.append((a,b,line))
+    if not patches:
+        return
+
+    def form(parts):
+        coords = join(shore,parts)
+        if not coords:
+            return
+        pts = []
+        for pt in map(vertex,coords):
+            if not pts or pts[-1]!=pt:
+                pts.append(pt)
+        if len(pts)<4 or not blocked.issubset(pts):
+            return
+        outline = polygon(pts)
+        if not outline.is_valid:
+            return
+        # A headland can enclose another island without crossing its shore.
+        for j in neighbours.query(outline,predicate='intersects'):
+            other = neighbours.geometries[j]
+            if not outline.intersection(other).difference(original).is_empty:
+                return
+        return pts
+
+    original = Polygon(shore)
+    ring = form(patches)
+    if ring:
+        return ring,patches
+    # Keep independent changes if a seam rounded onto another shore.
+    usable = []
+    for patch in patches:
+        if form([*usable,patch]):
+            usable.append(patch)
+    if usable:
+        return form(usable),usable
+
+
+def refine(rings, others, candidates, fixed):
+    chart = list(map(polygon,rings))
+    changed = []
+    for i,options in groupby(candidates,key=lambda v:v[0]):
+        neighbours = STRtree([*others,*chart[:i],*chart[i+1:]])
+        result = fit(chart[i].exterior,options,fixed.intersection(rings[i]),neighbours)
+        if result:
+            rings[i],parts = result
+            chart[i] = polygon(rings[i])
+            changed.extend(line for _,_,line in parts)
+    return changed
