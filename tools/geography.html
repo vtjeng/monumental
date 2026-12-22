@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Geographic review · An Atlas of Monuments</title>
+<style>
+:root{--ink:#292720;--paper:#faf8f2;--line:#c6bead;--red:#a13223;--water:#c7dfe6;--land:#f6ecd6;--river:#26648a;--road:#77502d;--rail:#433944;--coast:#00634f}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:16px/1.45 Georgia,serif;margin:0 auto;max-width:1160px;padding:32px clamp(14px,4vw,48px)}
+header{border-top:4px double var(--ink);padding:18px 0 0}
+h1,h2,p{margin:0}
+h1{font-weight:normal;font-size:clamp(32px,5vw,52px);line-height:1.12;letter-spacing:-.025em;margin:5px 0 8px}
+h2{font-size:24px;line-height:1.25;font-weight:normal}
+.kicker,label,figcaption,.meta,nav,summary,small{font:14px/1.45 system-ui,sans-serif}
+.kicker,figcaption,label{color:var(--red);font-size:12px;letter-spacing:.09em;text-transform:uppercase;font-weight:650}
+.meta,small{color:#5b5449;font-variant-numeric:tabular-nums}
+details{margin-top:12px;max-width:80ch}
+summary{color:var(--red);cursor:pointer}
+details p{margin:8px 0}
+form,nav,.heading,.legend{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+form{padding:18px 0 14px}
+label{flex:1 1 150px;display:grid;gap:4px}
+select,input,button{border:1px solid #9e9380;border-radius:3px;background:#fffdf8;color:inherit;font:15px system-ui;padding:8px;min-height:42px;min-width:0}
+select,input{color:var(--ink);width:100%}
+button{cursor:pointer;padding-inline:15px}
+button:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:3px solid var(--river);outline-offset:2px}
+@media (hover:hover){button:enabled:hover{background:#ede4d0}}
+nav{justify-content:space-between;border-block:1px solid var(--line);padding:10px 0}
+nav span{margin-right:auto}
+article{padding:26px 0;border-bottom:1px solid var(--line)}
+.heading{justify-content:space-between;margin-bottom:12px;align-items:baseline}
+.maps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+figure{margin:0}
+figcaption{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+svg{display:block;aspect-ratio:1.6;width:100%;border:1px solid var(--line);background:var(--water);stroke-linejoin:round;stroke-linecap:round;fill-rule:evenodd}
+.land{fill:var(--land)}
+.lakes{fill:var(--water)}
+.rivers,.roads,.railways,.coast,.focus{fill:none;stroke-width:2}
+.rivers{stroke:var(--river)}
+.roads{stroke:var(--road)}
+.railways{stroke:var(--rail);stroke-width:3;stroke-dasharray:8 4}
+.coast{stroke:var(--coast);stroke-width:3}
+.focus{stroke:var(--red);stroke-width:4}
+.legend{gap:6px 16px;margin:8px 0}
+.legend span:before{content:"";display:inline-block;width:18px;vertical-align:middle;border-top:3px solid var(--color);margin-right:5px}
+.row{display:grid;grid-template-columns:auto 1fr;gap:10px;margin-top:11px;align-items:start}
+b{font-weight:600}
+.num{font:600 13px/23px system-ui;border-radius:50%;background:var(--red);color:white;width:23px;text-align:center}
+small{display:block}
+.empty{background:#ece9e1;display:grid;place-content:center;aspect-ratio:1.6;text-align:center;padding:15px}
+@media(max-width:720px){.maps{grid-template-columns:1fr}body{padding-block:18px}.heading{gap:4px}nav{gap:6px}nav span{flex:1 1 100%}form{gap:8px}label{flex-basis:140px}button{flex:auto}}
+.timing{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.timing button{font-size:14px;padding:5px 10px}
+button[aria-pressed=true]{background:var(--ink);color:white}
+@media(max-width:500px){label:has(#kind){flex-basis:100%}select,input{font-size:14px;padding-inline:4px}}
+</style>
+<header><div class="kicker">An Atlas of Monuments &ensp; / &ensp; Working sheets</div>
+<h1>Geographic review</h1>
+<p id="totals"></p>
+<details><summary>How to read the two drawings</summary>
+<p>Compare the atlas paths at full detail with the locally cached surveys at the same scale. North is up. Red marks identify a question for review. Use the scale buttons to change the flagged layer while keeping the surrounding geography in view. The paths are redrawn for comparison, without the atlas lettering or decorative pen strokes.</p>
+<p>On the right, cream and blue show land and water from USGS/NGA SRTM Water Body Data (SWBD, 2000). Grey means no water tile is available. Other traces are labelled below each panel. These sources may also have supplied the map. Agreement alone cannot verify a location.</p>
+<p>Each area groups findings within 3 km of its first mark. Larger discrepancies, monument locations and changes during zoom get priority. The local view includes place anchors across the sheet, since a displaced place may fall beyond the drawn coast.</p>
+<p>Distances are approximate. A river length covers the highlighted group, which can extend beyond this view. Its marker indicates an end near other water, without assuming flow direction. For routes, a late connection shows the distance between its ends. The two marks indicate the ends of a possible or delayed connection. A crossing measures the path over drawn water. Only continuous spans of at least 100 m on a single road or railway stroke are listed. Separate strokes can describe the same crossing.</p>
+<p>In the CSV, metres refer to the same measurements. Zoom levels are relative to the opening view or in pixels per degree, as indicated. Source paths include Natural Earth, BIG Rupabumi Indonesia, Ditjen Bina Marga and the World Bank / ESMAP Indonesia Small Hydro GIS Database (CC BY 4.0), where available.</p>
+</details></header>
+<form id="filters">
+<label>Volume<select id="volume"><option value="">All volumes</option></select></label>
+<label>Scope<select id="scope"><option value="local">Local + places</option><option value="all">Whole sheet</option><option value="out">Surroundings</option></select></label>
+<label>Layer<select id="layer"><option value="">All layers</option></select></label>
+<label>Finding<select id="kind"><option value="">All findings</option></select></label>
+<label>SWBD<select id="evidence"><option value="">Any evidence</option><option value="land">All on land</option><option value="water">All in water</option><option value="mixed">Mixed</option><option value="absent">Unchecked</option></select></label>
+<label>Search<input type="search" id="query" placeholder="Place or area no."></label>
+</form>
+<nav aria-label="Review pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button><button id="clear">Reset</button></nav>
+<main id="cards"></main>
+<noscript>Open geography.csv for the full list of locations and distances.</noscript>
+<script>
+const cases=/*CASES*/;
+const $=id=>document.getElementById(id);
+const labels={
+ 'open water':'Route over open water','inland water':'Route over inland water',
+ 'outside drawn land':'Place outside land','inside inland water':'Place in inland water',
+ 'marine feature on land':'Marine feature on land',early:'River appears before outlet',
+ isolated:'No drawn river outlet',near:'Possible missed junction',past:'Route runs past a line',late:'Late route connection'
+};
+const title=s=>s[0].toUpperCase()+s.slice(1);
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const coord=([x,y])=>Math.abs(y).toFixed(5)+'° '+(y<0?'S':'N')+' · '+Math.abs(x).toFixed(5)+'° '+(x<0?'W':'E');
+const size=m=>m<1000?m+' m':(m/1000).toFixed(1)+' km';
+const all=cases.flatMap(c=>c.rows);
+$('totals').textContent=all.length.toLocaleString()+' findings grouped into '+cases.length.toLocaleString()+' areas. Each is a question to investigate.';
+for(const [id,list] of [['volume',cases.map(c=>c.volume)],['layer',all.map(r=>r.mode)],['kind',all.map(r=>r.kind)]])
+ for(const v of [...new Set(list)].sort())$(id).add(new Option(labels[v]||title(v),v));
+
+function note(r,units){
+ const m=size(r.metres),at=Number(r.at?.toFixed(2))+(units==='zoom'?'×':' '+units);
+ if(r.name){
+  const expected=r.kind==='marine feature on land'?'water':'land';
+  const advice=!r.survey?'Check the anchor and the nearest shore against a finer source.':
+    r.survey===expected?'Compare the surveyed boundary before changing the anchor.':'Check the name, coordinates and survey dates before redrawing the shore.';
+  return m+' from the drawn edge. '+advice
+ }
+ if(r.kind==='early')return m+' of river visible at '+at+' without a visible outlet. Check when the receiving channel appears.';
+ if(r.kind==='isolated')return m+' of river with no mapped outlet. Check for a missing reach, a true inland ending or clipping at the sheet edge.';
+ if(r.kind==='late')return m+' between ends. Visible at '+at+', connected at '+Number(r.until.toFixed(2))+(units==='zoom'?'×':' '+units)+'. Check the connecting stroke’s reveal scale.';
+ if(r.kind==='near'||r.kind==='past')return m+' between the marked points. Check the source for a junction, overpass or genuine terminus.';
+ return m+' over mapped water. '+(r.survey==='100% on land'?'Check whether the coastline or bank lost a bend.':'Check for a bridge or causeway, then compare the route and the banks.')
+}
+const scale=(n,units)=>Number(n.toFixed(2))+(units==='zoom'?'×':' '+units);
+function panel(c,rows,right,stage){
+ const data=right?c.survey:{...c.drawn,...stage?.visible};
+ const paths=(name,style)=>data[name]?'<path class="'+style+'" d="'+data[name]+'"/>':'';
+ let ink='',sources=[];
+ if(right){
+  ink=paths('SWBD coverage','lakes')+paths('SWBD land','land')+paths('SWBD water','lakes');
+  if(ink)sources.push('SWBD');
+  for(const name of Object.keys(data)){
+   if(name.startsWith('SWBD'))continue;
+   sources.push(name);
+   ink+=paths(name,name.startsWith('BIG')?'coast':name.split(' ').at(-1))
+  }
+ }else{
+  for(const name of ['land','lakes','rivers','roads','railways'])ink+=paths(name,name);
+  for(const r of stage?[stage]:rows)if(r.focus)ink+='<path class="focus" d="'+r.focus+'"/>'
+ }
+ const markers=new Map();
+ rows.forEach(({mark,other},i)=>{
+  for(const pt of other?[mark,other]:[mark]){
+   const key=pt.join(',');
+   if(!markers.has(key))markers.set(key,new Set());
+   markers.get(key).add(i+1)
+  }
+ });
+ const marks=[...markers].map(([point,ids])=>'<g transform="translate('+point+')"><circle r="8" fill="none" stroke="white" stroke-width="5"/><circle r="8" fill="none" stroke="var(--red)" stroke-width="3"/>'+(rows.length>1?'<text x="10" y="-9" font-family="system-ui" font-size="17" font-weight="bold" fill="var(--red)" stroke="white" stroke-width="3" paint-order="stroke">'+[...ids].join(',')+'</text>':'')+'</g>').join('');
+ const caption=right?'Survey traces':stage?title(stage.mode)+' at '+scale(stage.at,c.units):'Atlas paths';
+ const view=ink?'<svg role="img" aria-label="'+caption+' for '+esc(c.title)+'" viewBox="0 0 640 400" style="background:'+(right?'#e9e7e0':'var(--water)')+'">'+ink+marks+'</svg>':'<div class="empty">No cached survey traces in this view</div>';
+ return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+'<small>'+sources.join(' · ')+'</small></figure>'
+}
+function card({c,id,rows}){
+ const legend=[['red','Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
+ const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
+ const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small></div></div>').join('');
+ return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
+}
+function evidence(r){
+ if(!r.survey)return 'absent';
+ if(['land','100% on land'].includes(r.survey))return 'land';
+ if(['water','0% on land'].includes(r.survey))return 'water';
+ return 'mixed'
+}
+const fields=['volume','scope','layer','kind','evidence','query'],batch=6;
+let page=0,shown=[];
+$('cards').onclick=e=>{
+ const button=e.target.closest('[data-row]');
+ if(!button)return;
+ const article=button.closest('article');
+ const {c,rows}=shown.find(m=>m.id===Number(article.dataset.area));
+ for(const btn of article.querySelectorAll('[data-row]'))btn.setAttribute('aria-pressed',btn===button);
+ article.querySelector('figure').outerHTML=panel(c,rows,false,rows[Number(button.dataset.row)])
+};
+const fold=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+function render(){
+ const [volume,scope,layer,kind,source,query]=fields.map(id=>$(id).value.trim());
+ const matches=[];
+ let count=0;
+ cases.forEach((c,i)=>{
+  if(volume&&volume!==c.volume)return;
+  const id=i+1,more=c.rows[0].region==='surroundings';
+  if(scope==='local'&&more||scope==='out'&&!more)return;
+  const rows=c.rows.filter(r=>(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(!source||source===evidence(r)));
+  if(!rows.length)return;
+  if(query&&(/^#?\d+$/.test(query)?Number(query.replace('#',''))!==id:
+     !fold([c.title,...rows.map(r=>r.name||'')].join(' ')).includes(fold(query))))return;
+  count+=rows.length;
+  matches.push({c,id,rows})
+ });
+ const pages=Math.ceil(matches.length/batch);
+ page=Math.min(page,Math.max(0,pages-1));
+ $('prev').disabled=!page;
+ $('next').disabled=page+1>=pages;
+ $('count').textContent=count?count+(count===1?' finding · ':' findings · ')+matches.length+(matches.length===1?' area · Page ':' areas · Page ')+(page+1)+' of '+pages:'No matching findings. Try another filter.';
+ shown=matches.slice(page*batch,(page+1)*batch);
+ $('cards').innerHTML=shown.map(card).join('')
+}
+function update(replace=false){
+ const p=new URLSearchParams();
+ for(const id of fields)if($(id).value)p.set(id,$(id).value);
+ if(page)p.set('page',page+1);
+ history[replace?'replaceState':'pushState'](null,'','#'+p);
+ render()
+}
+function restore(){
+ const p=new URLSearchParams(location.hash.slice(1));
+ $('filters').reset();
+ for(const id of fields)if(p.has(id))$(id).value=p.get(id);
+ page=Math.max(0,Math.floor(Number(p.get('page'))||1)-1);
+ render()
+}
+$('filters').onsubmit=e=>e.preventDefault();
+$('filters').oninput=e=>{page=0;update(e.target.id==='query')};
+$('prev').onclick=()=>{page--;update()};
+$('next').onclick=()=>{page++;update()};
+$('clear').onclick=()=>{$('filters').reset();page=0;update()};
+window.onpopstate=restore;
+restore();
+</script></html>

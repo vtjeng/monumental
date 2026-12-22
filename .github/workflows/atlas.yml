@@ -20,6 +20,7 @@ jobs:
       - run: npx wrangler deploy --dry-run
       - run: python -m pip install -r tools/requirements.txt
       - run: python -m unittest discover -s tools
+      - run: python tools/geography.py
       - run: python tools/volumes.py
       - run: python tools/captures.py
       - uses: actions/upload-artifact@v4
@@ -28,6 +29,8 @@ jobs:
           path: |
             test-results/feature-variety.csv
             test-results/map-review.html
+            test-results/geography.csv
+            test-results/geography.html
             test-results/route-gaps.csv
             test-results/place-water.csv
           if-no-files-found: error

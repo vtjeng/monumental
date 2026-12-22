@@ -1,0 +1,340 @@
+"""Build the offline geographic review with python tools/geography.py [survey cache]."""
+import argparse
+import csv
+import json
+from math import cos, hypot, radians
+from pathlib import Path
+import subprocess
+
+from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get_parts,
+                     line_merge, prepare, union_all)
+
+import shapefile
+import survey
+
+RESULTS = Path('test-results')
+HERE = Path(__file__).parent
+
+
+def metres(lat):
+    return 111195*cos(radians(lat)),111195
+
+
+def distance(a,b):
+    x,y = metres((a[1]+b[1])/2)
+    return hypot(x*(a[0]-b[0]),y*(a[1]-b[1]))
+
+
+def length(path):
+    return sum(distance(a,b) for a,b in zip(path,path[1:]))
+
+
+def shapes(paths):
+    # A rounded pen stroke can cross itself. Repair only the analysis
+    # copy, retaining separate rings for islands inside lakes.
+    rings = []
+    for path in paths:
+        if len(path)<3:
+            continue
+        p = Polygon(path)
+        rings.append(p if p.is_valid else p.buffer(0))
+    prepare(rings)
+    return STRtree(rings)
+
+
+def nearby(tree,area):
+    return tree.geometries[sorted(tree.query(area,predicate='intersects'))]
+
+
+def mask(line,tree):
+    # Toggle on each enclosing ring, just as the atlas does when filling.
+    parts = nearby(tree,line)
+    if len(parts)==0:
+        return Polygon()
+    result = parts[0]
+    for p in parts[1:]:
+        result = result.symmetric_difference(p)
+    return result
+
+
+def crossings(line,land,lakes):
+    # Clip against polygons directly. Subtracting a clipped copy of the
+    # same line can leave long false gaps at floating-point intersections.
+    ground = mask(line,land)
+    sea = line.difference(ground) if not ground.covers(line) else LineString()
+    inland = line.intersection(mask(line,lakes))
+    if not inland.is_empty:
+        inland = inland.intersection(ground)
+    for kind,wet in [('open water',sea),('inland water',inland)]:
+        for segment in get_parts(line_merge(wet)):
+            yield kind,list(segment.coords)
+
+
+def river_focus(group,rivers,water):
+    # Use the end nearest another water feature to frame the detail.
+    # Source order does not tell us which end is downstream.
+    best = float('inf')
+    for i in group:
+        line = rivers.geometries[i]
+        for xy in (line.coords[0],line.coords[-1]):
+            p = Point(xy)
+            gap = p.distance(water.geometries[water.nearest(p)])
+            for j in rivers.query(p,predicate='dwithin',distance=min(gap,.1)):
+                if j not in group:
+                    gap = min(gap,p.distance(rivers.geometries[j]))
+            if gap<best:
+                best = gap
+                focus = xy
+    return focus
+
+
+def analyse(data):
+    layers = {k:shapes(data[k]) for k in ('land','lakes','home')}
+    layers['rivers'] = STRtree(list(map(LineString,data['rivers'])))
+    water = STRtree([p.boundary for k in ('land','lakes') for p in layers[k].geometries])
+    for mode,paths in data['routes'].items():
+        layers[mode] = STRtree(list(map(LineString,paths)))
+        if mode not in ('roads','railways'):
+            continue
+        for line in layers[mode].geometries:
+            for kind,path in crossings(line,layers['land'],layers['lakes']):
+                # Suppress sub-pixel pen nicks. Longer crossings are
+                # evidence to inspect, including real bridges and ferries.
+                size = round(length(path))
+                if size<100:
+                    continue
+                local = len(layers['home'].query(LineString(path),predicate='dwithin',distance=.001))
+                data['issues'].append(dict(mode=mode,kind=kind,metres=size,path=path,
+                                           region='home' if local else 'surroundings'))
+    for issue in data['issues']:
+        if 'group' in issue:
+            group = issue['group']
+            issue['path'] = [river_focus(group,layers['rivers'],water)]
+            issue['metres'] = round(sum(length(data['rivers'][i]) for i in group))
+        if 'metres' not in issue:
+            issue['metres'] = round(length(issue['path']))
+        path = issue['path']
+        if issue['kind'] in ('open water','inland water'):
+            issue['xy'] = LineString(path).interpolate(.5,normalized=True).coords[0]
+        else:
+            issue['xy'] = path[0]
+    return layers
+
+def priority(issue):
+    kind = issue['kind']
+    if issue.get('type')=='monument':
+        return 4
+    if issue['mode']=='places' or kind in ('early','late'):
+        return 3
+    if kind in ('open water','inland water') and issue['metres']>=1000:
+        return 2
+    return 1
+
+
+def groups(issues):
+    # Bound the radius from the leading finding, rather than chaining
+    # a string of neighbouring villages into a single regional case.
+    ordered = sorted(issues,key=lambda z:(z['region']!='surroundings',priority(z),z['metres']),reverse=True)
+    groups = []
+    for issue in ordered:
+        for group in groups:
+            root = group[0]
+            if (root['region']=='surroundings')!=(issue['region']=='surroundings'):
+                continue
+            if distance(issue['xy'],root['xy'])<=3000:
+                group.append(issue)
+                break
+        else:
+            groups.append([issue])
+    return groups
+
+
+def survey_paths(files):
+    # Read only the local ArcGIS responses. A missing batch must never
+    # trigger a download or imply there are no features in that area.
+    for f in sorted(files):
+        for row in json.loads(f.read_bytes())['features']:
+            for path in (row.get('geometry') or {}).get('paths',[]):
+                if len(path)>1:
+                    yield LineString(path)
+
+
+def references(folder):
+    layers = {}
+    for label,pattern in [('BIG coast','big/[0-9]*.json'),('Bina Marga roads','roads/national*.json'),
+                          ('Bina Marga toll roads','roads/toll.json'),('World Bank rivers','rivers[0-9]*.json')]:
+        lines = list(survey_paths(folder.glob(pattern)))
+        if lines:
+            layers[label] = STRtree(lines)
+    for mode,name in [('railways','railroads'),('roads','roads'),('rivers','rivers_lake_centerlines')]:
+        stem = 'ne_10m_'+name
+        file = next((root/(stem+ext) for root in (folder,RESULTS) for ext in ('.shp','.zip')
+                     if (root/(stem+ext)).exists()),None)
+        if file:
+            lines = []
+            with shapefile.Reader(str(file)) as source:
+                for feature in source.iterShapes():
+                    cuts = list(feature.parts)+[len(feature.points)]
+                    lines.extend(LineString(feature.points[a:b]) for a,b in zip(cuts,cuts[1:]) if b-a>=2)
+            layers['Natural Earth '+mode] = STRtree(lines)
+    return layers
+
+
+def water_tiles(folder):
+    files = sorted(folder.glob('e[0-9][0-9][0-9][ns][0-9][0-9]e.zip'))
+    return {f.stem:survey.tile_bounds(f.stem) for f in files}
+
+
+def compare(issue,tiles,folder):
+    # A second shoreline can challenge the drawing or the point. Neither
+    # is authority to move a village, close a channel or invent a bridge.
+    kind = issue['kind']
+    anchor = issue['mode']=='places'
+    if not anchor and kind not in ('open water','inland water'):
+        return
+    shape = Point(issue['xy']) if anchor else LineString(issue['path'])
+    names = [n for n,tile in tiles.items() if tile.intersects(shape)]
+    if not names or not union_all([tiles[n] for n in names]).covers(shape):
+        return
+    ground = union_all([survey.tile(folder,n,'BA040') for n in names])
+    for code in ('BH080','BH140'):
+        ground = ground.difference(union_all([survey.tile(folder,n,code) for n in names]))
+    if anchor:
+        issue['survey'] = 'land' if ground.covers(shape) else 'water'
+    else:
+        ratio = ground.intersection(shape).length/shape.length
+        value = '100%' if ground.covers(shape) else '0%' if not ratio else f'{ratio:.1%}'
+        issue['survey'] = value+' on land'
+
+
+def frame(group):
+    # Local north-up view with a common scale for both panels.
+    points = [p for row in group for p in row['path']]
+    lon,lat = group[0]['xy']
+    if group[0]['kind']=='late':
+        (a,b),(x,y) = group[0]['path']
+        lon,lat = (a+x)/2,(b+y)/2
+    dx,dy = metres(lat)
+    radius = max(max(abs(x-lon)*dx,abs(y-lat)*dy*1.6) for x,y in points)
+    width = max(5000,2.5*radius,4*group[0]['metres'] if group[0]['mode']=='places' else 0)
+    w,h = width/(2*dx),width/(3.2*dy)
+    return box(lon-w,lat-h,lon+w,lat+h),round(width)
+
+
+def crop(bounds):
+    west,south,east,north = bounds.bounds
+    scale = 640/(east-west)
+    def xy(x,y):
+        return [round((x-west)*scale),round((north-y)*400/(north-south))]
+
+    def paths(shape):
+        if shape.is_empty:
+            return
+        if shape.geom_type=='Polygon':
+            for ring in [shape.exterior,*shape.interiors]:
+                yield from paths(ring)
+        elif hasattr(shape,'geoms'):
+            for part in shape.geoms:
+                yield from paths(part)
+        else:
+            yield 'M'+' '.join('%d,%d'%tuple(xy(x,y)) for x,y in shape.coords)
+
+    def trace(shapes):
+        return ''.join(path for s in shapes for path in
+                       paths(clip_by_rect(s,west,south,east,north).simplify(.45/scale)))
+    return xy,trace
+
+
+def panel(group,data,layers,refs,tiles,folder,towns):
+    lead = group[0]
+    view,width = frame(group)
+    xy,trace = crop(view)
+    drawn = {name:trace(nearby(tree,view)) for name,tree in layers.items() if name!='home'}
+    sources = {}
+    for name,tree in refs.items():
+        path = trace(nearby(tree,view))
+        if path:
+            sources[name] = path
+    # Preserve tile limits so blank regions cannot be read as surveyed water.
+    coverage = [n for n,tile in tiles.items() if tile.intersects(view)]
+    if coverage:
+        sources['SWBD coverage'] = trace(tiles[n] for n in coverage)
+        sources['SWBD land'] = trace(survey.tile(folder,n,'BA040') for n in coverage)
+        sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
+    for issue in group:
+        compare(issue,tiles,folder)
+        if 'at' in issue:
+            # Show the network at the flagged threshold as well as at
+            # full detail. A later lake can also supply a river outlet.
+            issue['visible'] = {}
+            for key in (['rivers','lakes'] if issue['kind']=='early' else [issue['mode']]):
+                tree = layers[key]
+                paths = (tree.geometries[j] for j in tree.query(view,predicate='intersects')
+                         if data['starts'][key][j]<=issue['at'])
+                issue['visible'][key] = trace(paths)
+        if 'group' in issue:
+            issue['focus'] = trace(layers['rivers'].geometries[issue['group']])
+        elif issue['kind'] in ('open water','inland water'):
+            issue['focus'] = trace([LineString(issue['path'])])
+        elif len(issue['path'])==2:
+            issue['other'] = xy(*issue['path'][1])
+        issue['mark'] = xy(*issue['xy'])
+    p = Point(lead['xy'])
+    town = towns.nearest(p)
+    title = lead.get('name')
+    if lead['kind']=='late' and town is not None and lead['metres']>15000:
+        names = [data['towns'][towns.nearest(Point(pt))][0] for pt in lead['path']]
+        title = 'Between '+' and '.join(names)
+    if not title and town is not None:
+        name,x,y = data['towns'][town]
+        km = distance(lead['xy'],(x,y))/1000
+        if km<100:
+            title = f'{round(km)} km from {name}' if km>=2 else 'Near '+name
+    return dict(volume=data['volume'],title=title or 'Map detail',width=width,drawn=drawn,
+                survey=sources,rows=group,units=data['units'])
+
+
+def report(folder):
+    refs = references(folder)
+    tiles = water_tiles(folder)
+    cases = []
+    registry = json.loads((HERE/'volumes.json').read_text())
+    for volume in registry:
+        data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
+        layers = analyse(data)
+        data['towns'] = [(name,x,y) for name,x,y,k in data['places'] if k=='town']
+        towns = STRtree([Point(x,y) for _,x,y in data['towns']])
+        clusters = groups(data['issues'])
+        print(volume,len(data['issues']),'findings in',len(clusters),'areas',flush=True)
+        for group in clusters:
+            cases.append(panel(group,data,layers,refs,tiles,folder,towns))
+    return cases
+
+
+def write(cases,folder):
+    folder.mkdir(parents=True,exist_ok=True)
+    with (folder/'geography.csv').open('w',newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
+                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat'])
+        for i,case in enumerate(cases,1):
+            for row in case['rows']:
+                writer.writerow([i,case['volume'],case['title'],row['region'],row['mode'],row['kind'],
+                                 row.get('name',''),row.get('type',''),*(round(v,6) for v in row['xy']),
+                                 row['metres'],row.get('survey',''),row.get('at',''),row.get('until',''),
+                                 case['units'],len(row.get('group',[])) or '',
+                                 ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path'])])
+    for case in cases:
+        for row in case['rows']:
+            del row['path']
+    payload = json.dumps(cases,separators=(',',':'),ensure_ascii=False).replace('<','\\u003c')
+    template = (HERE/'geography.html').read_text()
+    (folder/'geography.html').write_text(template.replace('/*CASES*/',payload))
+
+
+if __name__=='__main__':
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
+    folder = args.parse_args().survey
+    subprocess.run(['node',HERE/'stage.mjs'],check=True)
+    write(report(folder),RESULTS)
