@@ -164,6 +164,11 @@ def join_rivers(layers):
     # put the channels kilometres apart, so retain the local river courses.
     by_start = {line[0]:line for line in lines(layers)}
     by_end = {line[-1]:line for line in lines(layers)}
+    # At the Tapi and Krishna estuaries the last Natural Earth centreline
+    # points fall just inland. Finish on the corresponding shore vertices.
+    by_end[(72729,21148)][-1] = (72727.2,21149.1)
+    by_end[(80883,16014)][-1] = (80883,16011)
+
     def join(end, receiver, junction=None):
         branch,main = by_end[end],by_start[receiver]
         def project(i):

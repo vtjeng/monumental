@@ -10,6 +10,12 @@ spellings = {
     '10785671': 'Ampavilli',  # https://dilrmp.gov.in/dilrmpold/PhyscialComponent/CLR/village-level/4852
     '12530178': 'Belṭāḍī',  # Source adds a second dot to i before the macron.
 }
+# The rounded GeoNames anchors fall in Chilika lagoon. Use the town
+# council's position for Bālugān and the Ganjam gazetteer for Rambha.
+positions = {
+    '1277515': (85.21,19.74),  # https://nacbalugaon.in/?page_id=134
+    '1258714': (85+5/60,19+31/60),  # https://ganjam.odisha.gov.in/sites/default/files/2023-08/CHAPTER_19_5.pdf#page=32
+}
 excluded = {
     # The listed positions for Hirla, Sarjekot, Māhan and Padel are in the Arabian
     # Sea, 5–11 km from the SWBD shore. Wait for better coordinates.
@@ -40,7 +46,7 @@ def towns(path):
             key=cols[2]
             if not re.fullmatch("[A-Za-z][A-Za-z '-]{2,18}",key):continue
             name=unicodedata.normalize('NFC',spellings.get(cols[0],cols[1]))
-            x,y=float(cols[5]),float(cols[4])
+            x,y=positions.get(cols[0],(float(cols[5]),float(cols[4])))
             if not (67<x<98 and 6<y<37):continue
             ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y))
     grid=collections.defaultdict(list)

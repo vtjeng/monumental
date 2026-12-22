@@ -10,7 +10,7 @@ from pathlib import Path
 
 import shapefile
 from shapely import (LineString, MultiLineString, Point, Polygon, box, build_area,
-                     get_parts, node, set_precision, union_all)
+                     get_parts, node, set_precision, STRtree, union_all)
 from shapely.ops import substring
 
 from shore import swbd_archive
@@ -38,8 +38,13 @@ def tile(folder, name, code):
 def features(folder, volume):
     data = json.loads(Path(__file__).with_suffix('.json').read_text())
     for kind,name,tiles,x,y,ends in data[volume]:
-        code = 'BH080' if kind=='lake' else 'BA040'
+        code = 'BH080' if kind in ('lake','lagoon') else 'BA040'
         pieces = union_all([tile(folder,t,code) for t in tiles])
+        if kind in ('delta','estuary'):
+            # SWBD classifies the channels separating delta islands as
+            # rivers (BH140), so the ocean mask alone joins them to land.
+            pieces = pieces.difference(union_all([tile(folder,t,'BH140') for t in tiles]))
+            kind = 'Andhra Pradesh' if kind=='delta' else 'arc'
         point = Point(x,y)
         shape = min(get_parts(pieces),key=point.distance)
         if kind=='arc':
@@ -59,7 +64,7 @@ def features(folder, volume):
             shape = LineString([(a.x,a.y),*list(line.coords)[1:-1],(b.x,b.y)])
         elif not shape.contains(point):
             raise ValueError('No survey polygon for '+name)
-        elif kind!='lake':
+        elif kind not in ('lake','lagoon'):
             shape = Polygon(shape.exterior)
         yield kind,name,shape.simplify(.00065 if volume=='india' else .00042)
 
@@ -83,10 +88,16 @@ def splice(rings, arc, unit):
         u,v = old.project(a),old.project(b)
         if u>v:
             u,v,arc = v,u,arc.reverse()
-        if v-u<old.length/2:
+        # The surveyed section may pass the first vertex (Buru) or span
+        # more than half an island (Rupat). Compare the two old shores
+        # with the survey at their midpoints before choosing what to keep.
+        mid = (u+v)/2
+        direct = old.interpolate(mid)
+        across = old.interpolate((mid+old.length/2)%old.length)
+        if arc.distance(direct)<arc.distance(across):
             rings[i] = [*substring(old,0,u).coords[:-1],*arc.coords,*substring(old,v,old.length).coords[1:]]
         else:
-            rings[i] = [*arc.coords,*substring(old,v,old.length).coords[1:],*substring(old,0,u).coords[1:-1],arc.coords[0]]
+            rings[i] = [arc.coords[0],*substring(old,u,v).coords[1:-1],*arc.reverse().coords]
         rings[i] = [p for j,p in enumerate(rings[i]) if not j or p!=rings[i][j-1]]
         return
     raise ValueError('No land outline at '+str(a))
@@ -117,18 +128,64 @@ def chart(folder, rings):
             raise ValueError(f'Invalid shoreline {i}')
 
 
+def river_mouths(coasts, rivers, fixed):
+    """Tie each reviewed channel to a shared vertex in the coastal stroke."""
+    # The World Bank lines were generalised against a different shore.
+    # Follow water in ESA WorldCover 2021 and valleys in Copernicus DEM
+    # GLO-30, checking drainage against HydroRIVERS v1.0 Australasia.
+    # Each row identifies the area, old endpoint, number of terminal
+    # vertices to replace and the downstream course to the SWBD shore.
+    def grid(point):
+        return tuple(round(v*100000) for v in point)
+
+    shore = STRtree([LineString(ring) for ring in coasts])
+    reaches = {}
+    for line in rivers:
+        for end in (0,-1):
+            reaches.setdefault(line[end],[]).append((line,end))
+    data = json.loads(Path(__file__).with_suffix('.json').read_text())
+    for area, endpoint, trim, course in data['mouths']:
+        matches = reaches.get(grid(endpoint),[])
+        if len(matches)!=1:
+            raise ValueError('Review river endpoint near '+area)
+        line,end = matches[0]
+        tail = list(map(grid,course))
+        mouth = tail[-1]
+        # Insert the anchor into the chosen surveyed segment before
+        # smoothing. The two pens must agree even at overview scales.
+        p = Point(mouth)
+        ring = coasts[shore.nearest(p)]
+        if mouth not in ring:
+            # Both sources round to a 1e-5 degree grid. Allow a diagonal
+            # step for rounding the shore and the independently traced end.
+            for i,(a,b) in enumerate(zip(ring,ring[1:])):
+                if LineString([a,b]).distance(p)<=1.5:
+                    ring.insert(i+1,mouth)
+                    break
+            else:
+                raise ValueError('Review outlet near '+area)
+        fixed.add(mouth)
+        if end==0:
+            line[:trim] = reversed(tail)
+        else:
+            line[len(line)-trim:] = tail
+
+
 def plate(folder, group):
     def coords(line):
         return [(round(x*10000)/10,round(y*10000)/10) for x,y in line.coords]
     if 'lakePath' in group:
         for kind,name,shape in features(folder,'india'):
-            if kind!='lake':
+            if kind not in ('lake','lagoon'):
                 continue
             lakes = group['lakePath']
             outline = coords(shape.exterior)
-            if not Polygon(lakes[int(name)]).intersects(Polygon(outline)):
-                raise ValueError('Review lake index '+name)
-            lakes[int(name)] = outline
+            if kind=='lagoon':
+                lakes.append(outline)
+            else:
+                if not Polygon(lakes[int(name)]).intersects(Polygon(outline)):
+                    raise ValueError('Review lake index '+name)
+                lakes[int(name)] = outline
             lakes.extend(coords(r) for r in shape.interiors if Polygon(r).area>.000004)
         return
     # The old Lakshadweep group is both incomplete and displaced.
@@ -137,10 +194,11 @@ def plate(folder, group):
     for rings in [group['coast'],group['india'],states['Lakshadweep']]:
         rings[:] = [r for r in rings if not all(71900<x<73900 and 8000<y<11950 for x,y in r)]
     for kind,name,shape in features(folder,'india'):
-        if kind=='lake':
+        if kind in ('lake','lagoon'):
             continue
         if kind=='arc':
-            state = {'Mora':'Gujarat','Interu':'Andhra Pradesh','Vijayadurg':'Maharashtra'}[name]
+            state = {'Mora':'Gujarat','Interu':'Andhra Pradesh','Vijayadurg':'Maharashtra',
+                     'Umrat':'Gujarat','Sātpāra':'Odisha'}[name]
             for rings in [group['coast'],group['india'],states[state]]:
                 splice(rings,LineString(coords(shape)),1000)
         else:
@@ -150,7 +208,6 @@ def plate(folder, group):
 
 def bank_detail(features, banks):
     """Restore bends near settlements and the islands inside broad channels."""
-    from shapely import STRtree
     # Source FID and settlement anchors where a shortcut crossed the town.
     # Restore original intermediate vertices, keeping the surveyed endpoints.
     bends = {
