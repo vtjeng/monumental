@@ -38,7 +38,7 @@ def tile(folder, name, code):
 def features(folder, volume):
     data = json.loads(Path(__file__).with_suffix('.json').read_text())
     for kind,name,tiles,x,y,ends in data[volume]:
-        code = 'BH080' if kind in ('lake','lagoon') else 'BA040'
+        code = 'BH080' if kind in ('lake','lagoon','inlet') else 'BA040'
         pieces = union_all([tile(folder,t,code) for t in tiles])
         if kind in ('delta','estuary'):
             # SWBD classifies the channels separating delta islands as
@@ -47,7 +47,7 @@ def features(folder, volume):
             kind = 'Andhra Pradesh' if kind=='delta' else 'arc'
         point = Point(x,y)
         shape = min(get_parts(pieces),key=point.distance)
-        if kind=='arc':
+        if kind in ('arc','inlet'):
             # Follow the surveyed shore between the two real crossings.
             # A clipped tile edge must never become part of the map.
             bank = shape.exterior
@@ -71,7 +71,7 @@ def features(folder, volume):
     # Small and very small island outlines from USGS Global Islands (2014
     # Landsat composites), https://www.usgs.gov/publications/global-islands
     # Selected from the Global_Islands service, layers 1 and 2, in WGS84.
-    for kind,name,ring in data['islets'][volume]:
+    for kind,name,ring in data['islets'].get(volume,[]):
         yield kind,name,Polygon(ring)
 
 
@@ -99,19 +99,27 @@ def splice(rings, arc, unit):
         else:
             rings[i] = [arc.coords[0],*substring(old,u,v).coords[1:-1],*arc.reverse().coords]
         rings[i] = [p for j,p in enumerate(rings[i]) if not j or p!=rings[i][j-1]]
-        return
+        if unit==100000:
+            rings[i] = [(round(x),round(y)) for x,y in rings[i]]
+        return i
     raise ValueError('No land outline at '+str(a))
 
 
-def chart(folder, rings):
-    def coords(line):
-        return [(round(x*100000), round(y*100000)) for x,y in line.coords]
+def vertex(point):
+    return tuple(round(v*100000) for v in point)
+
+
+def grid(line):
+    return list(map(vertex,line.coords))
+
+
+def chart(folder, rings, volume='indonesia'):
     polygons = [Polygon(r) for r in rings]
-    for kind,name,shape in features(folder,'indonesia'):
+    for kind,name,shape in features(folder,volume):
         if kind=='arc':
-            splice(rings,LineString(coords(shape)),100000)
+            splice(rings,LineString(grid(shape)),100000)
             continue
-        outline = coords(shape.exterior)
+        outline = grid(shape.exterior)
         if kind=='island':
             rings.append(outline)
         else:
@@ -123,9 +131,27 @@ def chart(folder, rings):
             rings[matches[0]] = outline
 
     for i,ring in enumerate(rings):
-        rings[i] = [(int(x),int(y)) for x,y in ring]
         if not Polygon(rings[i]).is_valid:
             raise ValueError(f'Invalid shoreline {i}')
+
+
+def endpoints(rivers):
+    ends = {}
+    for line in rivers:
+        for end in (0,-1):
+            ends.setdefault(line[end],[]).append((line,end))
+    return ends
+
+
+def connect(ends, name, old, trim, tail):
+    matches = ends.get(old,[])
+    if len(matches)!=1:
+        raise ValueError('Review river endpoint near '+name)
+    line,end = matches[0]
+    if end==0:
+        line[:trim] = reversed(tail)
+    else:
+        line[len(line)-trim:] = tail
 
 
 def river_mouths(coasts, rivers, fixed):
@@ -135,21 +161,11 @@ def river_mouths(coasts, rivers, fixed):
     # GLO-30, checking drainage against HydroRIVERS v1.0 Australasia.
     # Each row identifies the area, old endpoint, number of terminal
     # vertices to replace and the downstream course to the SWBD shore.
-    def grid(point):
-        return tuple(round(v*100000) for v in point)
-
     shore = STRtree([LineString(ring) for ring in coasts])
-    reaches = {}
-    for line in rivers:
-        for end in (0,-1):
-            reaches.setdefault(line[end],[]).append((line,end))
+    reaches = endpoints(rivers)
     data = json.loads(Path(__file__).with_suffix('.json').read_text())
     for area, endpoint, trim, course in data['mouths']:
-        matches = reaches.get(grid(endpoint),[])
-        if len(matches)!=1:
-            raise ValueError('Review river endpoint near '+area)
-        line,end = matches[0]
-        tail = list(map(grid,course))
+        tail = list(map(vertex,course))
         mouth = tail[-1]
         # Insert the anchor into the chosen surveyed segment before
         # smoothing. The two pens must agree even at overview scales.
@@ -165,10 +181,7 @@ def river_mouths(coasts, rivers, fixed):
             else:
                 raise ValueError('Review outlet near '+area)
         fixed.add(mouth)
-        if end==0:
-            line[:trim] = reversed(tail)
-        else:
-            line[len(line)-trim:] = tail
+        connect(reaches,area,vertex(endpoint),trim,tail)
 
 
 def plate(folder, group):
@@ -213,10 +226,8 @@ def bank_detail(features, banks):
     bends = {
         472: (117.1957,-.5712), 536: (116.7849,2.6903), 537: (109.9833,-.0833),
         647: (110.5167,-1.25), 985: (139.7075,-3.759), 1247: (101.0152,1.5538),
-        1313: (98.7033,2.7342), 1445: (103.8699,-3.4497)
+        1445: (103.8699,-3.4497)
     }
-    def grid(ring):
-        return [(round(x*100000),round(y*100000)) for x,y in ring]
     holes = []
     for feature in features:
         focus = bends.get(feature['attributes']['FID'])
@@ -225,9 +236,9 @@ def bank_detail(features, banks):
             if poly.exterior.is_ccw:
                 holes.append(poly)
             elif focus and poly.distance(Point(focus))<.001:
-                source = grid(ring)[:-1]
+                source = grid(poly.exterior)[:-1]
                 positions = {p:i for i,p in enumerate(source)}
-                x,y = grid([focus])[0]
+                x,y = vertex(focus)
                 for i,bank in enumerate(banks):
                     if not Polygon(bank).contains(Point(x,y)):
                         continue
@@ -249,8 +260,98 @@ def bank_detail(features, banks):
     for hole in holes:
         if hole.area<.00004 or not hole.is_valid:
             continue
-        points = grid(hole.simplify(.0003).exterior.coords)
+        points = grid(hole.simplify(.0003).exterior)
         matches = index.query(Polygon(points),predicate='within')
         if len(matches)==1:
-            islands.setdefault(int(matches[0]),[]).append([n for x,y in points for n in (x,-y)])
+            islands.setdefault(int(matches[0]),[]).append(points)
     return islands
+
+
+def revise(rings, changes):
+    """Replace each directed arc between its two surveyed tie points."""
+    changed = {}
+    for name,coords in changes:
+        arc = list(map(tuple,coords))
+        a,b = arc[0],arc[-1]
+        matches = [i for i,r in enumerate(rings) if a in r and b in r]
+        if len(matches)!=1:
+            raise ValueError('Review bank endpoints at '+name)
+        i, = matches
+        ring = rings[i][:-1]
+        u,v = ring.index(a),ring.index(b)
+        if u<v:
+            ring[u:v+1] = arc
+            ring.append(ring[0])
+        else:
+            # The arc passes the first vertex, or replaces the entire ring.
+            ring = arc + ring[v+1:u+1]
+        rings[i][:] = ring
+        changed[i] = name
+    # Test only once both sides of a moving channel have been replaced.
+    for i,name in changed.items():
+        if not Polygon(rings[i]).is_valid:
+            raise ValueError('Review bank outline at '+name)
+    return set(changed)
+
+
+def waterways(folder, coasts, banks, islands, rivers):
+    """Apply the reviewed shorelines after ranking the original network."""
+    # banks.json uses the chart grid (1e-5 degrees, north positive).
+    # Paired banks trace ESA WorldCover 2021 v200 water through each bend,
+    # checked against USGS SWBD. Use the SWBD shores at all four estuaries
+    # and the river survey at Malinau, Sesayap, Nanga Ela Hilir and Tideng Pale.
+    data = json.loads(Path(__file__).with_name('banks.json').read_text())
+    # Save each contact before changing the outlines. A new shore must
+    # still meet the same end of the same river, even if its position moves.
+    ends = endpoints(rivers)
+    contacts = [(i,line,end) for i,bank in enumerate(banks)
+                for point in set(bank) & ends.keys() for line,end in ends[point]]
+    revise(coasts,data['shores'])
+    changed = revise(banks,data['banks'])
+    revise([ring for group in islands.values() for ring in group],data['islands'])
+
+    for name,old,trim,course in data['joins']:
+        connect(ends,name,tuple(old),trim,list(map(tuple,course)))
+
+    for kind,name,lake in features(folder,'inland'):
+        if kind=='inlet':
+            changed.add(splice(banks,LineString(grid(lake)),100000))
+            continue
+        p = Point(vertex(lake.representative_point().coords[0]))
+        i, = [j for j,bank in enumerate(banks) if Polygon(bank).contains(p)]
+        bank = grid(lake.exterior)
+        # Share an exact vertex with every tributary and outlet, even
+        # after rounding and smoothing. Keep the longer Rawa Pening link.
+        for contact in sorted(set(banks[i]) & ends.keys()):
+            shore = LineString(bank)
+            at = shore.project(Point(contact))
+            join = tuple(round(x) for x in shore.interpolate(at).coords[0])
+            if join not in bank:
+                j = min(range(1,len(bank)),key=lambda k: LineString(bank[k-1:k+1]).distance(Point(join)))
+                bank.insert(j,join)
+            for line,end in ends[contact]:
+                if name=='Rawa Pening':
+                    line.insert(0 if end==0 else len(line),join)
+                else:
+                    line[end] = join
+        banks[i] = bank
+        islands[i] = [grid(r) for r in lake.interiors if Polygon(r).area>.000004]
+        changed.add(i)
+
+    for i,line,end in contacts:
+        if line[end] not in banks[i]:
+            raise ValueError(f'Lost river junction at {line[end]}')
+    for i in changed:
+        if not Polygon(banks[i],islands.get(i,[])).is_valid:
+            raise ValueError(f'Invalid water outline or river island at {i}')
+    # Fix both lips of each estuary on the coast and the water polygon.
+    mouths = set()
+    for name,shore in data['shores']:
+        bank = {tuple(p) for label,arc in data['banks'] if label==name for p in arc}
+        shared = bank.intersection(map(tuple,shore))
+        if len(shared)<2:
+            raise ValueError('Review estuary at '+name)
+        mouths.update(shared)
+    encoded = {i:[[v for x,y in hole for v in (x,-y)] for hole in holes]
+               for i,holes in islands.items() if holes}
+    return mouths,encoded
