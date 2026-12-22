@@ -5,8 +5,8 @@ const {index}=require('./map-paths.js');
 function checkRoutes(lines,tolerance){
  if(!lines.length)throw Error('No routes to check');
  const nodes=new Map(),ends=new Map(),issues=[];
- // The chart generator drops roads up to .01 degree long. Search this
- // far for near misses, allowing a pixel of rounding in each drawing.
+ // Look roughly a kilometre around each end for possible near misses,
+ // allowing a pixel of rounding in each drawing.
  const nearby=index(lines,.01,false);
  function node(x,y){
   const key=x+','+y;

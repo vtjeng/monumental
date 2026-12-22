@@ -1,0 +1,146 @@
+"""Indonesian national roads and operating toll roads, Ditjen Bina Marga."""
+from collections import defaultdict
+import json
+import subprocess
+from urllib.parse import urlencode
+
+from shapely import LineString, Point, STRtree
+from shapely.ops import substring
+
+SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
+NATIONAL = 'Jalan/Road_Network_National/MapServer/0'
+TOLL = 'Tol/Jalan_Tol_Operasi/MapServer/0'
+
+# The national links stop at the city streets in Padang. Complete the
+# arterial circuit to the shared junction in BIG Rupabumi Indonesia,
+# layer 833, OBJECTIDs 611, 620 and 562 respectively. The last joins the
+# bypass at their surveyed crossing. Coordinates rounded to the chart grid.
+# https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/833
+PADANG = [
+    [(100.37786,-.94555),(100.37633,-.94465),(100.37601,-.94339),
+     (100.36662,-.94653),(100.36299,-.94830)],
+    [(100.35098,-.90417),(100.35104,-.90596),(100.35349,-.90813),
+     (100.35722,-.91298),(100.35992,-.91712),(100.36132,-.91989),
+     (100.36133,-.93848),(100.36299,-.94830)],
+    [(100.38343,-.98875),(100.38413,-.98606),(100.38331,-.98293),
+     (100.38234,-.98017),(100.37977,-.97646),(100.37899,-.96940),
+     (100.37928,-.96256),(100.37857,-.95920),(100.37752,-.95814),
+     (100.37491,-.95703),(100.37089,-.95679),(100.36914,-.95571),
+     (100.36397,-.95444),(100.36354,-.95027),(100.36299,-.94830)]
+]
+
+
+def query(folder, layer, name, **params):
+    file = folder/(name+'.json')
+    if file.exists():
+        raw = file.read_bytes()
+    else:
+        url = SERVICE+layer+'/query?'+urlencode(dict(f='json', **params))
+        raw = subprocess.check_output(['curl','-fsSL','--retry','2',url])
+    result = json.loads(raw)
+    if 'error' in result or result.get('exceededTransferLimit'):
+        raise ValueError('Incomplete Bina Marga response for '+name)
+    if not file.exists():
+        file.write_bytes(raw)
+    return result
+
+
+def links(root):
+    folder = root/'roads'
+    folder.mkdir(exist_ok=True)
+    # Read every batch, including the short streets between longer links.
+    # The ArcGIS object IDs are sparse. A count alone cannot detect a
+    # duplicated page or the loss of one particular mountain pass.
+    ids = sorted(query(folder,NATIONAL,'ids',where='1=1',returnIdsOnly='true')['objectIds'])
+    if not ids or len(set(ids))!=len(ids):
+        raise ValueError('Review Bina Marga road index')
+    options = dict(outSR=4326,geometryPrecision=5,maxAllowableOffset=.00018)
+    fields = 'OBJECTID,ROUTEID,LINK_NAME,REAL_LENGTH,BM_PROV_ID,ROAD_FUNCTION,ROAD_STATUS,ROAD_CLASS,DESCRIPTION'
+    for i in range(0,len(ids),400):
+        batch = ids[i:i+400]
+        roads = query(folder,NATIONAL,'national'+str(i),
+                      where=f'OBJECTID BETWEEN {batch[0]} AND {batch[-1]}',
+                      outFields=fields,**options)['features']
+        roads.sort(key=lambda road:road['attributes']['OBJECTID'])
+        if [r['attributes']['OBJECTID'] for r in roads]!=batch:
+            raise ValueError('Review Bina Marga road batch '+str(i))
+        for road in roads:
+            a = road['attributes']
+            # Include the arterial approaches maintained outside the
+            # national classification, e.g. Simpang Haru in Padang.
+            main = a['ROAD_FUNCTION'] in ('A','A (BA)')
+            # Two supplemental traces duplicate other records. Cisumdawu
+            # belongs to the toll survey, and Lombok's airport bypass has
+            # its own national record. Route IDs alone are not unique.
+            if a['ROAD_STATUS']=='N' or (main and a['LINK_NAME'] not in (
+                    'Tol Cisumdawu Seksi 1','BANDARA INTERNASIONAL LOMBOK (BIL) - MANDALIKA')):
+                yield main,road
+
+    # One carriageway per expressway. The operating service also lists
+    # construction work, and is separate from the non-toll survey.
+    toll = query(folder,TOLL,'toll',where='1=1',outFields='*',**options)
+    if not toll['features']:
+        raise ValueError('Missing Bina Marga toll roads')
+    for road in sorted(toll['features'],key=lambda r:r['attributes']['OBJECTID']):
+        a = road['attributes']
+        if a['JALUR']=='A' and a['STATUS'].startswith('Operasi'):
+            yield True,road
+
+
+def through_roads(lines, major):
+    # A classified arterial can temporarily become a collector, even
+    # for a single block in town. Follow unbranched sections between two
+    # arterial ends. Never infer a turn at a fork or a grade crossing.
+    ends = defaultdict(list)
+    for i,line in enumerate(lines):
+        ends[line.coords[0]].append(i)
+        ends[line.coords[-1]].append(i)
+    tips = {p for p,edges in ends.items() if sum(major[i] for i in edges)==1}
+    for start in tips:
+        for i in ends[start]:
+            point, chain = start, []
+            while not major[i]:
+                chain.append(i)
+                line = lines[i]
+                point = line.coords[-1] if line.coords[0]==point else line.coords[0]
+                if point in tips:
+                    if point!=start:
+                        for j in chain:
+                            major[j] = True
+                    break
+                if len(ends[point])!=2:
+                    break
+                a,b = ends[point]
+                i = a if i==b else b
+
+
+def trace(root, local):
+    lines = [LineString(path) for path in PADANG]
+    major = [True]*len(lines)
+    for main,road in links(root):
+        for path in road['geometry']['paths']:
+            line = LineString(path)
+            if line.length:  # Two parts of 63028 repeat a single coordinate.
+                lines.append(line)
+                major.append(main)
+
+    through_roads(lines,major)
+
+    # Protect junctions before simplification. An end can meet the middle
+    # of a through road within the survey's generalisation error. Keep the
+    # nearest point on that road without extending either line across a gap.
+    tree = STRtree(lines)
+    stops = defaultdict(set)
+    for i,line in enumerate(lines):
+        for point in (Point(line.coords[0]),Point(line.coords[-1])):
+            for j in tree.query(point,predicate='dwithin',distance=.0002):
+                if i!=j:
+                    distance = lines[j].project(point)
+                    if 0 < distance < lines[j].length:
+                        stops[j].add(distance)
+    for i,line in enumerate(lines):
+        cuts = [0,*sorted(stops[i]),line.length]
+        tolerance = .00035 if local.intersects(line) else .00065
+        for a,b in zip(cuts,cuts[1:]):
+            section = substring(line,a,b) if len(cuts)>2 else line
+            yield 3 if major[i] else 5,section.simplify(tolerance)
