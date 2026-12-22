@@ -288,9 +288,8 @@ def island_surveys(shores, secondary, land, roads, drawing, mapped):
         yield Polygon(shores.geometries[j]),True
 
 
-def radar_shores(folder, crossings, cached_only):
-    # Derive the tile coverage from survey crossings. Remove the outside
-    # edge of the mosaic so it can never become a straight shoreline.
+def radar_tiles(folder, crossings, cached_only):
+    # Derive the tile coverage from survey crossings.
     tiles = set()
     for line in crossings:
         west,south,east,north = map(floor,line.bounds)
@@ -303,14 +302,81 @@ def radar_shores(folder, crossings, cached_only):
         if missing:
             print('Skipping uncached comparison tiles:',*sorted(missing))
             tiles -= missing
-    if not tiles:
+    return sorted(tiles)
+
+
+def shore_parts(land, tiles):
+    if land.is_empty:
         return STRtree([])
-    land = union_all([tile(folder,t,'BA040') for t in sorted(tiles)])
-    edges = union_all([tile_bounds(t) for t in sorted(tiles)]).boundary
+    # Never draw the straight edge of a clipped tile as a shoreline.
+    edges = union_all([tile_bounds(t) for t in tiles]).boundary
     # At some tile seams a thin hole touches the coast. Merging the
     # entire boundary there splits the real shoreline into fragments.
     return STRtree([part for island in get_parts(land)
                     for part in get_parts(line_merge(island.exterior.difference(edges)))])
+
+
+def radar_shores(folder, crossings, cached_only):
+    tiles = radar_tiles(folder,crossings,cached_only)
+    mask = union_all([tile(folder,t,'BA040') for t in tiles])
+    return shore_parts(mask,tiles)
+
+
+def restore_estuaries(folder, rings, shores, banks, land, water, roads, drawing, tips,
+                      fixed, neighbours, cached_only):
+    """Replace both banks together, only where a real channel improves the chart."""
+    channels = STRtree(list(map(polygon,banks)))
+    updated = set()
+    for i,ring in enumerate(rings):
+        island = polygon(ring)
+        spans = list(coastal_sections.inlet_spans(island,shores,channels))
+        if not spans:
+            continue
+        tiles = radar_tiles(folder,spans,cached_only)
+        river = union_all([tile(folder,t,'BH140') for t in tiles])
+        if river.is_empty:
+            continue
+        # BA040 stops at the sea. Subtract BH140 to trace the river
+        # inland without extending a closed coastal stroke across it.
+        mask = union_all([tile(folder,t,'BA040') for t in tiles])
+        sea = shore_parts(mask,tiles)
+        banks_index = shore_parts(mask.difference(river),tiles)
+        # The two surveys can cross the chart in different places.
+        # Compare their spans along the old shore, including at its seam.
+        shore = island.exterior
+        centres = [shore.project(span.interpolate(.5,normalized=True)) for span in spans]
+        for a,b,mouth in coastal_sections.crossings(shore,sea):
+            if not .0001<b-a<=1.6 or not any((x-a)%shore.length<=b-a for x in centres):
+                continue
+            pair = coastal_sections.estuary_banks(island,mouth,banks_index,river)
+            if not pair:
+                continue
+            trial = [rings[i]]
+            for bank in pair:
+                splice(trial,LineString(grid(bank)),100000)
+            candidate = polygon(trial[0])
+            if not candidate.is_valid or fixed.intersection(rings[i]).difference(trial[0]):
+                continue
+            current = polygon(rings[i])
+            lost = current.difference(candidate)
+            gained = candidate.difference(current)
+            if any(len(t.query(lost,predicate='intersects')) for t in (land,tips)):
+                continue
+            # Rounding a crossing can move a road contact by one
+            # diagonal step on the chart grid.
+            if any(t.geometries[j].intersection(lost).length>.000015
+                   for t in (roads,drawing) for j in t.query(lost,predicate='intersects')):
+                continue
+            if any(len(t.query(gained,predicate='intersects')) for t in (water,tips,neighbours)):
+                continue
+            if any(j!=i and gained.intersects(polygon(other)) for j,other in enumerate(rings)):
+                continue
+            if len(land.query(gained,predicate='contains')) or any(
+                    roads.geometries[j].intersection(gained).length>.0005
+                    for j in roads.query(gained,predicate='intersects')):
+                rings[i] = trial[0]
+                updated.add(i)
+    return updated
 
 
 def crosses_shore(course, sections):
@@ -328,7 +394,7 @@ def crosses_shore(course, sections):
             and cut.distance(Point(course[-2]))>.000015)
 
 
-def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fixed,
+def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, banks, fixed,
                   drawing, cached_only):
     """Resolve required contacts, then match islands and individual shores."""
     land,water = chart_points(sites)
@@ -361,6 +427,8 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fi
         base,shores,contacts,radar,
         land,water,roads,STRtree(list(terminal.values())))
     protected.update(chart(folder,rings,connections=connections))
+    protected.update(restore_estuaries(folder,rings,shores,banks,land,water,roads,drawing,
+                                        tips,fixed,other,cached_only))
     existing = STRtree(list(map(polygon,rings)))
     chosen = []
     updated = []

@@ -104,6 +104,49 @@ class CoastalSections(unittest.TestCase):
         self.assertTrue(result.contains(Point(.3,1.01)))
         self.assertFalse(result.covers(bay))
 
+    def estuary(self, *, town=True, road=None, channel=True, wet=None, split=True):
+        # The chart draws a broad inlet. The ocean survey bridges
+        # it, while the river layer follows two arms farther inland.
+        island = Polygon([(0,0),(0,.8),(.38,.8),(.4,.4),(.6,.4),(.62,.8),(1,.8),(1,0)])
+        coast = LineString([(0,.78),(.32,.78),(.36,.82),(.64,.82),(.68,.78),(1,.78)])
+        mask = Polygon([(0,0),*coast.coords,(1,0)])
+        arms = [(.52,.45),(.52,.1),(.54,.1)] if split else [(.54,.45)]
+        river = Polygon([(.46,.82),(.46,.1),(.48,.1),(.48,.45),*arms,(.54,.82)])
+        def tile(folder,name,code):
+            self.assertEqual(name,'e000n00e')
+            return mask if code=='BA040' else river
+        banks = [survey.grid(box(.46,.1,.48,.45).exterior)] if channel else []
+        rings = [survey.grid(island.exterior)]
+        land = STRtree([Point(.44,.6)] if town else [])
+        roads = STRtree([road] if road else [])
+        water = STRtree([wet] if wet else [])
+        empty = STRtree([])
+        with patch.object(survey,'tile',tile):
+            changed = list(survey.restore_estuaries(
+                None,rings,STRtree([coast]),banks,land,water,roads,empty,empty,
+                set(),empty,False))
+        return changed,survey.polygon(rings[0])
+
+    def test_retrace_both_estuary_banks(self):
+        changed,island = self.estuary()
+        self.assertEqual(changed,[0])
+        self.assertTrue(island.contains(Point(.44,.6)))
+        self.assertTrue(island.contains(Point(.56,.6)))
+        self.assertTrue(island.covers(Point(.5,.4)))
+        self.assertFalse(island.intersects(LineString([(.5,.41),(.5,.9)])))
+
+    def test_estuary_restores_an_approach_road(self):
+        road = LineString([(.35,.6),(.44,.6)])
+        changed,island = self.estuary(town=False,road=road)
+        self.assertEqual(changed,[0])
+        self.assertTrue(island.contains(road))
+
+    def test_leave_ambiguous_or_unsupported_estuaries_alone(self):
+        for options in [dict(split=False),dict(channel=False),dict(town=False),dict(wet=Point(.56,.6))]:
+            changed,island = self.estuary(**options)
+            self.assertFalse(changed)
+            self.assertFalse(island.covers(Point(.44,.6)))
+
     def test_open_a_strait_only_if_both_shores_support_the_road(self):
         # A surveyed island overlaps the old mainland. The replacement
         # cuts a bay, leaving the road on the island across the strait.

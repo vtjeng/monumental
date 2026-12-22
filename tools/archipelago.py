@@ -281,7 +281,7 @@ bank_islands = survey.bank_detail(water, out[6])
 reaches_drawn = out[2]+out[4]
 drawing = [LineString([(x/100000,y/100000) for x,y in q]) for q in out[3]+out[5]]
 islands, sections = survey.refine_coasts(
-    root, out[1], out[0], surveyed, road_lines, sites, reaches_drawn, fixed,
+    root, out[1], out[0], surveyed, road_lines, sites, reaches_drawn, out[6], fixed,
     drawing, cached_only='--cached-alternatives' in sys.argv)
 mouths, bank_islands = survey.waterways(root, out[1], out[6], bank_islands, reaches_drawn)
 survey.river_mouths(out[1], reaches_drawn, fixed, sections)

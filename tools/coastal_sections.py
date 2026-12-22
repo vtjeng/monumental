@@ -4,6 +4,7 @@ from itertools import accumulate, groupby
 from math import dist
 
 from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
+from shapely.ops import substring
 
 
 # The atlas stores integer coordinates in hundred-thousandths of a
@@ -20,7 +21,7 @@ def polygon(ring):
     return Polygon([(x/100000,y/100000) for x,y in ring])
 
 
-def stretches(shore, survey):
+def crossings(shore, survey):
     # Split in survey order. A path can be open at a river mouth or a
     # national border. Both ends of a candidate must meet this same coast.
     for j in sorted(survey.query(shore,predicate='intersects')):
@@ -44,9 +45,76 @@ def stretches(shore, survey):
                 a,b,arc = b,a,arc.reverse()
             if b<a:
                 b += shore.length
-            # Reject detours into another arm of a bay.
-            if .0001<b-a<3*arc.length and arc.length<4*(b-a):
-                yield a,b,arc
+            yield a,b,arc
+
+
+def stretches(shore, survey):
+    # Reject detours into another arm of a bay.
+    for a,b,arc in crossings(shore,survey):
+        if .0001<b-a<3*arc.length and arc.length<4*(b-a):
+            yield a,b,arc
+
+
+def inlet_spans(island, surveys, banks):
+    """Find places where the national coast shortcuts a charted river."""
+    shore = island.exterior
+    if not len(banks.query(shore,predicate='intersects')):
+        return
+    for a,b,line in crossings(shore,surveys):
+        # The ordinary section matcher rejects these long detours.
+        if not 3*line.length<=b-a<=1.6:
+            continue
+        if b<=shore.length:
+            span = substring(shore,a,b)
+        else:
+            span = LineString([*substring(shore,a,shore.length).coords[:-1],
+                               *substring(shore,0,b-shore.length).coords])
+        if len(banks.query(span,predicate='intersects')):
+            yield span
+
+
+def estuary_banks(island, mouth, banks, river):
+    """Follow both riverbanks, retaining the chart between their inland ties."""
+    # A single channel must interrupt the sea boundary. A point
+    # contact or two separate mouths cannot identify a pair of banks.
+    width = mouth.intersection(river).length
+    if not width or len(get_parts(mouth.difference(river)))!=2:
+        return
+    # The sea-only survey and the combined land mask share the outer
+    # crossings. Reject a truncated or ambiguous trace across a tile seam.
+    start,end = Point(mouth.coords[0]),Point(mouth.coords[-1])
+    matches = [line for line in banks.geometries[banks.query(start,predicate='dwithin',distance=1e-7)]
+               if line.distance(end)<=1e-7]
+    if len(matches)!=1 or matches[0].is_closed:
+        return
+    line, = matches
+    trace = substring(line,line.project(start),line.project(end))
+    shore = island.exterior
+    # A river can extend much farther inland than the coastal drawing.
+    # Stop on each side where following the channel would take a long
+    # detour between nearby crossings of the same bank. Ignore bends
+    # shorter than the opening at sea.
+    detours = []
+    for part in get_parts(trace.difference(shore)):
+        if part.length<=width or not island.contains(part.interpolate(.5,normalized=True)):
+            continue
+        x,y = Point(part.coords[0]),Point(part.coords[-1])
+        gap = abs(shore.project(x)-shore.project(y))
+        if part.length>4*min(gap,shore.length-gap):
+            detours.append(part)
+    if len(detours)!=2:
+        return
+    a = Point(detours[0].coords[0])
+    b = Point(detours[1].coords[-1])
+    offset = shore.project(start)
+    u,v,w = ((shore.project(p)-offset)%shore.length for p in (a,b,end))
+    if not 0<u<v<w<shore.length/2:
+        return
+    left = substring(trace,0,trace.project(a))
+    right = substring(trace,trace.project(b),trace.length)
+    if max(left.length,right.length)>1.6 or left.intersects(right):
+        return
+    return left.simplify(.00042),right.simplify(.00042)
 
 
 def vertices(shore):
