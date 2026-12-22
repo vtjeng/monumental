@@ -130,8 +130,12 @@ def splice(rings, arc, unit):
     raise ValueError('No land outline at '+str(a))
 
 
-def chart(folder, rings, volume='indonesia'):
+def chart(folder, rings, volume='indonesia', connections=()):
     protected = set()
+    for i,line in connections:
+        if splice(rings,LineString(grid(line)),100000)!=i:
+            raise ValueError('Ambiguous coastal contact at '+str(line.coords[0]))
+        protected.add(i)
     polygons = [Polygon(r) for r in rings]
     for kind,name,shape in features(folder,volume):
         if kind=='arc':
@@ -284,24 +288,66 @@ def radar_shores(folder, crossings, cached_only):
         return STRtree([])
     land = union_all([tile(folder,t,'BA040') for t in sorted(tiles)])
     edges = union_all([tile_bounds(t) for t in sorted(tiles)]).boundary
-    return STRtree(get_parts(line_merge(land.boundary.difference(edges))))
+    # At some tile seams a thin hole touches the coast. Merging the
+    # entire boundary there splits the real shoreline into fragments.
+    return STRtree([part for island in get_parts(land)
+                    for part in get_parts(line_merge(island.exterior.difference(edges)))])
 
 
-def refine_coasts(folder, base, rings, neighbours, protected, links, sites, rivers, fixed,
+def crosses_shore(course, sections):
+    """Prefer an already selected shore if it can trim the last reach."""
+    if len(course)<2:
+        return False
+    reach = LineString(course[-2:])
+    hits = sections.query(reach,predicate='intersects')
+    if len(hits)!=1:
+        return False
+    cut = reach.intersection(sections.geometries[hits[0]])
+    # A cut within one diagonal grid step of the previous vertex
+    # could erase the last segment when the shoreline is rounded.
+    return (cut.geom_type=='Point' and cut.distance(Point(course[-1]))<=.003
+            and cut.distance(Point(course[-2]))>.000015)
+
+
+def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fixed,
                   drawing, cached_only):
-    """Match complete islands first, then refine the remaining shores locally."""
+    """Resolve required contacts, then match islands and individual shores."""
     land,water = chart_points(sites)
     roads = STRtree(links)
-    tips = STRtree([Point(x/100000,y/100000) for (x,y),ends in endpoints(rivers).items() if len(ends)==1])
-    other = STRtree([polygon(ring) for ring in neighbours])
-    chart = STRtree([polygon(ring) for ring in rings])
+    base = list(map(polygon,rings))
+    shores = STRtree(big_coast.coastlines(folder))
+    other = STRtree(list(map(polygon,neighbours)))
+
+    # Use the mapped end of a reviewed river, not the superseded tip
+    # from the generalised river network, when testing its approach.
+    data = json.loads(Path(__file__).with_suffix('.json').read_text())
+    mouths = {vertex(old):Point(course[-1]) for _,old,_,course in data['mouths']}
+    terminal = {p:Point(p[0]/100000,p[1]/100000)
+                for p,ends in endpoints(rivers).items() if len(ends)==1}
+    tips = STRtree(list(terminal.values()))
+
+    def radar(lines):
+        return radar_shores(folder,lines,cached_only)
+
+    candidates = list(coastal_sections.discover(
+        base,shores,land,water,roads,tips,drawing=STRtree(drawing),radar=radar))
+    sections = STRtree([line for _,line,_ in candidates])
+    contacts = [mouths[vertex(old)] for _,old,_,course in data['mouths']
+                if not crosses_shore(course,sections)]
+    for _,ends in data['coastalArcs']['indonesia']:
+        contacts.extend((Point(ends[:2]),Point(ends[2:])))
+    terminal.update(mouths)
+    connections = coastal_sections.contact_sections(
+        base,shores,contacts,radar,
+        land,water,roads,STRtree(list(terminal.values())))
+    protected.update(chart(folder,rings,connections=connections))
+    existing = STRtree(list(map(polygon,rings)))
     chosen = []
     updated = []
-    shores = STRtree(big_coast.coastlines(folder))
     for island,close in island_surveys(folder,shores,land,rings,other):
         if len(other.query(island,predicate='intersects')):
             continue
-        hits = chart.query(island,predicate='intersects')
+        hits = existing.query(island,predicate='intersects')
         original = None
         if not len(hits):
             if not (close or len(land.query(island,predicate='contains')) or
@@ -309,7 +355,7 @@ def refine_coasts(folder, base, rings, neighbours, protected, links, sites, rive
                 continue
         elif len(hits)==1 and not close:
             i, = hits
-            original = chart.geometries[i]
+            original = existing.geometries[i]
             if i in protected:
                 continue
             if island.intersection(original).area<.5*max(island.area,original.area):
@@ -322,7 +368,7 @@ def refine_coasts(folder, base, rings, neighbours, protected, links, sites, rive
         candidate = polygon(outline)
         if len(other.query(candidate,predicate='intersects')):
             continue
-        if any(j not in hits for j in chart.query(candidate,predicate='intersects')):
+        if any(j not in hits for j in existing.query(candidate,predicate='intersects')):
             continue
         if any(candidate.intersects(p) for p in chosen):
             continue
@@ -340,9 +386,6 @@ def refine_coasts(folder, base, rings, neighbours, protected, links, sites, rive
         edges = linestrings(list(zip(shore,shore[1:])))
         for j in land.query(edges,predicate='dwithin',distance=.0014)[0]:
             fixed.update(outline[j:j+2])
-    candidates = coastal_sections.discover(
-        list(map(polygon,base)),shores,land,water,roads,tips,drawing=STRtree(drawing),
-        radar=lambda lines: radar_shores(folder,lines,cached_only))
     changes = coastal_sections.refine(rings,other.geometries,candidates,fixed)
     return updated,STRtree([LineString(grid(line)) for line in changes])
 

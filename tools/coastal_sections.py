@@ -168,6 +168,40 @@ def choose_sections(primary, alternatives, base, land, roads, drawing):
     return chosen
 
 
+def contact_sections(coasts, surveys, contacts, radar, land, water, roads, tips):
+    """Find the supporting shore for river mouths and surveyed port edges."""
+    targets = STRtree(contacts)
+    # Include neighbouring tiles along the BIG trace. A single tile
+    # containing the mouth may stop before the next real crossing.
+    shores = [(i,p.exterior) for i,p in enumerate(coasts)
+              if len(targets.query(p.exterior,predicate='dwithin',distance=.1))]
+    nearby = (line for _,shore in shores for _,_,line in stretches(shore,surveys)
+              if len(targets.query(line,predicate='dwithin',distance=.003)))
+    source = radar([*contacts,*nearby])
+    for i,shore in shores:
+        # Compare the actual chart stroke at grid precision. Several
+        # tributaries can independently identify the same stretch.
+        ends = set()
+        for _,_,arc in stretches(shore,source):
+            line = arc.simplify(.00042)
+            hits = targets.query(line,predicate='dwithin',distance=.000015)
+            if any(shore.distance(targets.geometries[j])>.000015 for j in hits):
+                ends.update((line.coords[0],line.coords[-1]))
+                yield i,line
+
+        # A port can straddle a bay where the two surveys cross many
+        # times. Include an adjoining headland only with independent
+        # evidence from a mapped place or road. A river may also meet
+        # the existing shore just beyond the end of such a headland.
+        for _,_,line,area in replacements(shore,source,land,water,roads,tips):
+            pair = (line.coords[0],line.coords[-1])
+            if area.exterior.is_ccw or ends.issuperset(pair):
+                continue
+            if any(p in ends or len(targets.query(Point(p),predicate='dwithin',distance=.0002))
+                   for p in pair):
+                yield i,line
+
+
 def discover(coasts, surveys, land, water, roads, tips, *, drawing=None, radar=None):
     """Search the unedited chart. No review rows or selected tiles are inputs."""
     primary = {}

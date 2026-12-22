@@ -237,8 +237,6 @@ def encode(group, fixed):
 fixed = junctions(out[:2]) | junctions(out[2::2]) | junctions(out[3::2])
 # Refine the drawing after ranking the rivers on their original coastline.
 survey.chart(root, out[0], 'neighbours')
-base_coasts = out[1].copy()
-surveyed.update(survey.chart(root, out[1]))
 
 # Extra reaches and the Water_bodies layer from the same World Bank atlas.
 # Broad channels appear there as banks, with no centreline in Rivers.shp.
@@ -283,7 +281,7 @@ bank_islands = survey.bank_detail(water, out[6])
 reaches_drawn = out[2]+out[4]
 drawing = [LineString([(x/100000,y/100000) for x,y in q]) for q in out[3]+out[5]]
 islands, sections = survey.refine_coasts(
-    root, base_coasts, out[1], out[0], surveyed, road_lines, sites, reaches_drawn, fixed,
+    root, out[1], out[0], surveyed, road_lines, sites, reaches_drawn, fixed,
     drawing, cached_only='--cached-alternatives' in sys.argv)
 mouths, bank_islands = survey.waterways(root, out[1], out[6], bank_islands, reaches_drawn)
 survey.river_mouths(out[1], reaches_drawn, fixed, sections)

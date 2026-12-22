@@ -1,5 +1,6 @@
 """Exercise shoreline discovery without the Indonesian review list or survey cache."""
 import unittest
+from unittest.mock import patch
 
 from shapely import LineString, Point, Polygon, STRtree, box
 
@@ -16,6 +17,17 @@ class CoastalSections(unittest.TestCase):
     town = Point(.2,1.03)
     road = LineString([(.55,1.03),(.65,1.03)])
     bay = Point(.4,.98)
+
+    def test_prefer_a_single_nearby_crossing_on_the_last_reach(self):
+        coast = STRtree([LineString([(0,1),(1,1)])])
+        course = [(.5,.99),(.5,1.001)]
+        self.assertTrue(survey.crosses_shore(course,coast))
+        self.assertFalse(survey.crosses_shore(course[-1:],coast))
+        self.assertFalse(survey.crosses_shore([(.5,.99),(.5,1.01)],coast))
+        # The intersection would collapse the reach on the chart grid.
+        self.assertFalse(survey.crosses_shore([(.5,.99999),(.5,1.001)],coast))
+        inlet = STRtree([LineString([(.4,1),(.6,1),(.4,.999)])])
+        self.assertFalse(survey.crosses_shore(course,inlet))
 
     def draw(self, *, trace=None, towns=(), roads=(), water=(), tips=(), reviewed=None, others=()):
         candidates = coastal_sections.discover([self.base],STRtree([trace or self.trace]),
@@ -112,6 +124,52 @@ class CoastalSections(unittest.TestCase):
         result = self.draw(trace=trace,towns=[town])
         self.assertTrue(result.contains(town))
         self.assertTrue(result.contains(Point(0,0)))
+
+    def test_shared_mouth_and_port_contacts(self):
+        # Two mouths share a headland. A survey stops at the edge
+        # of the first tile, so the trace must request the next one.
+        source = LineString([(.05,.98),(.2,1.02),(.4,1.02),(.6,.98)])
+        contacts = [Point(.2,1.02),Point(.3,1.02)]
+        def radar(coverage):
+            self.assertTrue(any(line.bounds[2]>.4 for line in coverage))
+            return STRtree([source])
+        empty = STRtree([])
+        sections = list(coastal_sections.contact_sections(
+            [self.base],STRtree([source]),contacts,radar,empty,empty,empty,empty))
+        self.assertEqual(len(sections),1)
+        self.assertTrue(all(sections[0][1].covers(p) for p in contacts))
+
+    def test_port_can_cross_a_bay(self):
+        # One end of the port meets the inlet. A road justifies
+        # restoring the eastern headland. The western one stays put.
+        empty = STRtree([])
+        sections = list(coastal_sections.contact_sections(
+            [self.base],empty,[Point(.4,.95)],lambda _: STRtree([self.trace]),
+            empty,empty,STRtree([self.road]),empty))
+        self.assertEqual(len(sections),2)
+        self.assertTrue(all(line.bounds[0]>.2 for _,line in sections))
+
+    def test_mouth_already_on_shore(self):
+        # A crossing alone is no reason to replace either adjacent span.
+        trace = LineString([(.05,.98),(.25,1.02),(.45,.98)])
+        empty = STRtree([])
+        self.assertFalse(list(coastal_sections.contact_sections(
+            [self.base],empty,[Point(.15,1)],lambda _: STRtree([trace]),
+            empty,empty,empty,empty)))
+
+    def test_inland_hole_touching_a_tile_seam(self):
+        # A narrow hole touches the shore at the seam. It must neither
+        # interrupt the coastline nor become part of the coastal stroke.
+        island = box(100,0,102,1).difference(box(100,0,102,.25))
+        hole = Polygon([(101,.25),(101.1,.5),(100.9,.5)])
+        land = island.difference(hole)
+        def tile(folder,name,code):
+            return land.intersection(survey.tile_bounds(name))
+        trace = LineString([(100.5,.25),(101.5,.25)])
+        with patch.object(survey,'tile',tile):
+            index = survey.radar_shores(None,[trace],False)
+        self.assertEqual(len(index.geometries),1)
+        self.assertTrue(index.geometries[0].equals(LineString([(100,.25),(102,.25)])))
 
     def test_nearest_closed_island(self):
         town = STRtree([Point(.5,1.005)])

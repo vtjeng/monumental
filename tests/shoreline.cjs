@@ -268,12 +268,26 @@ for(const group of [2,4]){
  const starts=new Set();
  for(const {start,p:{points:q}} of paths[group]){
   assert(start>0&&start<2500,'missing or unreachable river scale');
+  assert(q.every(Number.isFinite),'invalid point on a river path');
   starts.add(start);
   const a=node(q[0],q[1]),b=node(q.at(-2),q.at(-1));
   a.arms.push(b);b.arms.push(a);
   a.start=Math.min(start,a.start);b.start=Math.min(start,b.start)
  }
  assert(starts.size>40,'a whole river class appears at once')
+}
+// A reviewed mouth must share a fixed coastal vertex with a drawn
+// channel. The generator can trim up to .003 degrees of overhang
+// if the new shore crosses the final segment before its surveyed end.
+const survey=require('../tools/survey.json');
+const shoreline=new Map(coast.flatMap(line=>line.brush.map(v=>[v.x+','+v.y,v])));
+const shared=[...network].filter(([key])=>shoreline.get(key)?.fixed).map(([,u])=>u);
+for(const [name,,,course] of survey.mouths){
+ const [x,y]=course.at(-1);
+ assert(shared.some(p=>Math.hypot(p.x-x,p.y+y)<=.00301),name+' lost its surveyed outlet')
+}
+for(const [name,[x,y,u,v]] of survey.coastalArcs.indonesia){
+ assert(shoreline.has(x+','+-y)&&shoreline.has(u+','+-v),name+' lost a port connection')
 }
 for(const {p:{points:q},start} of paths[6]){
  assert.deepEqual(q.slice(0,2),q.slice(-2),'cut across an open bank');
