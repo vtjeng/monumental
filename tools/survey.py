@@ -85,7 +85,6 @@ def features(folder, volume):
     # BIG Rupabumi Indonesia, coastline (layer 21). Use the surveyed
     # port edges and reclaimed shores where the older SWBD mask differs.
     # https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/21
-    # Sulawesi 12893/12895/13367, Bima 4465/4533/4534, Semarang 75/79/411/1940/1941.
     if volume=='indonesia':
         shores = STRtree(big_coast.coastlines(folder))
         for name,ends in data['coastalArcs'][volume]:
@@ -407,8 +406,18 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
     # from the generalised river network, when testing its approach.
     data = json.loads(Path(__file__).with_suffix('.json').read_text())
     mouths = {vertex(old):Point(course[-1]) for _,old,_,course in data['mouths']}
+    reaches = endpoints(rivers)
     terminal = {p:Point(p[0]/100000,p[1]/100000)
-                for p,ends in endpoints(rivers).items() if len(ends)==1}
+                for p,ends in reaches.items() if len(ends)==1}
+    # Only sea ends of the old chart can be stranded by additional land.
+    original = STRtree(base)
+    approaches = {}
+    for key,tip in terminal.items():
+        if key in mouths or len(original.query(tip,predicate='covered_by')):
+            continue
+        line,end = reaches[key][0]
+        x,y = line[1 if end==0 else -2]
+        approaches[tip] = Point(x/100000,y/100000)
     tips = STRtree(list(terminal.values()))
 
     def radar(lines):
@@ -416,16 +425,21 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
 
     drawing = STRtree(drawing)
     candidates,secondary = coastal_sections.discover(
-        base,shores,land,water,roads,tips,drawing,radar)
+        base,shores,land,water,roads,tips,drawing,radar,approaches)
+    # Keep a locally matched harbour edge within the national survey's
+    # precision. Replacing the whole island can erase the approach roads.
+    protected.update(i for i,line,_ in candidates
+                     if len(water.query(line,predicate='dwithin',distance=.00015)))
     sections = STRtree([line for _,line,_ in candidates])
     contacts = [mouths[vertex(old)] for _,old,_,course in data['mouths']
                 if not crosses_shore(course,sections)]
+    outlets = contacts.copy()
     for _,ends in data['coastalArcs']['indonesia']:
         contacts.extend((Point(ends[:2]),Point(ends[2:])))
     terminal.update(mouths)
-    connections = coastal_sections.contact_sections(
+    connections = list(coastal_sections.contact_sections(
         base,shores,contacts,radar,
-        land,water,roads,STRtree(list(terminal.values())))
+        land,water,roads,STRtree(list(terminal.values())),outlets))
     protected.update(chart(folder,rings,connections=connections))
     protected.update(restore_estuaries(folder,rings,shores,banks,land,water,roads,drawing,
                                         tips,fixed,other,cached_only))
@@ -504,8 +518,29 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
         edges = linestrings(list(zip(shore,shore[1:])))
         for j in land.query(edges,predicate='dwithin',distance=.0014)[0]:
             fixed.update(outline[j:j+2])
-    changes = coastal_sections.refine(rings,other.geometries,candidates,fixed)
+    changes = coastal_sections.refine(rings,other.geometries,candidates,fixed,roads)
+    revised = STRtree([*changes,*(line for _,line in connections)])
+    extend_outlets(rings,reaches,approaches,revised,fixed)
     return updated,STRtree([LineString(grid(line)) for line in changes])
+
+
+def extend_outlets(rings, reaches, approaches, revised, fixed):
+    """Join a former sea end to a single newly surveyed shore."""
+    chart_index = STRtree(list(map(polygon,rings)))
+    for tip,previous in approaches.items():
+        hits = revised.query(tip,predicate='dwithin',distance=.003)
+        if len(hits)!=1:
+            continue
+        i = chart_index.nearest(tip)
+        island = chart_index.geometries[i]
+        if not island.contains(LineString([previous,tip])):
+            continue
+        mouth = coastal_sections.extension(island.exterior,tip,previous)
+        if mouth is None or revised.geometries[hits[0]].distance(mouth)>.00001:
+            continue
+        river,end = reaches[vertex(tip.coords[0])][0]
+        crossing = Point(mouth.x*100000,mouth.y*100000)
+        river[end] = pin(rings[i],crossing,fixed)
 
 
 def outlet(island, other, tip):
@@ -541,19 +576,21 @@ def trim_outlets(islands, rivers, fixed, sections=None):
         crossing = outlet(index.geometries[i],other,tip)
         if crossing is None:
             continue
-        mouth = round(crossing.x),round(crossing.y)
-        if mouth==other:
-            continue
-        ring = islands[i]
-        if mouth not in ring:
-            for j,(a,b) in enumerate(zip(ring,ring[1:])):
-                if LineString([a,b]).distance(crossing)<1e-6:
-                    ring.insert(j+1,mouth)
-                    break
-            else:
-                raise ValueError('Missing shoreline at '+str(mouth))
-        line[end] = mouth
-        fixed.add(mouth)
+        if (round(crossing.x),round(crossing.y))!=other:
+            line[end] = pin(islands[i],crossing,fixed)
+
+
+def pin(ring, crossing, fixed, tolerance=1e-6):
+    mouth = round(crossing.x),round(crossing.y)
+    if mouth not in ring:
+        for j,(a,b) in enumerate(zip(ring,ring[1:])):
+            if LineString([a,b]).distance(crossing)<=tolerance:
+                ring.insert(j+1,mouth)
+                break
+        else:
+            raise ValueError('Missing shoreline at '+str(mouth))
+    fixed.add(mouth)
+    return mouth
 
 
 def endpoints(rivers):
@@ -601,16 +638,8 @@ def river_mouths(coasts, rivers, fixed, sections):
             if crossing is not None:
                 mouth = tail[-1] = round(crossing.x),round(crossing.y)
                 p = Point(mouth)
-        if mouth not in ring:
-            # Both sources round to a 1e-5 degree grid. Allow a diagonal
-            # step for rounding the shore and the independently traced end.
-            for i,(a,b) in enumerate(zip(ring,ring[1:])):
-                if LineString([a,b]).distance(p)<=1.5:
-                    ring.insert(i+1,mouth)
-                    break
-            else:
-                raise ValueError('Review outlet near '+area)
-        fixed.add(mouth)
+        # Allow a diagonal grid step for independently rounded sources.
+        pin(ring,p,fixed,1.5)
         connect(reaches,area,vertex(endpoint),trim,tail)
 
 

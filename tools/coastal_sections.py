@@ -1,7 +1,7 @@
 """Replace generalised shores with surveyed stretches between real crossings."""
 from bisect import bisect_left, bisect_right
 from itertools import accumulate, groupby
-from math import dist
+from math import ceil, dist, floor
 
 from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
 from shapely.ops import substring
@@ -41,7 +41,8 @@ def crossings(shore, survey):
             if max(shore.distance(x),shore.distance(y))>1e-8:
                 continue
             a,b = shore.project(x),shore.project(y)
-            if (b-a)%shore.length>shore.length/2:
+            backward = (b-a)%shore.length>shore.length/2 if shore.is_closed else b<a
+            if backward:
                 a,b,arc = b,a,arc.reverse()
             if b<a:
                 b += shore.length
@@ -122,7 +123,34 @@ def vertices(shore):
     return coords,list(accumulate((dist(a,b) for a,b in zip(coords,coords[1:])),initial=0))
 
 
-def replacements(shore, survey, land, water, roads, tips, drawing=None):
+def extension(shore, tip, previous):
+    """Extend a reach only a short way ahead, along its existing bearing."""
+    if previous is None:
+        return
+    mouth = shore.interpolate(shore.project(tip))
+    gap = tip.distance(mouth)
+    length = previous.distance(tip)
+    if not 0<gap<=min(.003,length):
+        return
+    x,y = tip.x-previous.x,tip.y-previous.y
+    dx,dy = mouth.x-tip.x,mouth.y-tip.y
+    # Allow a small lateral error from survey generalisation. A long
+    # reach parallel to the coast must not turn sideways to meet it.
+    if x*dx+y*dy>=.5*length*gap and abs(x*dy-y*dx)<=.0005*length:
+        return mouth
+
+
+def harbour_edge(line, national, land, water, roads, tips):
+    # Where the older mask fills in a harbour, restore the inlet from
+    # the national survey between two crossings of that same headland.
+    if national is None:
+        return
+    cuts = [(a,b,arc) for a,b,arc,area in replacements(line,national,land,water,roads,tips)
+            if area.exterior.is_ccw]
+    return cuts and join(line,cuts)
+
+
+def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey):
         start = bisect_right(distances,a+1e-10)
@@ -149,28 +177,38 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None):
                 continue
         elif not (len(dry) or any(r.intersection(area).length>.0005 for r in links)):
             continue
-        # Preserve a single terminal contact within the same tolerance
-        # used to join river mouths after the shore has been selected.
+        # Only an approach from the old chart's sea can be extended
+        # across new land. Keep all other tips within drawing tolerance.
         contacts = tips.geometries[tips.query(area,predicate='contains')]
-        if any(arc.distance(p)>.0002 for p in contacts):
+        incoming = approaches if approaches and not cut else {}
+        if any(arc.distance(p)>(.003 if p in incoming else .0002) for p in contacts):
             continue
 
         # Start at the atlas tolerance, then use the detailed survey
         # if simplifying a narrow bend would lose a town or road.
-        for error in (.00042,.00015,0):
+        # Preserve the full harbour edge on an open headland.
+        tolerances = (.00042,.00015,0) if shore.is_closed else (0,)
+        for error in tolerances:
             simple = arc.simplify(error)
             if len(simple.coords)+len(inner)<3:
                 continue
             patch = Polygon([*simple.coords,*reversed(inner)])
-            if not patch.is_valid or patch.exterior.is_ccw!=cut:
-                continue
-            if any(simple.distance(p)>.0002 for p in contacts):
-                continue
-            points = water.geometries[wet] if cut else land.geometries[dry]
             # Test the line that will be drawn. A marine marker can
             # sit within a few metres of a generalised harbour edge.
             if not cut and len(water.query(patch,predicate='covers')):
+                edge = harbour_edge(simple,national,land,water,roads,tips)
+                if not edge:
+                    continue
+                simple = LineString(edge)
+                patch = Polygon([*simple.coords,*reversed(inner)])
+                if len(water.query(patch,predicate='covers')):
+                    continue
+            if not patch.is_valid or patch.exterior.is_ccw!=cut:
                 continue
+            if any(simple.distance(p)>.0002 and extension(simple,p,incoming.get(p)) is None
+                   for p in contacts):
+                continue
+            points = water.geometries[wet] if cut else land.geometries[dry]
             if not all(patch.contains(pt) for pt in points):
                 continue
             if any(r.intersection(area).difference(patch).length>.0005 for r in links):
@@ -195,6 +233,8 @@ def join(shore, patches):
     result = []
     ordered = sorted(patches,key=lambda p:p[:2])
     cursor = max(0,ordered[-1][1]-shore.length)
+    if not shore.is_closed and ordered[0][0]>0:
+        result.append(coords[0])
     for a,b,arc in ordered:
         if a<cursor-1e-10:
             # Two surveys claim the same span. Retry them separately.
@@ -204,7 +244,8 @@ def join(shore, patches):
         cursor = b
     if cursor<=shore.length:
         result.extend(coords[bisect_right(distances,cursor):])
-    result.append(result[0])
+    if shore.is_closed:
+        result.append(result[0])
     return result
 
 
@@ -253,9 +294,10 @@ def choose_sections(primary, alternatives, base, land, roads, drawing):
     return chosen
 
 
-def contact_sections(coasts, surveys, contacts, radar, land, water, roads, tips):
+def contact_sections(coasts, surveys, contacts, radar, land, water, roads, tips, mouths=()):
     """Find the supporting shore for river mouths and surveyed port edges."""
     targets = STRtree(contacts)
+    outlets = STRtree(mouths)
     # Include neighbouring tiles along the BIG trace. A single tile
     # containing the mouth may stop before the next real crossing.
     shores = [(i,p.exterior) for i,p in enumerate(coasts)
@@ -264,6 +306,12 @@ def contact_sections(coasts, surveys, contacts, radar, land, water, roads, tips)
               if len(targets.query(line,predicate='dwithin',distance=.003)))
     source = radar([*contacts,*nearby])
     for i,shore in shores:
+        # A river traced to the national survey identifies the exact
+        # harbour edge. Thinning that edge could lose the shared vertex.
+        if len(outlets.query(shore,predicate='dwithin',distance=.1)):
+            for _,_,arc in stretches(shore,surveys):
+                if len(outlets.query(arc,predicate='dwithin',distance=.000015)):
+                    yield i,arc
         # Compare the actual chart stroke at grid precision. Several
         # tributaries can independently identify the same stretch.
         ends = set()
@@ -325,7 +373,7 @@ def comparison_sites(coasts, primary, surveys, land, roads):
                 yield part
 
 
-def discover(coasts, surveys, land, water, roads, tips, drawing, radar):
+def discover(coasts, surveys, land, water, roads, tips, drawing, radar, approaches=None):
     """Search the unedited chart. No review rows or selected tiles are inputs."""
     primary = {i:list(replacements(p.exterior,surveys,land,water,roads,tips))
                for i,p in enumerate(coasts) if p.length>=.2}
@@ -337,13 +385,37 @@ def discover(coasts, surveys, land, water, roads, tips, drawing, radar):
     secondary = radar([*crossings,*sites])
     candidates = []
     for i,sections in primary.items():
-        alternatives = replacements(coasts[i].exterior,secondary,land,water,roads,tips,drawing)
+        alternatives = replacements(coasts[i].exterior,secondary,land,water,roads,tips,drawing,approaches,surveys)
         chosen = choose_sections(sections,alternatives,coasts[i],land,roads,drawing)
         candidates.extend((i,line,b-a) for a,b,line,_ in chosen)
     return candidates,secondary
 
 
-def fit(shore, options, blocked, neighbours):
+def round_ties(pts, ties, roads):
+    """Choose the grid rounding of a survey crossing that keeps a road dry."""
+    for i,point in enumerate(pts[:-1]):
+        if point not in ties:
+            continue
+        tie = ties[point]
+        links = roads.geometries[roads.query(Point(tie),predicate='dwithin',distance=.00001)]
+        if not len(links):
+            continue
+        def crosses(p):
+            bend = LineString([(x/100000,y/100000) for x,y in (pts[i-1 if i else -2],p,pts[i+1])])
+            return any(bend.crosses(r) for r in links)
+        if not crosses(point):
+            continue
+        # Stay inside the same grid cell as the unrounded crossing.
+        x,y = (v*100000 for v in tie)
+        corners = [(u,v) for u in (floor(x),ceil(x)) for v in (floor(y),ceil(y))]
+        for corner in sorted(corners,key=lambda p:dist(p,(x,y))):
+            if not crosses(corner):
+                pts[i] = corner
+                break
+    pts[-1] = pts[0]
+
+
+def fit(shore, options, blocked, neighbours, roads=None):
     # A reviewed arc elsewhere on this island need not disqualify it.
     # Check that the two crossings and the span between them survived.
     patches = []
@@ -372,6 +444,9 @@ def fit(shore, options, blocked, neighbours):
         for pt in map(vertex,coords):
             if not pts or pts[-1]!=pt:
                 pts.append(pt)
+        if roads is not None and len(pts)>=4:
+            ties = {vertex(p):p for _,_,arc in parts for p in (arc.coords[0],arc.coords[-1])}
+            round_ties(pts,ties,roads)
         if len(pts)<4 or not blocked.issubset(pts):
             return
         outline = polygon(pts)
@@ -424,12 +499,12 @@ def facing_shore(original, island, surveys, blocked, neighbours, evidence, ties)
             return ring
 
 
-def refine(rings, others, candidates, fixed):
+def refine(rings, others, candidates, fixed, roads=None):
     chart = list(map(polygon,rings))
     changed = []
     for i,options in groupby(candidates,key=lambda v:v[0]):
         neighbours = STRtree([*others,*chart[:i],*chart[i+1:]])
-        result = fit(chart[i].exterior,options,fixed.intersection(rings[i]),neighbours)
+        result = fit(chart[i].exterior,options,fixed.intersection(rings[i]),neighbours,roads)
         if result:
             rings[i],parts = result
             chart[i] = polygon(rings[i])

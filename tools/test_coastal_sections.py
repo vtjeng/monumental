@@ -39,6 +39,82 @@ class CoastalSections(unittest.TestCase):
         self.assertTrue(outline.is_valid)
         return outline
 
+    def test_extend_only_along_the_last_reach(self):
+        # A surveyed headland strands the tip about 110 m inland.
+        shore = LineString([(.2,1.01),(.8,1.01)])
+        tip = Point(.5,1.009)
+        self.assertEqual(coastal_sections.extension(shore,tip,Point(.5,1)),Point(.5,1.01))
+        for previous in (Point(.5,1.0095),Point(.5,1.02),Point(.49,1.009)):
+            # The gap exceeds the last reach, points back, or turns sideways.
+            self.assertIsNone(coastal_sections.extension(shore,tip,previous))
+        self.assertIsNone(coastal_sections.extension(shore,Point(.5,1.005),Point(.5,.99)))
+
+    def test_headland_requires_a_viable_outlet(self):
+        # A road supports the headland but cannot justify burying a river.
+        trace = LineString([(.1,.99),(.2,1.01),(.8,1.01),(.9,.99)])
+        road = LineString([(.3,1.005),(.7,1.005)])
+        tip = Point(.5,1.009)
+        empty = STRtree([])
+        def match(previous):
+            options,_ = coastal_sections.discover(
+                [self.base],empty,empty,empty,STRtree([road]),STRtree([tip]),
+                empty,lambda _: STRtree([trace]),{tip:previous})
+            return options
+        self.assertTrue(match(Point(.5,.99)))
+        self.assertFalse(match(Point(.49,1.009)))
+
+    def test_join_only_a_single_revised_shore(self):
+        # Both ends face the sea. The second faces two possible banks.
+        rings = [survey.grid(self.base.exterior)]
+        approaches = {Point(x,.999):Point(x,.99) for x in (.2,.8)}
+        rivers = [[(20000,99000),(20000,99900)],[(80000,99900),(80000,99000)]]
+        fixed = set()
+        revised = STRtree([LineString([(0,1),(1,1)]),LineString([(.7,1.001),(.9,1.001)])])
+        survey.extend_outlets(rings,survey.endpoints(rivers),approaches,revised,fixed)
+        self.assertEqual(fixed,{(20000,100000)})
+        self.assertIn(rivers[0][-1],rings[0])
+        self.assertEqual(rivers[1][0],(80000,99900))
+
+    def test_outlet_identifies_detailed_port_edge(self):
+        # The shallow bend at the outlet disappears at normal chart precision.
+        trace = LineString([(.1,.99),(.2,1.01),(.3,1.0098),(.4,1.01),(.5,.99)])
+        mouth = Point(.3,1.0098)
+        empty = STRtree([])
+        sections = list(coastal_sections.contact_sections(
+            [self.base],STRtree([trace]),[mouth],lambda _: empty,empty,empty,empty,empty,[mouth]))
+        self.assertEqual(len(sections),1)
+        self.assertTrue(sections[0][1].covers(mouth))
+
+    def test_harbour_cut_between_two_surveys(self):
+        # Only the older survey connects to the chart. It supports the
+        # road but fills the harbour. A newer fragment traces its banks.
+        old = LineString([(.1,.99),(.2,1.01),(.8,1.01),(.9,.99)])
+        newer = LineString([(.25,1.011),(.35,1.009),(.65,1.009),(.75,1.011)])
+        harbour = Point(.5,1.0098)
+        road = LineString([(.25,1.005),(.75,1.005)])
+        empty = STRtree([])
+        def match(trace):
+            return list(coastal_sections.replacements(
+                self.base.exterior,STRtree([old]),empty,STRtree([harbour]),
+                STRtree([road]),empty,national=STRtree([trace])))
+        for trace in (newer,newer.reverse()):
+            (_,_,line,area), = match(trace)
+            self.assertTrue(area.contains(road))
+            self.assertFalse(area.covers(harbour))
+            self.assertAlmostEqual(line.coords[0][0],.15)
+            self.assertAlmostEqual(line.coords[-1][0],.85)
+        self.assertFalse(match(LineString(newer.coords[:-1])))
+        # A deeper cut would sever the existing approach road.
+        self.assertFalse(match(LineString([(.25,1.011),(.5,1.003),(.75,1.011)])))
+
+    def test_round_shore_crossing_away_from_road(self):
+        # Nearest rounding takes a half-grid bite out of the road.
+        points = [(49000,100100),(50000,100000),(51000,100100),(49000,100100)]
+        ties = {points[1]:(.5,1.000004)}
+        road = LineString([(.49995,1.000002),(.50005,1.000002)])
+        coastal_sections.round_ties(points,ties,STRtree([road]))
+        self.assertEqual(points[1],(50000,100001))
+
     def test_independent_evidence(self):
         self.assertTrue(self.draw().equals(self.base))
         east = self.draw(roads=[self.road])
