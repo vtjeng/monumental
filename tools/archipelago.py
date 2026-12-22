@@ -1,7 +1,7 @@
 """Build coasts.js, river-links.js and river-banks.js for Indonesia with pyshp, Shapely 2.1 and curl.
 python tools/archipelago.py DIRECTORY
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
-The first run caches SRTM tiles, World Bank hydrology and Bina Marga roads next to the shapefiles.
+The first run caches BIG coasts, SRTM tiles, World Bank hydrology and Bina Marga roads next to the shapefiles.
 """
 from collections import defaultdict
 import base64, json, math
@@ -28,6 +28,7 @@ sites, _ = json.JSONDecoder().raw_decode(records)
 local = MultiPoint([(s['lon'],s['lat']) for s in sites]).buffer(.32)
 prepare(local)
 prepare(java)
+surveyed = set()
 
 def parts(g):
     if g.is_empty: return
@@ -66,6 +67,8 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                     home = int(record.record['ADM0_A3'] == 'IDN')
                     if part.area > (.00004 if local.intersects(part) else .00055):
                         coast = replace_shore(part) if home else part
+                        if coast is not part:
+                            surveyed.add(len(out[1]))
                         # Thin only the dense radar shoreline. Keep every
                         # source vertex on Natural Earth's shared borders.
                         add(home,coast,.00028 if coast is not part else 0)
@@ -80,10 +83,12 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                 elif part.length > .32 and not indonesia.contains(part.representative_point()):
                     add(2,part)
 
-for group,road in roads.trace(root,local):
+road_lines, arterial = roads.network(root)
+for group,road in roads.trace(road_lines,arterial,local):
     add(group,road)
 
 for island in additions:
+    surveyed.add(len(out[1]))
     add(1,island,.00028)
 
 # World Bank / ESMAP, Indonesia Small Hydro GIS Database (2017), Rivers.shp.
@@ -227,7 +232,7 @@ def encode(group, fixed):
 fixed = junctions(out[:2]) | junctions(out[2::2]) | junctions(out[3::2])
 # Refine the drawing after ranking the rivers on their original coastline.
 survey.chart(root, out[0], 'neighbours')
-survey.chart(root, out[1])
+surveyed.update(survey.chart(root, out[1]))
 
 # Extra reaches and the Water_bodies layer from the same World Bank atlas.
 # Broad channels appear there as banks, with no centreline in Rivers.shp.
@@ -270,8 +275,11 @@ if any(len(out[k]) != len(scales[k]) for k in scales):
     raise ValueError('River scale missing a matching path')
 bank_islands = survey.bank_detail(water, out[6])
 reaches_drawn = out[2]+out[4]
+islands, coastal_pins = survey.refine_islands(root, out[1], out[0], surveyed, road_lines, sites, reaches_drawn)
+fixed.update(coastal_pins)
 mouths, bank_islands = survey.waterways(root, out[1], out[6], bank_islands, reaches_drawn)
 survey.river_mouths(out[1], reaches_drawn, fixed)
+survey.trim_outlets(islands, reaches_drawn, fixed)
 fixed.update(mouths)
 pins = junctions(out[2::2]) | mouths
 

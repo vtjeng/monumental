@@ -32,6 +32,7 @@ assert(a.cut>0&&a.ix===b.ox&&a.oy===b.iy,'opposite banks must agree');
 
 let curves=0,worst=0;
 const runs=[];
+const detail=new Map([8,16,32,64,128].map(unit=>[unit,0]));
 for(const line of coast){
  const {p,brush,samples}=line;
  // The brush may start a hair inland, but it must still follow the
@@ -59,8 +60,14 @@ for(const line of coast){
    runs.push(5000*Math.hypot(v.ix-u.ox,v.iy-u.oy))
   }
  }
- for(const unit of [8,16,32,64,128]){
+ // Finer paths insert detail between the same bends. Even the coarsest
+ // path must keep the survey points pinned beside towns and junctions.
+ let required=new Set();
+ for(let j=0;j<samples.length;j+=3)if(samples[j+2]<0)required.add(j);
+ for(const [unit,count] of detail){
   const short=atScale(line,unit).p.points;
+  detail.set(unit,count+short.length/2);
+  const kept=new Set([0]);
   let j=0;
   for(let i=2;i<short.length;i+=2){
    const x=short[i-2],y=short[i-1],dx=short[i]-x,dy=short[i+1]-y;
@@ -71,9 +78,17 @@ for(const line of coast){
     const t=Math.max(0,Math.min(1,(u*dx+v*dy)/(dx*dx+dy*dy||1)));
     worst=Math.max(worst,Math.hypot(u-t*dx,v-t*dy)*unit)
    }while(samples[j]!==short[i]||samples[j+1]!==short[i+1])
+   kept.add(j)
   }
+  for(const k of required)assert(kept.has(k),'coast dropped a fixed or previously visible bend');
+  required=kept;
   assert.equal(j,samples.length-3,'the next piece must start at this endpoint')
  }
+}
+let previous=0;
+for(const count of detail.values()){
+ assert(count>previous,'zooming in should reveal finer coastline detail');
+ previous=count
 }
 runs.sort((a,b)=>a-b);
 const p95=runs[Math.floor(.95*runs.length)];

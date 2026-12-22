@@ -114,7 +114,7 @@ def through_roads(lines, major):
                 i = a if i==b else b
 
 
-def trace(root, local):
+def network(root):
     lines = [LineString(path) for path in PADANG]
     major = [True]*len(lines)
     for main,road in links(root):
@@ -125,7 +125,10 @@ def trace(root, local):
                 major.append(main)
 
     through_roads(lines,major)
+    return lines,major
 
+
+def trace(lines, major, local):
     # Protect junctions before simplification. An end can meet the middle
     # of a through road within the survey's generalisation error. Keep the
     # nearest point on that road without extending either line across a gap.

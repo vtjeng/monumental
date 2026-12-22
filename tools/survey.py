@@ -10,16 +10,21 @@ from pathlib import Path
 
 import shapefile
 from shapely import (LineString, MultiLineString, Point, Polygon, box, build_area,
-                     get_parts, node, set_precision, STRtree, union_all)
+                     get_parts, is_ccw, line_merge, linestrings, node, set_precision, STRtree, union_all)
 from shapely.ops import substring
 
 from shore import swbd_archive
+import big_coast
+
+
+def tile_bounds(name):
+    x,y = int(name[1:4]), int(name[5:7])*(-1 if name[4]=='s' else 1)
+    return box(x,y,x+1,y+1)
 
 
 @lru_cache(None)
 def tile(folder, name, code):
     path = swbd_archive(folder,name)
-    x,y = int(name[1:4]), int(name[5:7])*(-1 if name[4]=='s' else 1)
     water = []
     with shapefile.Reader(str(path)) as src:
         for row in src.iterShapeRecords():
@@ -32,7 +37,7 @@ def tile(folder, name, code):
             # tiles invert the ocean and islands (e.g. the Gilis).
             water.append(set_precision(build_area(node(rings)),1e-7))
     body = union_all(water)
-    return box(x,y,x+1,y+1).difference(body) if code=='BA040' else body
+    return tile_bounds(name).difference(body) if code=='BA040' else body
 
 
 def features(folder, volume):
@@ -78,8 +83,18 @@ def features(folder, volume):
     # port edges and reclaimed shores where the older SWBD mask differs.
     # https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/21
     # Sulawesi 12893/12895/13367, Bima 4465/4533/4534, Semarang 75/79/411/1940/1941.
-    for name,points in data['coastalArcs'].get(volume,[]):
-        yield 'arc',name,LineString(points)
+    if volume=='indonesia':
+        shores = STRtree(big_coast.coastlines(folder))
+        for name,ends in data['coastalArcs'][volume]:
+            a,b = Point(ends[:2]),Point(ends[2:])
+            line = shores.geometries[shores.nearest(a)]
+            # Survey simplification can move each tie by up to .00015°.
+            arc = substring(line,line.project(a),line.project(b))
+            if max(line.distance(a),line.distance(b))>.00016 or arc.length>1.6:
+                raise ValueError('Review BIG shoreline at '+name)
+            # A bend closer than this to the tie can double back over it.
+            middle = [p for p in arc.coords if min(a.distance(Point(p)),b.distance(Point(p)))>.00016]
+            yield 'arc',name,LineString([a,*middle,b])
 
 
 def splice(rings, arc, unit):
@@ -121,13 +136,15 @@ def grid(line):
 
 
 def chart(folder, rings, volume='indonesia'):
+    protected = set()
     polygons = [Polygon(r) for r in rings]
     for kind,name,shape in features(folder,volume):
         if kind=='arc':
-            splice(rings,LineString(grid(shape)),100000)
+            protected.add(splice(rings,LineString(grid(shape)),100000))
             continue
         outline = grid(shape.exterior)
         if kind=='island':
+            protected.add(len(rings))
             rings.append(outline)
         else:
             island = Polygon(outline)
@@ -135,11 +152,200 @@ def chart(folder, rings, volume='indonesia'):
                        and p.intersection(island).area>.5*min(p.area,island.area)]
             if len(matches)!=1:
                 raise ValueError('Review island at '+name)
+            protected.add(matches[0])
             rings[matches[0]] = outline
 
     for i,ring in enumerate(rings):
         if not Polygon(rings[i]).is_valid:
             raise ValueError(f'Invalid shoreline {i}')
+    return protected
+
+
+def chart_points(sites):
+    """Index the anchors before any offsets for type or symbols."""
+    land = [Point(s['lon'],s['lat']) for s in sites]
+    water = []
+    for file,keys in [('monuments',['cities']),('detail',['detailTowns','detailPeaks']),
+                      ('landmarks',['chartLandmarks','localLandmarks'])]:
+        text = Path('indonesia',file+'.js').read_text()
+        for key in keys:
+            rows,_ = json.JSONDecoder().raw_decode(text.split('const '+key+'=')[1])
+            for _,x,y,*meta in rows:
+                marine = file=='landmarks' and meta[0] in ('anchorage','bay','reef')
+                (water if marine else land).append(Point(x,y))
+    return STRtree(land),STRtree(water)
+
+
+def polygon(ring):
+    return Polygon([(x/100000,y/100000) for x,y in ring])
+
+
+def island_outline(island, original, land, water, roads, tips):
+    # Keep towns on land and harbours at sea. Do not lose an existing
+    # approach road to a discrepancy between the surveys.
+    sources = island if original is None else island.union(original)
+    dry = set(land.query(sources,predicate='contains'))
+    if dry-set(land.query(island,predicate='covers')) or len(water.query(island,predicate='contains')):
+        return
+    # The source is generalised to .00015 degrees. Keep that precision
+    # beside coastal settlements and surveyed river mouths.
+    coastal = land.geometries[land.query(island.exterior,predicate='dwithin',distance=.00015)]
+    outlets = tips.geometries[tips.query(island.exterior,predicate='dwithin',distance=.0002)]
+    required = []
+    for j in roads.query(sources,predicate='intersects'):
+        line = roads.geometries[j]
+        inside = line.intersection(island)
+        if original is not None and line.intersection(original).length>inside.length+.0005:
+            return
+        required.append(inside)
+
+    # A road skirting a bay may need a few extra bends. Keep the rest
+    # of the island at the ordinary tolerance and refine only near misses.
+    near = []
+    for error in (.0015,.0007,.0003,.00015,0):
+        if near:
+            zone = union_all(near).buffer(.003)
+            shore = island.exterior
+            parts = [part.simplify(tolerance) for section,tolerance in
+                     [(shore.difference(zone),.0015),(shore.intersection(zone),error)]
+                     for part in get_parts(section) if part.length]
+            line = line_merge(MultiLineString(parts))
+            if not line.is_ring:
+                continue
+        else:
+            line = island.simplify(error).exterior
+        # BIG traces islands in both directions. The chart expects
+        # clockwise exteriors so the watercolour wash falls inland.
+        ring = grid(line.reverse() if is_ccw(line) else line)
+        outline = polygon(ring)
+        if not outline.is_valid or abs(outline.area-island.area)>.1*island.area:
+            continue
+        lost = dry-set(land.query(outline,predicate='contains'))
+        misses = [land.geometries[j] for j in lost]
+        misses.extend(water.geometries[j] for j in water.query(outline,predicate='contains'))
+        misses.extend(p for p in coastal if p.distance(outline)>.00015)
+        misses.extend(p for p in outlets if p.distance(outline.exterior)>.0002)
+        # About 55 m of tolerance per road for rounding and generalisation.
+        misses.extend(gap for road in required if (gap:=road.difference(outline)).length>.0005)
+        if not misses:
+            return ring
+        near.extend(misses)
+
+
+def island_surveys(folder):
+    for line in big_coast.coastlines(folder):
+        if line.is_ring:
+            yield Polygon(line)
+        elif line.is_closed:
+            # Intersections at survey seams can leave a closed chain
+            # with a doubled-back tip. Split it into valid outlines.
+            for part in get_parts(build_area(node(line))):
+                if part.area:
+                    yield Polygon(part.exterior)
+
+    # Dissolve adjacent tiles first. A cropped island must never acquire
+    # a straight coastline along the edge of the surveyed area.
+    tiles = json.loads(Path(__file__).with_suffix('.json').read_text())['islandTiles']
+    blocks = [tile(folder,t,'BA040') for t in tiles]
+    edges = union_all([tile_bounds(t) for t in tiles]).boundary
+    for part in get_parts(union_all(blocks)):
+        if part.area and part.disjoint(edges):
+            yield Polygon(part.exterior)
+
+
+def refine_islands(folder, rings, neighbours, protected, links, sites, rivers):
+    """Match complete islands to the base chart or to mapped features."""
+    land,water = chart_points(sites)
+    fixed = set()
+    roads = STRtree(links)
+    tips = STRtree([Point(x/100000,y/100000) for (x,y),ends in endpoints(rivers).items() if len(ends)==1])
+    other = STRtree([polygon(ring) for ring in neighbours])
+    chart = STRtree([polygon(ring) for ring in rings])
+    chosen = []
+    updated = []
+    for island in island_surveys(folder):
+        if len(other.query(island,predicate='intersects')):
+            continue
+        hits = chart.query(island,predicate='intersects')
+        original = None
+        if not len(hits):
+            if not (len(land.query(island,predicate='contains')) or
+                    len(roads.query(island,predicate='intersects'))):
+                continue
+        elif len(hits)==1:
+            i, = hits
+            original = chart.geometries[i]
+            if i in protected:
+                continue
+            if island.intersection(original).area<.5*max(island.area,original.area):
+                continue
+        else:
+            continue
+        outline = island_outline(island,original,land,water,roads,tips)
+        if not outline:
+            continue
+        candidate = polygon(outline)
+        if len(other.query(candidate,predicate='intersects')):
+            continue
+        if any(j not in hits for j in chart.query(candidate,predicate='intersects')):
+            continue
+        if any(candidate.intersects(p) for p in chosen):
+            continue
+        updated.append(outline)
+        if original is None:
+            chosen.append(candidate)
+            rings.append(outline)
+        else:
+            rings[i] = outline
+            protected.add(i)
+
+        # The pen in linework.js rounds bends by up to .0014 degrees.
+        # Leave the two ends of a shore beside a settlement in place.
+        shore = polygon(outline).exterior.coords
+        edges = linestrings(list(zip(shore,shore[1:])))
+        for j in land.query(edges,predicate='dwithin',distance=.0014)[0]:
+            fixed.update(outline[j:j+2])
+    return updated,fixed
+
+
+def trim_outlets(islands, rivers, fixed):
+    """Cut a river's last segment at its single crossing of a revised shore."""
+    index = STRtree([Polygon(ring) for ring in islands])
+    for point,contacts in endpoints(rivers).items():
+        if len(contacts)!=1:
+            continue
+        line,end = contacts[0]
+        tip = Point(point)
+        i = index.nearest(tip)
+        if i is None:
+            continue
+        island = index.geometries[i]
+        # Only trim short overhangs (up to about 330 m). Leave ambiguous
+        # channels and reaches ending inland for geographic review.
+        if island.boundary.distance(tip)>300:
+            continue
+        other = line[1 if end==0 else -2]
+        # A surveyed mouth can lie just inland after rounding. Use the
+        # same one-pixel tolerance as the drawing's outlet check.
+        if island.covers(tip) and island.boundary.distance(tip)<=20:
+            crossing = island.boundary.interpolate(island.boundary.project(tip))
+        else:
+            crossing = island.boundary.intersection(LineString([other,point]))
+        if crossing.geom_type!='Point' or crossing.is_empty or not island.contains(Point(other)):
+            continue
+        mouth = round(crossing.x),round(crossing.y)
+        if mouth==other:
+            continue
+        ring = islands[i]
+        if mouth not in ring:
+            for j,(a,b) in enumerate(zip(ring,ring[1:])):
+                if LineString([a,b]).distance(crossing)<1e-6:
+                    ring.insert(j+1,mouth)
+                    break
+            else:
+                raise ValueError('Missing shoreline at '+str(mouth))
+        line[end] = mouth
+        fixed.add(mouth)
 
 
 def endpoints(rivers):
