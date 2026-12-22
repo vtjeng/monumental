@@ -136,26 +136,17 @@ def chart(folder, rings, volume='indonesia', connections=()):
         if splice(rings,LineString(grid(line)),100000)!=i:
             raise ValueError('Ambiguous coastal contact at '+str(line.coords[0]))
         protected.add(i)
-    polygons = [Polygon(r) for r in rings]
     for kind,name,shape in features(folder,volume):
         if kind=='arc':
             protected.add(splice(rings,LineString(grid(shape)),100000))
             continue
-        outline = grid(shape.exterior)
-        if kind=='island':
-            protected.add(len(rings))
-            rings.append(outline)
-        else:
-            island = Polygon(outline)
-            matches = [i for i,p in enumerate(polygons) if .35<p.area/island.area<2.5
-                       and p.intersection(island).area>.5*min(p.area,island.area)]
-            if len(matches)!=1:
-                raise ValueError('Review island at '+name)
-            protected.add(matches[0])
-            rings[matches[0]] = outline
+        if kind!='island':
+            raise ValueError('Unknown coastal feature at '+name)
+        protected.add(len(rings))
+        rings.append(grid(shape.exterior))
 
     for i,ring in enumerate(rings):
-        if not Polygon(rings[i]).is_valid:
+        if not Polygon(ring).is_valid:
             raise ValueError(f'Invalid shoreline {i}')
     return protected
 
@@ -197,7 +188,12 @@ def island_outline(island, original, land, water, roads, tips):
     # A road skirting a bay may need a few extra bends. Keep the rest
     # of the island at the ordinary tolerance and refine only near misses.
     near = []
-    for error in (.0015,.0007,.0003,.00015,0):
+    # Keep local detail on outlying islets and where a town falls
+    # just beyond the surveyed shoreline.
+    offshore = original is None and not dry and not required
+    fine = offshore or any(not island.covers(p) for p in coastal)
+    errors = (.00042,.00015,0) if fine else (.0015,.0007,.0003,.00015,0)
+    for error in errors:
         if near:
             zone = union_all(near).buffer(.003)
             shore = island.exterior
@@ -243,30 +239,53 @@ def nearby_islands(shores, land, chart):
     return selected
 
 
-def island_surveys(folder, shores, land, rings, other):
+def island_surveys(shores, secondary, land, roads, drawing, mapped):
+    # The radar mosaic is already joined across tiles and stripped of
+    # artificial borders. Only complete rings can supply a whole island.
+    radar = [Polygon(line) for line in secondary.geometries if line.is_ring]
+    index = STRtree(radar)
     for line in shores.geometries:
         if line.is_ring:
-            yield Polygon(line),False
+            island = Polygon(line)
+            # Compare the two outlines before accepting a whole island
+            # where a road crosses the preferred shoreline.
+            if len(roads.query(line,predicate='intersects')):
+                for j in index.query(island,predicate='intersects'):
+                    candidate = radar[j]
+                    if island.intersection(candidate).area<.5*max(island.area,candidate.area):
+                        continue
+                    if coastal_sections.improves_roads(island,island,candidate,roads,drawing):
+                        yield candidate,False
+            yield island,False
         elif line.is_closed:
-            # Intersections at survey seams can leave a closed chain
-            # with a doubled-back tip. Split it into valid outlines.
             for part in get_parts(build_area(node(line))):
                 if part.area:
                     yield Polygon(part.exterior),False
-
-    # Dissolve adjacent tiles first. A cropped island must never acquire
-    # a straight coastline along the edge of the surveyed area.
-    tiles = json.loads(Path(__file__).with_suffix('.json').read_text())['islandTiles']
-    blocks = [tile(folder,t,'BA040') for t in tiles]
-    edges = union_all([tile_bounds(t) for t in tiles]).boundary
-    for part in get_parts(union_all(blocks)):
-        if part.area and part.disjoint(edges):
-            yield Polygon(part.exterior),False
+    for island in radar:
+        yield island,False
 
     # Prefer a source containing the anchor over a nearby island.
-    mapped = STRtree([*map(polygon,rings),*other.geometries])
-    for i in sorted(nearby_islands(shores,land,mapped)):
-        yield Polygon(shores.geometries[i]),True
+    combined = STRtree([*shores.geometries,*secondary.geometries])
+    for i in sorted(nearby_islands(combined,land,mapped)):
+        yield Polygon(combined.geometries[i]),True
+
+    # A single isolated dot can misrepresent a whole island group.
+    # Within about 1 km include substantial neighbours even if a
+    # smaller rock is closest. Where the surrounding 10 km is blank,
+    # show the group at that scale, down to about 0.1 square km.
+    context = set()
+    for point in land.geometries:
+        if len(mapped.query(point,predicate='dwithin',distance=.01)):
+            continue
+        if not len(shores.query(point,predicate='dwithin',distance=.01)):
+            continue
+        isolated = not len(mapped.query(point,predicate='dwithin',distance=.1))
+        for j in shores.query(point,predicate='dwithin',distance=.1 if isolated else .01):
+            line = shores.geometries[j]
+            if line.is_ring and Polygon(line).area>=(.00001 if isolated else .00004):
+                context.add(j)
+    for j in sorted(context):
+        yield Polygon(shores.geometries[j]),True
 
 
 def radar_shores(folder, crossings, cached_only):
@@ -329,8 +348,9 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fi
     def radar(lines):
         return radar_shores(folder,lines,cached_only)
 
-    candidates = list(coastal_sections.discover(
-        base,shores,land,water,roads,tips,drawing=STRtree(drawing),radar=radar))
+    drawing = STRtree(drawing)
+    candidates,secondary = coastal_sections.discover(
+        base,shores,land,water,roads,tips,drawing,radar)
     sections = STRtree([line for _,line,_ in candidates])
     contacts = [mouths[vertex(old)] for _,old,_,course in data['mouths']
                 if not crosses_shore(course,sections)]
@@ -344,7 +364,8 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fi
     existing = STRtree(list(map(polygon,rings)))
     chosen = []
     updated = []
-    for island,close in island_surveys(folder,shores,land,rings,other):
+    mapped = STRtree([*existing.geometries,*other.geometries])
+    for island,close in island_surveys(shores,secondary,land,roads,drawing,mapped):
         if len(other.query(island,predicate='intersects')):
             continue
         hits = existing.query(island,predicate='intersects')
@@ -353,12 +374,15 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fi
             if not (close or len(land.query(island,predicate='contains')) or
                     len(roads.query(island,predicate='intersects'))):
                 continue
-        elif len(hits)==1 and not close:
-            i, = hits
+        elif len(hits)<=2 and not close:
+            i = max(hits,key=lambda j:island.intersection(existing.geometries[j]).area)
             original = existing.geometries[i]
             if i in protected:
                 continue
-            if island.intersection(original).area<.5*max(island.area,original.area):
+            # Require a stronger match when we also need to revise the
+            # shore of a second island across a strait.
+            minimum = 2/3 if len(hits)==2 else .5
+            if island.intersection(original).area<minimum*max(island.area,original.area):
                 continue
         else:
             continue
@@ -372,6 +396,32 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, fi
             continue
         if any(candidate.intersects(p) for p in chosen):
             continue
+        if len(hits)==2:
+            j, = (k for k in hits if k!=i)
+            if j>=len(base):
+                continue
+            if not len(land.query(island.difference(original),predicate='contains')):
+                continue
+            # Keep the matching island and the shore across the strait
+            # together. Neither replacement is safe on its own.
+            neighbours = STRtree([*other.geometries,candidate,
+                                  *(polygon(q) for k,q in enumerate(rings) if k not in hits)])
+            blocked = fixed.intersection(rings[j])
+            if j in protected:
+                blocked.update(set(rings[j]).difference(grid(base[j].exterior)))
+            opposite = polygon(rings[j])
+            ties = [p for k,line,_ in candidates if k==j
+                    for p in (Point(line.coords[0]),Point(line.coords[-1]))
+                    if opposite.exterior.distance(p)<=.00001]
+            for source in (shores,secondary):
+                facing = coastal_sections.facing_shore(
+                    opposite,candidate,source,blocked,neighbours,(land,roads,drawing,tips),ties)
+                if facing:
+                    break
+            else:
+                continue
+            rings[j] = facing
+            protected.add(j)
         updated.append(outline)
         if original is None:
             chosen.append(candidate)

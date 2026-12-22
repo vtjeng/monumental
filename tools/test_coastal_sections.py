@@ -30,8 +30,9 @@ class CoastalSections(unittest.TestCase):
         self.assertFalse(survey.crosses_shore(course,inlet))
 
     def draw(self, *, trace=None, towns=(), roads=(), water=(), tips=(), reviewed=None, others=()):
-        candidates = coastal_sections.discover([self.base],STRtree([trace or self.trace]),
-                                                STRtree(towns),STRtree(water),STRtree(roads),STRtree(tips))
+        candidates,_ = coastal_sections.discover([self.base],STRtree([trace or self.trace]),
+                                                STRtree(towns),STRtree(water),STRtree(roads),STRtree(tips),
+                                                STRtree([]),lambda _: STRtree([]))
         rings = [survey.grid((reviewed or self.base).exterior)]
         coastal_sections.refine(rings,others,candidates,set())
         outline = survey.polygon(rings[0])
@@ -69,12 +70,67 @@ class CoastalSections(unittest.TestCase):
         def radar(lines):
             self.assertEqual(len(list(lines)),1)
             return STRtree([alternate])
-        options = coastal_sections.discover(
+        options,_ = coastal_sections.discover(
             [self.base],STRtree([primary]),STRtree([]),STRtree([]),STRtree([road]),STRtree([]),
             drawing=STRtree([sketch]),radar=radar)
         rings = [survey.grid(self.base.exterior)]
         coastal_sections.refine(rings,[],options,set())
         self.assertTrue(survey.polygon(rings[0]).contains(sketch))
+
+    def test_search_when_the_national_trace_has_no_crossing_pair(self):
+        # The national shore stops inside the headland. Either a town
+        # or a road there warrants checking a second survey.
+        fragment = LineString([(.1,.98),(.2,1.03),(.25,1.02)])
+        alternate = LineString([(.05,.97),(.2,1.06),(.35,.97)])
+        empty = STRtree([])
+        for feature in [self.town,LineString([(.19,1.03),(.21,1.03)])]:
+            def radar(sites):
+                self.assertIn(feature,sites)
+                return STRtree([alternate])
+            towns = STRtree([feature]) if isinstance(feature,Point) else empty
+            routes = empty if isinstance(feature,Point) else STRtree([feature])
+            options,_ = coastal_sections.discover(
+                [self.base],STRtree([fragment]),towns,empty,routes,empty,empty,radar)
+            rings = [survey.grid(self.base.exterior)]
+            coastal_sections.refine(rings,[],options,set())
+            self.assertTrue(survey.polygon(rings[0]).contains(feature))
+
+    def test_simplification_must_keep_the_bay_in_water(self):
+        # At normal chart detail, a shallow indentation would vanish
+        # and the bay label would end up on the new headland.
+        trace = LineString([(.1,.99),(.2,1.04),(.3,1.0397),(.4,1.04),(.5,.99)])
+        bay = Point(.3,1.0399)
+        result = self.draw(trace=trace,towns=[Point(.3,1.01)],water=[bay])
+        self.assertTrue(result.contains(Point(.3,1.01)))
+        self.assertFalse(result.covers(bay))
+
+    def test_open_a_strait_only_if_both_shores_support_the_road(self):
+        # A surveyed island overlaps the old mainland. The replacement
+        # cuts a bay, leaving the road on the island across the strait.
+        island = box(.45,.95,.55,1.2)
+        bank = LineString([(.1,1.1),(.5,.8),(.9,1.1)])
+        def facing(road,ties=()):
+            return coastal_sections.facing_shore(
+                self.base,island,STRtree([bank]),set(),STRtree([island]),[STRtree([road])],ties)
+        safe = LineString([(.5,.96),(.5,1.1)])
+        ring = facing(safe)
+        self.assertIsNone(facing(safe,[Point(.35,1)]))
+        self.assertTrue(survey.polygon(ring).disjoint(island))
+        self.assertIsNone(facing(LineString([(.5,.7),(.5,.96)])))
+
+    def test_offshore_group_needs_a_mapped_place(self):
+        # A larger island stands beside the tiny one nearest the town.
+        # Only closed survey paths can supply the surrounding islands.
+        home = box(.1,.1,.11,.11)
+        neighbour = box(.13,.1,.16,.12)
+        fragment = LineString([(.09,.11),(.06,.12)])
+        empty = STRtree([])
+        shores = STRtree([home.exterior,neighbour.exterior,fragment])
+        def context(points):
+            return [p for p,close in survey.island_surveys(
+                shores,empty,STRtree(points),empty,empty,empty) if close]
+        self.assertIn(neighbour,context([Point(.105,.105)]))
+        self.assertFalse(context([]))
 
     def test_no_trade_between_roads(self):
         # The longer road would gain more than the short one loses.

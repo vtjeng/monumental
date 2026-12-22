@@ -54,7 +54,7 @@ def vertices(shore):
     return coords,list(accumulate((dist(a,b) for a,b in zip(coords,coords[1:])),initial=0))
 
 
-def replacements(shore, survey, land, water, roads, tips):
+def replacements(shore, survey, land, water, roads, tips, drawing=None):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey):
         start = bisect_right(distances,a+1e-10)
@@ -79,9 +79,8 @@ def replacements(shore, survey, land, water, roads, tips):
         if cut:
             if len(dry) or len(links) or not len(wet):
                 continue
-        else:
-            if len(wet) or not (len(dry) or any(r.intersection(area).length>.0005 for r in links)):
-                continue
+        elif not (len(dry) or any(r.intersection(area).length>.0005 for r in links)):
+            continue
         # Preserve a single terminal contact within the same tolerance
         # used to join river mouths after the shore has been selected.
         contacts = tips.geometries[tips.query(area,predicate='contains')]
@@ -100,10 +99,23 @@ def replacements(shore, survey, land, water, roads, tips):
             if any(simple.distance(p)>.0002 for p in contacts):
                 continue
             points = water.geometries[wet] if cut else land.geometries[dry]
+            # Test the line that will be drawn. A marine marker can
+            # sit within a few metres of a generalised harbour edge.
+            if not cut and len(water.query(patch,predicate='covers')):
+                continue
             if not all(patch.contains(pt) for pt in points):
                 continue
             if any(r.intersection(area).difference(patch).length>.0005 for r in links):
-                continue
+                # A bend can shift along the same road. Accept this only
+                # if the drawing gains coverage here and no individual
+                # source road loses more than the survey tolerance.
+                if drawing is None or any(r.intersection(area).length-r.intersection(patch).length>.0005
+                                          for r in links):
+                    continue
+                gains = [r.intersection(patch).length-r.intersection(area).length
+                         for r in drawing.geometries[drawing.query(area,predicate='intersects')]]
+                if not gains or min(gains)<0 or max(gains)<=.0005:
+                    continue
             yield a,b,simple,patch
             break
 
@@ -154,7 +166,12 @@ def choose_sections(primary, alternatives, base, land, roads, drawing):
             continue
         overlaps = [c for c in chosen if any(min(b,c[1]+d)-max(a,c[0]+d)>1e-7
                                             for d in (-length,0,length))]
-        if not overlaps or any(c[3].exterior.is_ccw for c in overlaps):
+        if not overlaps:
+            # The second survey can supply a whole missing headland
+            # even when BIG has no usable pair of crossings.
+            chosen.append(candidate)
+            continue
+        if any(c[3].exterior.is_ccw for c in overlaps):
             continue
         # Compare a long headland with all the shorter ones it would
         # replace. Never trade one settlement for a better road fit.
@@ -202,29 +219,60 @@ def contact_sections(coasts, surveys, contacts, radar, land, water, roads, tips)
                 yield i,line
 
 
-def discover(coasts, surveys, land, water, roads, tips, *, drawing=None, radar=None):
-    """Search the unedited chart. No review rows or selected tiles are inputs."""
-    primary = {}
-    for i,p in enumerate(coasts):
-        # Small islands are handled as whole outlines.
-        if p.length>=.2:
-            sections = list(replacements(p.exterior,surveys,land,water,roads,tips))
-            if sections:
-                primary[i] = sections
+def comparison_sites(coasts, primary, surveys, land, roads):
+    """Seek another survey where places or roads still lack support."""
+    mapped = STRtree([*coasts,*(area for sections in primary.values()
+                              for _,_,_,area in sections if not area.exterior.is_ccw)])
+    # The gazetteer includes other countries. Stay within the same
+    # search radius as the island lookup on the national survey.
+    for point in land.geometries:
+        if len(mapped.query(point,predicate='covered_by')):
+            continue
+        hits = surveys.query(point,predicate='dwithin',distance=.01)
+        if len(hits):
+            yield point
+            # If the nearest island straddles a tile seam, search both
+            # halves. A clipped contour must never become a new island.
+            line = surveys.geometries[surveys.nearest(point)]
+            x,y,u,v = line.bounds
+            if max(u-x,v-y)<1:
+                yield line
+    # A populated island can also have a broken national trace even
+    # when the generalised outline already contains all its towns.
+    for island in coasts:
+        if not len(land.query(island,predicate='contains')):
+            continue
+        for line in surveys.geometries[surveys.query(island,predicate='intersects')]:
+            x,y,u,v = line.bounds
+            if not line.is_closed and max(u-x,v-y)<1 and line.length>island.length/2:
+                yield line
+    for road in roads.geometries:
+        if len(mapped.query(road,predicate='covered_by')):
+            continue
+        gap = road
+        for j in mapped.query(road,predicate='intersects'):
+            gap = gap.difference(mapped.geometries[j])
+        for part in get_parts(gap):
+            if part.length>.0005 and len(surveys.query(part,predicate='dwithin',distance=.01)):
+                yield part
 
-    # Only seek a second survey where the preferred shore crosses a
-    # road. Include shortcuts introduced by thinning the road line.
-    if radar:
-        crossings = (line for sections in primary.values() for _,_,line,_ in sections
-                     if any(len(t.query(line,predicate='intersects')) for t in (roads,drawing)))
-        secondary = radar(crossings)
+
+def discover(coasts, surveys, land, water, roads, tips, drawing, radar):
+    """Search the unedited chart. No review rows or selected tiles are inputs."""
+    primary = {i:list(replacements(p.exterior,surveys,land,water,roads,tips))
+               for i,p in enumerate(coasts) if p.length>=.2}
+
+    # Check both the surveyed roads and shortcuts introduced by thinning.
+    crossings = [line for sections in primary.values() for _,_,line,_ in sections
+                 if any(len(t.query(line,predicate='intersects')) for t in (roads,drawing))]
+    sites = comparison_sites(coasts,primary,surveys,land,roads)
+    secondary = radar([*crossings,*sites])
+    candidates = []
     for i,sections in primary.items():
-        if radar:
-            shore = coasts[i].exterior
-            alternatives = replacements(shore,secondary,land,water,roads,tips)
-            sections = choose_sections(sections,alternatives,coasts[i],land,roads,drawing)
-        for a,b,line,_ in sections:
-            yield i,line,b-a
+        alternatives = replacements(coasts[i].exterior,secondary,land,water,roads,tips,drawing)
+        chosen = choose_sections(sections,alternatives,coasts[i],land,roads,drawing)
+        candidates.extend((i,line,b-a) for a,b,line,_ in chosen)
+    return candidates,secondary
 
 
 def fit(shore, options, blocked, neighbours):
@@ -279,6 +327,33 @@ def fit(shore, options, blocked, neighbours):
             usable.append(patch)
     if usable:
         return form(usable),usable
+
+
+def facing_shore(original, island, surveys, blocked, neighbours, evidence, ties):
+    """Open a strait where a generalised shore overlaps a surveyed island."""
+    shore = original.exterior
+    for a,b,line in stretches(shore,surveys):
+        # Both ends must bracket the entire conflict. Never carve the
+        # outline of the new island out of the opposite bank.
+        if not line.envelope.intersects(island.envelope):
+            continue
+        option = (0,line.simplify(.00042),b-a)
+        result = fit(shore,[option],blocked,neighbours)
+        if not result:
+            continue
+        ring,_ = result
+        revised = polygon(ring)
+        if revised.intersects(island):
+            continue
+        # A cut ending just beyond a planned headland could sever its
+        # tie to the old shore, leaving the approach road offshore.
+        if any(revised.exterior.distance(p)>.00001 for p in ties):
+            continue
+        # An approach road on the newly drawn island still has land
+        # beneath it. Only the intervening channel loses land.
+        channel = original.difference(revised).difference(island)
+        if not any(len(t.query(channel,predicate='intersects')) for t in evidence):
+            return ring
 
 
 def refine(rings, others, candidates, fixed):
