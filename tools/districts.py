@@ -3,7 +3,6 @@ Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
-from shapely import Point
 from settlements import check_positions, village_population, reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
@@ -39,12 +38,9 @@ def towns(path,folder):
     existing=known()
     for name,x,y,*_ in existing: names[norm(name)].append((x,y))
     ranked=[]
-    lakes=[]
     with zipfile.ZipFile(path).open('IN.txt') as f:
         for row in f:
             cols=row.decode().split('\t')
-            if cols[7] in ('LK','RSV'):
-                lakes.append(Point(float(cols[5]),float(cols[4])))
             if cols[7] not in ('PPL','PPLA2','PPLA3','PPLA4'):continue
             if int(cols[0]) in excluded:continue
             # Use the ASCII key only for selection and matching, never for lettering.
@@ -69,7 +65,7 @@ def towns(path,folder):
             grid[i,j].append((x,y));names[key].append((x,y))
             town = [name[:1].upper()+name[1:],round(x,4),round(y,4)]
             selected.append((reviewed_place(geoname_id,town),population))
-    return check_positions(folder,lakes,selected)
+    return check_positions(folder,selected)
 def roads(path):
     import shapefile
     from shapely import LineString, MultiLineString
@@ -103,6 +99,7 @@ if __name__ == '__main__':
     with target.open('w') as dest:
         dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n')
         dest.write('// Village positions checked against USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.\n')
+        dest.write('// Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.\n')
         for name,items in [('localTowns',towns(sys.argv[1],Path(sys.argv[2]).parent)),('roadLines',list(roads(sys.argv[2])))]:
             print(name,len(items))
             dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,ensure_ascii=False,separators=(',',':')) for i in items)+'];\n')

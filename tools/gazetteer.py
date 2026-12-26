@@ -11,7 +11,6 @@ from io import TextIOWrapper
 import json, math, re, sys, unicodedata
 from pathlib import Path
 from zipfile import ZipFile
-from shapely import Point
 from settlements import check_positions, village_population, reviewed_place
 
 LOCAL_GAP = 1.18
@@ -85,14 +84,12 @@ def sample(candidates, existing):
             selected.append((reviewed_place(order[-1],row),population))
     return selected
 
-towns, peaks, lakes = [], [], []
+towns, peaks = [], []
 seats = {'PPLC':0,'PPLA':1,'PPLA2':2,'PPLA3':3,'PPLA4':4,'PPL':5}
 with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
     for line in TextIOWrapper(raw,encoding='utf8'):
         r = line.split('\t')
         code = r[7]
-        if code in ('LK','RSV'):
-            lakes.append(Point(float(r[5]),float(r[4])))
         if code not in seats and code not in ('PK','MT','VLC'):
             continue
         if r[0] in outside or r[0] in unverified:
@@ -127,13 +124,14 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
             peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)],None))
 
-villages = check_positions(Path(sys.argv[1]).parent/'survey',lakes,sample(towns,cities))
+villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities))
 path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
 with path.open('w',encoding='utf8') as f:
     f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')
     f.write('// https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/\n')
     f.write('// Peak heights in metres from GeoNames elevation or terrain data, with Agung and Colo from the Smithsonian Global Volcanism Program.\n')
     f.write('// Village positions checked against © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.\n')
+    f.write('// Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.\n')
     f.write('// Reviewed positions from BIG Rupabumi Indonesia and Kemendikdasmen. See tools/settlements.py for source records.\n')
     f.write('// Aeng Batu-batu from https://openadmindata.org/id/districts/galesong-utara-7305060/\n')
     for var, rows in [('detailTowns',villages),('detailPeaks',[peak for peak,_ in sample(peaks,[])])]:

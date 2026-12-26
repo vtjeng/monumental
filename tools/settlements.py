@@ -1,31 +1,73 @@
 """Check village samples and apply reviewed GeoNames positions."""
+from math import floor
+
 from shapely import Point, STRtree, get_parts, set_precision, union_all
 
 import named_lakes
 import openstreetmap
+import survey
 import worldcover
 
 
+def occurrence(folder, x, y):
+    """Global Surface Water v1.5 occurrence around a village, 1984–2024."""
+    import rasterio
+    from rasterio.windows import Window
+
+    west,south = floor(x/10)*10,floor(y/10)*10
+    north = south+10
+    tile = f'{abs(west)}{"E" if west>=0 else "W"}_{abs(north)}{"N" if north>=0 else "S"}'
+    url = ('https://s3.waw4-1.cloudferro.com/swift/v1/global-surface-water/'
+           f'download2024/Aggregated/VER1-5/occurrence/occurrence_{tile}_v1_5_2024.tif')
+    cache = folder/'occurrence-2024'
+    cache.mkdir(exist_ok=True)
+    file = cache/f'{x:.4f}_{y:.4f}.bin'
+    if file.exists():
+        return file.read_bytes()
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR',GDAL_HTTP_TIMEOUT='60',
+                      GDAL_HTTP_MAX_RETRY='2',GDAL_HTTP_RETRY_DELAY='2'):
+        with rasterio.open(url) as src:
+            row,col = src.index(x,y)
+            # A truncated window at a tile edge cannot establish open water.
+            if row<2 or col<2 or row+2>=src.height or col+2>=src.width:
+                return b''
+            pixels = src.read(1,window=Window(col-2,row-2,5,5)).tobytes()
+    file.write_bytes(pixels)
+    return pixels
+
+
+def lake_tiles(folder, sites):
+    # A settlement can fall in a reservoir with no name in GeoNames.
+    for name in named_lakes.tiles(folder,survey.radar_cells(sites),False):
+        yield from get_parts(survey.tile(folder,name,'BH080'))
+
+
 class LakeSurvey:
-    def __init__(self, folder, labels):
-        # Use every named basin in the source, independent of which
-        # labels or outlines the finished map has room to show.
+    def __init__(self, folder, sites):
         folder.mkdir(exist_ok=True)
         self.folder = folder
-        self.lakes = STRtree(list(named_lakes.sources(folder,labels,False)))
+        self.lakes = STRtree(list(lake_tiles(folder,sites)))
 
     def submerged(self, x, y):
         point = Point(x,y)
-        if not len(self.lakes.query(point,predicate='within')):
+        if not len(self.lakes.query(point,predicate='covered_by')):
             return False
         # Require roughly five WorldCover pixels of open water all
-        # around the printed position. Leave the banks for review.
+        # around the position, joining any neighbouring survey tiles.
         area = point.buffer(.0005)
-        if not len(self.lakes.query(area,predicate='within')):
+        nearby = self.lakes.geometries[self.lakes.query(area)]
+        if not union_all(nearby).covers(area):
             return False
         bounds,water = worldcover.coverage(self.folder,area)
-        return (set_precision(bounds,1e-7).covers(area)
-                and set_precision(water,1e-7).covers(area))
+        if not set_precision(bounds,1e-7).covers(area):
+            return False
+        if set_precision(water,1e-7).covers(area):
+            return True
+        # A seasonal reservoir can look dry in a single year. Accept
+        # the radar evidence if every pixel in a five-by-five Landsat
+        # neighbourhood was water in most observations. Exclude no-data.
+        pixels = occurrence(self.folder,x,y)
+        return len(pixels)==25 and all(50<v<=100 for v in pixels)
 
     def dry(self, x, y):
         area = Point(x,y).buffer(.0005)
@@ -58,10 +100,10 @@ def nearby(folder, conflicts):
         yield tags.get('name'),round(node['lon'],4),round(node['lat'],4)
 
 
-def check_positions(folder, labels, samples):
+def check_positions(folder, samples):
     # Check after sampling so a rejected point cannot promote another
     # uncertain name in the same stretch of water.
-    water = LakeSurvey(folder,labels)
+    water = LakeSurvey(folder,[Point(x,y) for (_,x,y),pop in samples if pop is not None])
     conflicts = {i:town for i,(town,pop) in enumerate(samples)
                  if pop is not None and water.submerged(*town[1:])}
     candidates = list(nearby(folder,conflicts.values())) if conflicts else []
@@ -87,6 +129,11 @@ def check_positions(folder, labels, samples):
 # A future extract may already have moved the place. Apply corrections
 # after sampling so a move cannot displace neighbouring towns.
 anchors = {
+    # GeoNames lists Canacona as an alias for this town. Do not confuse
+    # it with the nearby hamlet of Kankon (OSM node 10230482122).
+    # https://www.openstreetmap.org/node/3253815062
+    1268022: ((74.0462, 15.027), ('Canacona', 74.0571, 15.0069)),
+
     # Kora also occurs at GeoNames 1266149. This position agrees with
     # sheet 47A10SE in the ISRO Shoreline Change Atlas.
     # https://vedas.sac.gov.in/content/vcms/atlas/slc/Shoreline_Change_Atlas_Vol-II.pdf#page=35
