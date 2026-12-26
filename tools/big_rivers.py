@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from itertools import groupby
+from math import hypot
+from statistics import median
 import json
 
 from shapely import (LineString, MultiLineString, Point, STRtree, box, build_area, clip_by_rect, distance, get_parts,
@@ -219,6 +221,35 @@ def same_approach(line, at, reach, next_part, network):
     return False
 
 
+def displaced_tributary(line, tail, mouth, body, network, source):
+    # Parallel channels alone are ambiguous. Require the same bends over
+    # roughly 2.8 km, and a separate surveyed river at the new confluence.
+    if line.length<.04 or Point(line.coords[-1]).distance(mouth)>.006:
+        return
+    old = substring(line,line.length-.025,line.length)
+    chord = LineString([old.coords[0],old.coords[-1]])
+    if old.hausdorff_distance(chord)<.001:
+        return
+    samples = line_interpolate_point(line,[-k/1000 for k in range(1,26)])
+    nearest = line_interpolate_point(tail,line_locate_point(tail,samples))
+    dx = median(b.x-a.x for a,b in zip(samples,nearest))
+    dy = median(b.y-a.y for a,b in zip(samples,nearest))
+    if hypot(dx,dy)>.004:
+        return
+    shifted = [Point(p.x+dx,p.y+dy) for p in samples]
+    errors = distance(shifted,tail)
+    offsets = line_locate_point(tail,shifted)
+    if (errors.mean()>.0005 or max(errors)>.001 or offsets[0]-offsets[-1]<.02
+            or any(b>a for a,b in zip(offsets,offsets[1:]))):
+        return
+    for j in network.query(mouth,predicate='dwithin',distance=.0001):
+        if j==source:
+            continue
+        channel = network.geometries[j].intersection(body)
+        if any(g.length>.01 and g.distance(mouth)<.0001 for g in get_parts(channel)):
+            return splice(line,.025,substring(tail,offsets[-1],tail.length))
+
+
 def inland_course(line, network, body):
     """Follow one confirmed approach through to a revised lake or riverbank."""
     tip = Point(line.coords[-1])
@@ -245,6 +276,10 @@ def inland_course(line, network, body):
             # Keep the existing course up to a real survey intersection.
             ties = [p for p in get_parts(tail.intersection(line))
                     if isinstance(p,Point) and not p.is_empty]
+            if not ties:
+                change = displaced_tributary(line,tail,mouth,body,network,j)
+                if change:
+                    matches.append(change)
             for tie in sorted(ties,key=line.project,reverse=True):
                 a,b = line.project(tie),tail.project(tie)
                 trim = line.length-a

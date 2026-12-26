@@ -142,6 +142,23 @@ class RiverSurvey(unittest.TestCase):
             self.assertTrue(land.boundary.covers(mouth))
             self.assertTrue(shore.covers(changes.geometries[0].boundary))
 
+    def test_displaced_tributary_requires_bends_and_a_receiving_channel(self):
+        # Two surveys follow the same bends a few hundred metres apart
+        # without ever crossing. The new course ends in a mapped channel.
+        body = box(-.01,-.001,.01,.001)
+        trunk = LineString([(-.02,0),(.02,0)])
+        old = LineString([(-.003,.06),(-.003,.025),(-.001,.016),(-.003,.009),(-.003,.002)])
+        way = LineString([(x+.003,y) for x,y in old.coords]+[(0,0)])
+        def join(line,*others):
+            return big_rivers.inland_course(line,STRtree(others),body)
+        revised,tail = join(old,way.reverse(),trunk)
+        self.assertTrue(revised.is_simple)
+        self.assertLess(body.boundary.distance(Point(tail.coords[-1])),1e-12)
+        self.assertIsNone(join(old,way))
+        self.assertIsNone(join(old,way,way,trunk))
+        straight = LineString([(-.003,.06),(-.003,.002)])
+        self.assertIsNone(join(straight,LineString([(0,.06),(0,0)]),trunk))
+
     def test_meander_does_not_double_back_at_the_join(self):
         # The first part of the national reach overlaps the approach
         # upstream of the nominal tie by about a hundred metres.
