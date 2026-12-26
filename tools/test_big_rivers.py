@@ -203,12 +203,33 @@ class RiverSurvey(unittest.TestCase):
         bounds = box(-1,-1,2,2)
         for wet,expected in [(bounds,1),(Polygon(),0)]:
             with patch('worldcover.coverage',return_value=(bounds,wet)):
-                revised,changes = big_rivers.adjacent_bays(None,old,arc,STRtree([edge]),ring,pins,
+                revised,changes = big_rivers.adjacent_bays(None,old,arc.boundary,STRtree([edge]),ring,pins,
                                                             self.empty,road,self.empty,self.empty)
             self.assertEqual(len(changes),expected)
             self.assertTrue(pins.issubset(revised))
             self.assertTrue(coast.polygon(revised).contains(Point(.7,.02)))
             self.assertEqual(coast.polygon(revised).contains(Point(.3,.02)),not expected)
+
+    def test_bays_along_the_old_segments_beside_a_new_headland(self):
+        # The dry survey and the coastal survey cross the same straight
+        # segment at different points. A third bay lies beyond a bend.
+        arc = LineString([(.4,0),(.5,-.05),(.6,0)])
+        shore = LineString([(0,0),(.2,0),*arc.coords,(1,0),(1,1),(0,1),(0,0)])
+        edge = LineString([(0,-.01),(.1,.04),(.18,-.01),(.3,.04),(.38,-.01),
+                           (.62,-.01),(.7,.04),(.8,-.01)])
+        road = STRtree([LineString([(.7,.02),(.7,.1)])])
+        bounds = box(-1,-1,2,2)
+        for frame,water,expected in [(bounds,bounds,True),(bounds,Polygon(),False),
+                                     (box(.3,0,1,1),bounds,False)]:
+            rings = [coast.grid(shore)]
+            with patch('big_coast.coastlines',return_value=[edge]), \
+                 patch('worldcover.coverage',return_value=(frame,water)):
+                big_rivers.restore_bays(None,rings,[],[arc],road,self.empty,self.empty,set())
+            land = coast.polygon(rings[0])
+            self.assertEqual(land.contains(Point(.3,.02)),not expected)
+            self.assertTrue(land.contains(Point(.1,.02)))
+            self.assertTrue(land.contains(Point(.7,.02)))
+            self.assertTrue(land.boundary.covers(arc))
 
     def test_a_river_outline_is_not_a_downstream_course(self):
         outline = LineString([(.49,0),(.49,.06),(.51,.06),(.51,0)])

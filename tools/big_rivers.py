@@ -557,14 +557,31 @@ def offshore_ends(islands, foreign, rivers):
             yield i,j,end,tip
 
 
-def adjacent_bays(folder, original, arc, sea, ring, fixed, neighbours, roads, obstacles, places):
-    """Follow the surveyed bays on either side of a restored river mouth."""
-    ends = {coast.vertex(arc.coords[k]) for k in (0,-1)}
+def restore_bays(folder, rings, neighbours, arcs, roads, obstacles, places, fixed):
+    """Follow the national shore on either side of newly surveyed dry land."""
+    if not arcs:
+        return
+    starts = {coast.vertex(arc.coords[0]) for arc in arcs}
+    ends = {coast.vertex(arc.coords[-1]) for arc in arcs}
+    sea = STRtree(big_coast.coastlines(folder))
+    chart = list(map(coast.polygon,rings))
+    for i,ring in enumerate(rings):
+        # The two surveys need not meet at precisely the same point.
+        # Only follow crossings on the old segment leading into each join.
+        links = [(a,b) for a,b in zip(ring,ring[1:]) if a in ends or b in starts]
+        if not links:
+            continue
+        joins = MultiLineString([[(x/100000,y/100000) for x,y in link] for link in links])
+        others = STRtree([*neighbours,*chart[:i],*chart[i+1:]])
+        rings[i],_ = adjacent_bays(folder,chart[i],joins,sea,ring,fixed,others,roads,obstacles,places)
+        chart[i] = coast.polygon(rings[i])
+
+
+def adjacent_bays(folder, original, joins, sea, ring, fixed, neighbours, roads, obstacles, places):
+    """Keep a surveyed bay only where independent evidence confirms water."""
     changes = []
     for a,b,edge in coast.stretches(original.exterior,sea):
-        # Only consider the next measured crossing on each side. A
-        # tapered join need not meet the original survey at all.
-        if not any(coast.vertex(edge.coords[k]) in ends for k in (0,-1)):
+        if not joins.dwithin(edge.boundary,1e-8):
             continue
         if not original.contains(edge.interpolate(.5,normalized=True)):
             continue
@@ -623,7 +640,7 @@ def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed,
             if cut and (lost.difference(bounds).area>1e-10 or lost.intersection(water).area<.9*lost.area):
                 continue
             fixed.add(coast.vertex(tip.coords[0]))
-            rings[i],_ = adjacent_bays(folder,current,arc,radar,ring,fixed,others,roads,rivers,barriers)
+            rings[i],_ = adjacent_bays(folder,current,arc.boundary,radar,ring,fixed,others,roads,rivers,barriers)
             break
 
 
@@ -760,7 +777,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
                 # Test the bays against the new river. The discarded
                 # approach may run through one of them.
                 obstacles = STRtree([*banks.geometries,*river_gaps.drawing(rivers).geometries])
-                updated,bays = adjacent_bays(folder,current,arc,sea,updated,fixed,others,roads,obstacles,places)
+                updated,bays = adjacent_bays(folder,current,arc.boundary,sea,updated,fixed,others,roads,obstacles,places)
                 shore_changes.extend(bays)
             groups[1][i] = updated
         added.append(part)

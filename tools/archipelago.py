@@ -336,9 +336,12 @@ places = list(survey.chart_places(sites))
 settlements = [point for point,kind in places if kind in ('town','monument')]
 road_paths = river_gaps.drawing(out[3]+out[5]).geometries
 streams = river_gaps.drawing(out[2]+out[4]).geometries
-water_edges.dry_shores(root,out[1],list(map(survey.polygon,out[0])),settlements,road_paths,
-                       [*anchors[1].geometries,*streams,*inland.geometries],fixed,
-                       '--cached-alternatives' in sys.argv)
+neighbours = list(map(survey.polygon,out[0]))
+arcs = water_edges.dry_shores(root,out[1],neighbours,settlements,road_paths,
+                              [*anchors[1].geometries,*streams,*inland.geometries],fixed,
+                              '--cached-alternatives' in sys.argv)
+big_rivers.restore_bays(root,out[1],neighbours,arcs,STRtree(road_paths),
+                         STRtree([*streams,*inland.geometries]),STRtree([p for p,_ in places]),fixed)
 land = STRtree(list(map(survey.polygon,out[1])))
 labels = [point for point,kind in places if kind=='lake']
 obstacles = [point for point,kind in places if kind not in ('lake','marsh')]
