@@ -174,6 +174,44 @@ class WaterEdges(unittest.TestCase):
                               ([course],[[(-900,500),(-900,-500)]])]:
             self.assertEqual(attempt(sources,extra),(earlier,inlet))
 
+    def test_all_inlets_must_follow_a_changed_bank(self):
+        old = sections.grid(box(0,-.05,.04,.05).exterior)
+        bank = box(.005,-.05,.04,.05)
+        left,right = (0,-1000),(0,1000)
+        originals = [[(-5000,-1000),left],[right,(-5000,1000)]]
+        ways = [LineString([(-.04,y+.001),(-.015,y),(.006,y-.001)]) for y in (-.01,.01)]
+        for available in (ways[:1],ways):
+            rings,lines = [old.copy()],[q.copy() for q in originals]
+            pending = {0:(sections.grid(bank.exterior),bank,{left,right})}
+            with patch('big_rivers.windows',return_value={}), \
+                 patch('big_rivers.network',return_value=available):
+                water_edges.reconnect_banks(None,rings,lines,pending,set())
+            if len(available)==1:
+                self.assertEqual((rings,lines),([old],originals))
+            else:
+                for pt in (lines[0][-1],lines[1][0]):
+                    self.assertIn(pt,rings[0])
+                    self.assertEqual(pt[0],500)
+
+    def test_follow_the_whole_road_only_with_independent_bank_evidence(self):
+        # A road bends away from the old channel and back into it.
+        # Both surveys put the river east of the entire road.
+        road = LineString([(0,-.035),(-.004,0),(0,.035)])
+        old = box(-.002,-.1,.002,.1)
+        island = box(.0035,-.005,.0045,.005)
+        surveyed = box(.003,-.1,.006,.1).difference(island)
+        def attempt(radar,source=surveyed):
+            with patch.object(survey,'radar_tiles',return_value=[]), \
+                 patch.object(water_edges,'masks',return_value=(box(-1,-1,1,1),radar)):
+                return water_edges.along_river(None,old,STRtree([road]),STRtree([source]),
+                                               STRtree([]),set(),True)
+        _,corrected = attempt(surveyed)
+        self.assertTrue(corrected.disjoint(road))
+        self.assertFalse(corrected.covers(island.centroid))
+        self.assertTrue(corrected.covers(Point(.005,0)))
+        self.assertIsNone(attempt(old))
+        self.assertIsNone(attempt(surveyed,old))
+
     def test_move_both_banks_and_keep_true_crossings(self):
         # A road follows the old channel for 2 km. The second survey
         # places the channel just east of the road.

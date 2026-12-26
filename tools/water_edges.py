@@ -103,9 +103,13 @@ def transition(before,after):
     # the straight edge of a survey tile or a clipping window.
     start,end = before.coords[0],before.coords[-1]
     pts = [start]
-    for p in list(after.simplify(.00015).segmentize(after.length/6).coords)[1:-1]:
+    # Match the surveyed channel within the maximum search margin.
+    # Long reaches can hug a road for kilometres, so retain finer bends.
+    taper = min(.02,after.length/5)
+    trace = after.simplify(.00006 if after.length>.1 else .00015)
+    for p in list(trace.segmentize(after.length/6).coords)[1:-1]:
         t = after.project(Point(p))/after.length
-        f = min(1,5*t,5*(1-t))
+        f = min(1,min(t,1-t)*after.length/taper)
         old = before.interpolate(t,normalized=True).coords[0]
         pts.append(tuple(x*f+y*(1-f) for x,y in zip(p,old)))
     return LineString([*pts,end])
@@ -128,6 +132,46 @@ def water_bodies(rings, islands):
     for i,ring in enumerate(rings):
         holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
         yield Polygon(sections.polygon(ring).exterior,holes)
+
+
+def along_river(folder, body, roads, banks, land, pins, cached):
+    """Find one dry road repeatedly crossing the same misplaced river."""
+    for j in roads.query(body,predicate='intersects'):
+        road = roads.geometries[j]
+        gaps = [p for p in get_parts(road.intersection(body)) if p.length>.009]
+        if len(gaps)<2:
+            continue
+        sources = [p for p in banks.geometries[banks.query(road,predicate='dwithin',distance=.01)]
+                   if p.disjoint(road) and all(p.distance(g)<.01 for g in gaps)]
+        if len(sources)!=1:
+            continue
+        source = sources[0]
+        # Follow the road past the whole series of apparent crossings.
+        # Tapering back in the middle can put it under water again.
+        zone = road.buffer(.021)
+        best = better_banks(body,road,source,zone,Polygon(source.exterior),[],pins,land,roads)
+        if not best:
+            continue
+        ring,new = best
+        if dry_length(new.difference(body),source,roads)>.0005:
+            continue
+        # Bring across surveyed islands within this reach, retaining
+        # existing holes wherever the surveys overlap.
+        holes = list(new.interiors)
+        for h in source.interiors:
+            island = Polygon(h)
+            if island.area>.000004 and zone.contains(island) and new.contains(island):
+                holes.append(sections.polygon(sections.grid(h.simplify(.00006))).exterior)
+        new = Polygon(new.exterior,holes)
+        if not new.is_valid:
+            continue
+        # Require independent evidence for the change along both banks.
+        delta = body.symmetric_difference(new)
+        names = tuple(survey.radar_tiles(folder,[delta],cached))
+        bounds,water = masks(folder,names)
+        if (bounds.covers(delta) and delta.area
+                and delta.intersection(new.symmetric_difference(water)).area<.2*delta.area):
+            return ring,new
 
 
 def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=()):
@@ -184,67 +228,105 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=())
                     pending[i] = (*best,lost)
                     break
     reconnect_banks(folder,rings,rivers,pending,fixed)
+    # A road that follows a river can still cross the drawing several
+    # times after the individual approaches have been checked.
+    pending = {}
+    ends = survey.endpoints(rivers)
+    protected = fixed | ends.keys()
+    for i,body in enumerate(water_bodies(rings,islands)):
+        if not body.is_valid or len(crossings(body))<2:
+            continue
+        pins = protected.intersection(rings[i])
+        best = along_river(folder,body,roads,banks,land,pins.difference(ends),cached)
+        if best:
+            pending[i] = (*best,pins.difference(best[0]))
+    for i,body in reconnect_banks(folder,rings,rivers,pending,fixed).items():
+        islands[i] = [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 
 
+def inlet_edits(ring, body, lost, rivers, ends, lines, network, fixed, added):
+    """Plan all incoming reaches before committing any change to the bank."""
+    edits = []
+    remaining = set(lost)
+    tails = []
+    for tip in sorted(lost):
+        incoming = [(q,end) for q,end in ends[tip] if q[-1-end] not in lost]
+        if not incoming:
+            continue
+        if len(incoming)!=1 or tip not in remaining:
+            return
+        remaining.remove(tip)
+        q,end = incoming[0]
+        # Retain a short terminal reach that ran along the old shore.
+        # Leave forks and links to another tributary untouched.
+        stub = None
+        for branch,at in ends[tip]:
+            if branch is q:
+                continue
+            other = branch[-1-at]
+            if (stub or other not in remaining or len(ends[other])!=1
+                    or len(branch)!=2 or dist(*branch)>100):
+                return
+            remaining.remove(other)
+            stub = branch,at
+
+        old = q if end else q[::-1]
+        line = LineString([(x/1e5,y/1e5) for x,y in old])
+        change = big_rivers.inland_course(line,network,body)
+        if not change:
+            return
+        result,tail = change
+        updated = sections.grid(result)
+        if not fixed.intersection(q[1:-1]).issubset(updated):
+            return
+        contact = Point(tail.coords[-1])
+        updated[-1] = survey.pin(ring,Point(contact.x*1e5,contact.y*1e5),set())
+        revised = Polygon(sections.polygon(ring).exterior,body.interiors)
+        river = LineString([(x/1e5,y/1e5) for x,y in updated])
+        if not revised.is_valid or revised.intersection(river).length:
+            return
+        # Check both the removed path and the new one for other
+        # tributaries, including joins between stored vertices.
+        old_tail = substring(line,line.project(Point(tail.coords[0])),line.length)
+        paths = [LineString(sections.grid(p)) for p in (old_tail,tail)]
+        if (not LineString(updated).is_simple or len(set(updated))!=len(updated)
+                or any(rivers[j] is not q and (not stub or rivers[j] is not stub[0])
+                       for p in paths for j in lines.query(p,predicate='intersects'))
+                or any(paths[1].intersects(p) for p in added+tails)):
+            return
+        tails.append(paths[1])
+        if stub:
+            branch,at = stub
+            edits.append((branch,updated[-2:][::-1] if at else updated[-2:]))
+            updated.pop()
+        edits.append((q,updated if end else updated[::-1]))
+    if not remaining:
+        added.extend(tails)
+        return edits
+
+
 def reconnect_banks(folder, rings, rivers, pending, fixed):
-    """Move a bank and its tributary together or leave both intact."""
+    """Move a bank and its tributaries together or leave them intact."""
+    accepted = {}
     if not pending:
-        return
+        return accepted
     locations = [(round(x/1e5,2),round(y/1e5,2)) for _,_,lost in pending.values() for x,y in lost]
     network = STRtree(list(big_rivers.network(big_rivers.windows(folder,locations,(566,673)))))
     lines = STRtree([LineString(q) for q in rivers])
     ends = survey.endpoints(rivers)
     added = []
     for i,(ring,body,lost) in pending.items():
-        # A short terminal reach can lie along the old shore. Preserve
-        # its join with the incoming line. Never move a fork.
-        incoming = [(q,end) for p in lost for q,end in ends[p] if q[-1-end] not in lost]
-        if len(incoming)!=1:
+        edits = inlet_edits(ring,body,lost,rivers,ends,lines,network,fixed,added)
+        if edits is None:
             continue
-        q,end = incoming[0]
-        tip = q[end]
-        stub = None
-        if len(lost)>1:
-            other = list(lost-{tip})
-            if len(other)!=1 or len(ends[other[0]])!=1 or len(ends[tip])!=2:
-                continue
-            stub,far = ends[other[0]][0]
-            if len(stub)!=2 or stub[-1-far]!=tip or dist(*stub)>100:
-                continue
-        old = q if end else q[::-1]
-        line = LineString([(x/1e5,y/1e5) for x,y in old])
-        change = big_rivers.inland_course(line,network,body)
-        if not change:
-            continue
-        result,tail = change
-        updated = sections.grid(result)
-        if not fixed.intersection(q[1:-1]).issubset(updated):
-            continue
-        contact = Point(tail.coords[-1])
-        updated[-1] = survey.pin(ring,Point(contact.x*1e5,contact.y*1e5),set())
-        revised = Polygon(sections.polygon(ring).exterior,body.interiors)
-        if not revised.is_valid or revised.intersection(LineString(
-                [(x/1e5,y/1e5) for x,y in updated])).length:
-            continue
-        # Check both the removed path and the new one for other
-        # tributaries, including joins between stored vertices.
-        old_tail = substring(line,line.project(Point(tail.coords[0])),line.length)
-        paths = [LineString(sections.grid(p)) for p in (old_tail,tail)]
-        if (not LineString(updated).is_simple or len(set(updated))!=len(updated)
-                or any(rivers[j] is not q and rivers[j] is not stub
-                       for p in paths for j in lines.query(p,predicate='intersects'))
-                or any(paths[1].intersects(p) for p in added)):
-            continue
-        added.append(paths[1])
         rings[i] = ring
-        fixed.add(updated[-1])
-        if stub:
-            stub[:] = updated[-2:] if far else updated[-2:][::-1]
-            updated.pop()
-            fixed.add(updated[-1])
-        q[:] = updated if end else updated[::-1]
+        accepted[i] = body
+        for original,replacement in edits:
+            original[:] = replacement
+            fixed.update((replacement[0],replacement[-1]))
+    return accepted
 
 
 def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):

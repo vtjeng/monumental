@@ -196,6 +196,17 @@ def same_approach(line, at, reach, next_part, network):
     # At a confluence the latter can be a different survey record.
     if at<.005:
         return False
+    # Meanders can defeat an equal-distance comparison. In that case
+    # require a continuous survey along the last few kilometres, with
+    # substantial downstream progress and a join that does not turn back.
+    if line.length>=.025:
+        samples = line_interpolate_point(line,[-k/1000 for k in range(1,26)])
+        offsets = line_locate_point(reach,samples)
+        errors = distance(samples,reach)
+        if (errors.mean()<.002 and max(errors)<.004
+                and offsets[0]-offsets[-1]>.015
+                and line.interpolate(at-.001).distance(next_part.interpolate(.001))>.0015):
+            return True
     errors = [line.interpolate(at+k/1000).distance(next_part.interpolate(k/1000))
               for k in range(1,11)]
     if max(errors)>.004 or sum(errors)/len(errors)>.0015:
@@ -237,10 +248,10 @@ def inland_course(line, network, body):
             for tie in sorted(ties,key=line.project,reverse=True):
                 a,b = line.project(tie),tail.project(tie)
                 trim = line.length-a
-                if not .01<=trim<=.05 or not .01<=tail.length-b<=3*trim:
+                if not .01<=trim<=.05 or not .01<=tail.length-b<=3*(trim+tip.distance(mouth)):
                     continue
                 approach = substring(tail,b,tail.length)
-                if not same_approach(line,a,reach,approach,network):
+                if not same_approach(line,a,way,approach,network):
                     continue
                 change = splice(line,trim,approach)
                 if change:
