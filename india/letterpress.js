@@ -112,10 +112,11 @@ function channelPoints(branch){
 const nameShores=borderIndex([land,lakes].flatMap(path=>segments.get(path).map(({points})=>({
  points:Float32Array.from(points,(v,i)=>v*(i%2?-1:.93)/1000)
 }))));
-function shoreUntil(x,y,dx,dy,width,height,t){
+function shoreUntil(x,y,dx,dy,width,height,t,margin){
  const b={x:(x-w/2)/base+centreLon()*.93,y:(y-h/2)/base-principal,dx,dy};
- const word={angle:0,width:width/2,height:height/2,a:width/2+2,b:height/2+2};
- return lastContact(b,word,t*base,maxT*base,nameShores)/base
+ const word={angle:0,margin,width:width/2,height:height/2,a:width/2+2,b:height/2+2};
+ const last=lastContact(b,word,t*base,maxT*base,nameShores);
+ return last===maxT*base?maxT:last/base
 }
 function composeNames(inBatches=false){
  const placed=[],metrics=new Map();
@@ -574,31 +575,39 @@ function composeNames(inBatches=false){
   // Keep the spacing independent of pans and the direction of zoom.
   const narrow=smooth((25-base)/12);
   const initial=48-28*narrow,perName=3.75-2.55*narrow;
-  const later=[],anchors=[[1,0],[-1,0],[0,-1],[0,1]];
+  const later=[],anchors=[dir.E,dir.W,dir.N,dir.S,dir.NE,dir.NW,dir.SE,dir.SW];
   function settle(i,first,limit){
    const [str,lo,la]=localTowns[i],[x,y]=planPoint(lo,la);
    const village=i>=900;
    const {font,fs,dot,fill}=cuts[village?1:0],widths=localWidths.get(font);
    if(!widths[i]){c.font=font;widths[i]=c.measureText(str).width}
    const W=widths[i];
-   let pick=null,waterEnd=0,score=maxT,earliest=maxT;
+   let pick=null,waterEnd=0,inkEnd=0,score=maxT,earliest=maxT;
    for(const [side,vertical] of anchors){
     // On wider sheets try a vertical offset only to clear a shore.
     if(vertical&&!small&&!waterEnd)break;
+    // Try corners only if a shore still crosses the name at full zoom.
+    if(vertical&&side&&waterEnd<maxT)break;
     // A clear margin around the whole name and dot also protects nearby
-    // monument captions and more important towns.
+    // monument captions and more important towns. A corner needs
+    // the smaller margin on each axis, as for the larger towns.
     const pad=village?6:0;
-    const b=box(x,y,side*(W/2+.6),vertical*fs/2,W+(side?20:17)+pad,fs+(side?11:15)+pad);
+    const b=box(x,y,side*(W/2+.6),vertical*fs/2,W+(vertical?17:20)+pad,fs+(side?11:15)+pad);
     const t=startFor(b,first,score);
     if(t>=maxT||t>score)continue;
     earliest=Math.min(t,earliest);
     const dx=side*(W/2+2.9),dy=vertical*(fs/2+2.65);
     const last=shoreUntil(x,y,dx,dy,W,fs,t);
-    if(vertical&&!small&&last>=waterEnd)continue;
+    // If even the best halo touches a shore, prefer to keep the
+    // letters themselves clear. Approximate their height by 0.8 em.
+    const ink=last===maxT?shoreUntil(x,y,dx,dy,W,fs*.8,t,0):0;
+    const clearer=last<waterEnd||last===waterEnd&&ink<inkEnd;
+    if(vertical&&(side||!small)&&!clearer)continue;
     // Prefer a clear position within one doubling of scale. If all
     // sides cross the shore, show the name as soon as its box fits.
     const cost=last?Math.min(last,2*t):t;
-    if(pick&&(cost>score||cost===score&&last>=waterEnd))continue;
+    if(pick&&(cost>score||cost===score&&!clearer))continue;
+    inkEnd=ink;
     waterEnd=last;
     score=cost;
     pick={x,y,str,W,font,fs,dx,dy,sx:1,sy:1,dot,fill,halo:village?1:1.35,t,b,minor:true,village,anchor:localTowns[i]};

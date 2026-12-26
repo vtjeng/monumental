@@ -105,7 +105,8 @@ let borderPass=0;
 function borderContacts(b,word,start,end,grid){
  const id=++borderPass;
  const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
- const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+1.5,h=word.height+1.5;
+ const margin=word.margin??1.5;
+ const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+margin,h=word.height+margin;
  const rx=(Math.abs(dx)+word.a)/start,ry=(Math.abs(dy)+word.b)/start;
  const left=x-rx,right=x+rx,top=y-ry,bottom=y+ry;
  // The chart expands around the anchor while the lettering holds its size.

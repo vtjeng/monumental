@@ -26,7 +26,11 @@ function fixture(){
    // either side sweeps through the name as the map expands.
    const [,lon,lat]=localTowns[0];
    const [u,v]=conic(lon,lat),x=.93*u+side*.08;
-   const shore=borderIndex([{points:[x,-v-1,x,-v+1]}]);
+   // A tiny island reaches under the letters in the four cardinal
+   // directions at full zoom. A corner clips only the halo.
+   const r=.009; // About five pixels at full zoom on the sheet below.
+   const shore=borderIndex([{points:side?[x,-v-1,x,-v+1]:
+    [x-r,-v,x,-v-r,x+r,-v,x,-v+r,x-r,-v]}]);
    nameShores.clear();
    for(const [key,runs] of shore)nameShores.set(key,runs);
    return compose(1000,850).items.find(n=>n.minor)
@@ -155,4 +159,7 @@ villages.push(['Village',87,12]);
 const east=villageBesideShore(1),west=villageBesideShore(-1);
 assert(east.dx<0&&west.dx>0,'village name crosses a shore with a clear alternative');
 assert.equal(east.t,west.t,'changing side delayed an equally early name');
+const island=villageBesideShore(0);
+assert(island.dx&&island.dy,'the coast runs through the lettering despite a clear corner');
+assert.equal(island.t,east.t,'the island name waited for its halo to clear');
 console.log(frames+' frames inside state boundaries, '+layouts+' layouts checked over continuous zoom');
