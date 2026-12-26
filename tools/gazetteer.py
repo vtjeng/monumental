@@ -72,7 +72,7 @@ def sample(candidates, existing):
     for row in existing:
         add(row,0)
     selected = []
-    for order,gap,row,role in sorted(candidates):
+    for order,gap,row,role,aliases in sorted(candidates):
         if gap == LOCAL_GAP:
             # Coastal sites have less land in view. Fill in nearer villages
             # if the final 8 km phone view would otherwise be sparse.
@@ -82,7 +82,7 @@ def sample(candidates, existing):
                     gap = 1.15
                     break
         if add(row,gap):
-            selected.append((reviewed_place(order[-1],row),role))
+            selected.append((reviewed_place(order[-1],row),role,aliases))
     return selected
 
 towns, peaks = [], []
@@ -111,7 +111,7 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             gap = 1 if match else min((1,1,1,2,5,12)[rank],local)
             aliases = r[3].count(',')
             order = (rank,-pop,not match,-aliases,int(r[0]))
-            towns.append((order,gap,[name,x,y],Role.FIXED if match else position_role(r)))
+            towns.append((order,gap,[name,x,y],Role.FIXED if match else position_role(r),r[3]))
         else:
             height = int(r[15] or r[16])
             if height < (350 if dist<20 else 1200) and code!='VLC':
@@ -123,7 +123,7 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             # and Merbabu are classified as mountains in this extract.
             volcano = code=='VLC' or r[0] in ('1648047','1635383')
             order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
-            peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)],None))
+            peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)],None,''))
 
 villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities),big_coast.settlements)
 path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
@@ -135,6 +135,6 @@ with path.open('w',encoding='utf8') as f:
     f.write('// Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.\n')
     f.write('// Reviewed positions from BIG Rupabumi Indonesia and Kemendikdasmen. See tools/settlements.py for source records.\n')
     f.write('// Aeng Batu-batu from https://openadmindata.org/id/districts/galesong-utara-7305060/\n')
-    for var, rows in [('detailTowns',villages),('detailPeaks',[peak for peak,_ in sample(peaks,[])])]:
+    for var, rows in [('detailTowns',villages),('detailPeaks',[peak for peak,_,_ in sample(peaks,[])])]:
         f.write('const '+var+'='+json.dumps(rows,ensure_ascii=False,separators=(',',':'))+';\n')
         print(var,len(rows))

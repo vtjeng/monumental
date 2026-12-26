@@ -51,21 +51,21 @@ def towns(path,folder):
             x,y=positions.get(cols[0],(float(cols[5]),float(cols[4])))
             if not (67<x<98 and 6<y<37):continue
             role=Role.FIXED if cols[0] in positions else position_role(cols)
-            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y,role))
+            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y,role,cols[3]))
     grid=collections.defaultdict(list)
     for n,x,y,*_ in existing:grid[int(x*10),int(y*10)].append((x,y))
     selected=[]
     ranked.sort()
     # Preserve the lower zoom hierarchy when admitting closer neighbours.
     for spacing in (.09,.052):
-        for _,geoname_id,key,name,x,y,role in ranked:
+        for _,geoname_id,key,name,x,y,role,aliases in ranked:
             i,j=int(x*10),int(y*10)
             if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
                    for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
             if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
             grid[i,j].append((x,y));names[key].append((x,y))
             town = [name[:1].upper()+name[1:],round(x,4),round(y,4)]
-            selected.append((reviewed_place(geoname_id,town),role))
+            selected.append((reviewed_place(geoname_id,town),role,aliases))
     return check_positions(folder,selected)
 def roads(path):
     import shapefile

@@ -59,7 +59,7 @@ class VillagePositions(unittest.TestCase):
         with patch('survey.tiles',tiles), \
              patch('survey.tile',tile), patch('openstreetmap.fetch',return_value=[]), \
              patch('worldcover.coverage',return_value=(box(0,0,2,1),lake)):
-            sample = [(['Inland',1,.2],Role.OPTIONAL)]
+            sample = [(['Inland',1,.2],Role.OPTIONAL,'')]
             self.assertEqual(settlements.check_positions(Path('.'),sample),[])
             self.history.assert_not_called()
 
@@ -109,6 +109,31 @@ class VillagePositions(unittest.TestCase):
             self.history.return_value = [70]*20
             self.assertFalse(submerged(.3,.2))
 
+    def test_match_recorded_aliases_but_keep_uncertain_unmatched_samples(self):
+        # Both snapshots show open water. The long-term average is
+        # high but one pixel falls below the cutoff for dropping a dot.
+        coast = box(.1,.1,.21,.3)
+        self.history.return_value = [95]*24+[80]
+        old = ['Southbank',.2,.2]
+        local = dict(tags={'name':'South Harbour','place':'village',
+                           'alt_name':'South Port;South Banke'},lon=.23,lat=.2)
+        def check(nodes,aliases='South Banke'):
+            with patch('settlements.radar_water',return_value=([],[coast],{'e000n00'})), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),coast)), \
+                 patch('openstreetmap.fetch',return_value=nodes):
+                return settlements.check_positions(Path('.'),[(old,Role.OPTIONAL,aliases)])
+        self.assertEqual(check([local]),[['South Harbour',.23,.2]])
+        self.assertEqual(check([local],'South Banks'),[old])
+        self.assertEqual(check([local,dict(local,lon=.24)]),[old])
+        self.assertEqual(check([]),[old])
+        self.history.return_value = [99]*24+[255]
+        self.assertEqual(check([local]),[old])
+
+    def test_preserve_diacritics_when_the_local_alias_omits_them(self):
+        self.assertEqual(settlements.local_spelling('Bādgaon','Bad Gaon'),'Bādgaon')
+        self.assertEqual(settlements.local_spelling('Badgaon','Bād Gaon'),'Bād Gaon')
+        self.assertEqual(settlements.local_spelling('Bādgaon','Bād Gaon'),'Bād Gaon')
+
     def test_administrative_seat_needs_agreement_between_both_sources(self):
         river = box(.18,.18,.21,.22)
         old = ['Southbank',.2,.2]
@@ -118,7 +143,7 @@ class VillagePositions(unittest.TestCase):
             with patch('settlements.radar_water',return_value=([],[river],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),river)), \
                  patch('openstreetmap.fetch',return_value=local):
-                return settlements.check_positions(Path('.'),[(old,Role.SEAT)],
+                return settlements.check_positions(Path('.'),[(old,Role.SEAT,'')],
                                                    lambda folder,locations:official)
         self.history.return_value = [99]*25
         self.assertEqual(check([village],[seat]),[['South Bank',.23,.2]])
@@ -172,7 +197,7 @@ class VillagePositions(unittest.TestCase):
             with patch('settlements.radar_water',return_value=([lake],[],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),wet)), \
                  patch('openstreetmap.fetch',return_value=nodes):
-                return settlements.check_positions(Path('.'),[(source,role)])
+                return settlements.check_positions(Path('.'),[(source,role,'')])
         self.assertEqual(check([node(.23)]),[['East Bank',.23,.2]])
         self.assertEqual(check([node(.23)],Role.FIXED),[source])  # Reviewed.
         self.assertEqual(check([],Role.POPULATED),[source])  # Keep a recorded town for review.
@@ -222,7 +247,7 @@ class VillagePositions(unittest.TestCase):
             with patch('settlements.radar_water',return_value=([],[water],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),water)), \
                  patch('openstreetmap.fetch',return_value=nodes):
-                return settlements.check_positions(Path('.'),[(source,Role.OPTIONAL)],
+                return settlements.check_positions(Path('.'),[(source,Role.OPTIONAL,'')],
                                                    lambda folder,locations:regional)
         self.history.return_value = [99]*25
         # A second scale repeats the same position with different spacing.

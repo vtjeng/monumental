@@ -2,6 +2,7 @@
 from enum import Enum, auto
 from math import dist
 import re
+import unicodedata
 
 from shapely import Point, STRtree, get_parts, set_precision, union_all
 
@@ -35,7 +36,7 @@ class WaterSurvey:
         self.lakes = STRtree(lakes)
         self.open_water = STRtree(open_water)
 
-    def submerged(self, x, y):
+    def submerged(self, x, y, *, for_search=False):
         point = Point(x,y)
         in_open_water = len(self.open_water.query(point,predicate='covered_by'))>0
         radar = self.open_water if in_open_water else self.lakes
@@ -50,7 +51,12 @@ class WaterSurvey:
             # A tidal flat or a moving channel can look wet in both
             # snapshots. Check the entire Landsat neighbourhood too.
             pixels = occurrence(self.folder,x,y)
-            if len(pixels)!=25 or not all(90<=v<=100 for v in pixels):
+            # Look for a named replacement if the whole neighbourhood
+            # averages 90% and no pixel is predominantly dry. Dropping
+            # an unmatched sample still requires 90% in every pixel.
+            if len(pixels)!=25 or not all(50<v<=100 for v in pixels):
+                return False
+            if (sum(pixels)/25 if for_search else min(pixels))<90:
                 return False
         bounds,water = worldcover.coverage(self.folder,area)
         if not set_precision(bounds,1e-7).covers(area):
@@ -114,7 +120,8 @@ def nearby(folder, conflicts):
         tags = node['tags']
         if tags.get('place') not in kinds or 'abandoned:place' in tags:
             continue
-        yield tags.get('name'),round(node['lon'],4),round(node['lat'],4)
+        if tags.get('name'):
+            yield tags['name'],round(node['lon'],4),round(node['lat'],4),tags.get('alt_name','')
 
 
 def compact_name(label):
@@ -128,12 +135,36 @@ def indonesian_names(label):
     return {compact_name(label),compact_name(stem)}
 
 
+def local_names(town, aliases, candidates):
+    name,x,y = town
+    # An older spelling can link two records even when neither uses it
+    # as the principal name. Match whole aliases, never fuzzy fragments.
+    keys = {compact_name(n) for n in [name,*aliases.split(',')] if n.strip()}
+    for label,u,v,others in candidates:
+        if max(abs(u-x),abs(v-y))>=.08:
+            continue
+        if any(compact_name(n) in keys for n in [label,*others.split(';')]):
+            yield label,u,v
+
+
+def local_spelling(name, label):
+    # A plain alias can identify a town without superseding its accents.
+    def letters(text):
+        return ''.join(c for c in unicodedata.normalize('NFD',compact_name(text))
+                       if not unicodedata.combining(c))
+    if compact_name(name)==compact_name(label):
+        return label if ' ' in label and ' ' not in name else name
+    if letters(name)==letters(label) and letters(label)==compact_name(label):
+        return name
+    return unicodedata.normalize('NFC',label)
+
+
 def replacement(town, candidates, regional, *, require_both=False):
     name,x,y = town
-    def matches(rows):
-        return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and compact_name(other)==compact_name(name)}
-
-    local,official = matches(candidates),matches(regional)
+    local = {(u,v) for _,u,v in candidates}
+    names = {compact_name(name),*(compact_name(label) for label,_,_ in candidates)}
+    official = {(u,v) for other,u,v in regional
+                if max(abs(u-x),abs(v-y))<.08 and compact_name(other) in names}
     if require_both and not (local and official):
         return
     choices = local or official
@@ -159,31 +190,29 @@ def check_positions(folder, samples, national_places=None):
     # uncertain name in the same stretch of water.
     # A seat can move only when the national survey and the local
     # settlement agree. Never move a reviewed or monument position.
-    eligible = {i:town for i,(town,role) in enumerate(samples)
+    eligible = {i:town for i,(town,role,aliases) in enumerate(samples)
                 if role!=Role.FIXED and (role!=Role.SEAT or national_places is not None)}
     water = WaterSurvey(folder,[Point(x,y) for _,x,y in eligible.values()])
-    conflicts = {i:town for i,town in eligible.items() if water.submerged(*town[1:])}
+    conflicts = {i:town for i,town in eligible.items() if water.submerged(*town[1:],for_search=True)}
     candidates = list(nearby(folder,conflicts.values())) if conflicts else []
     regional = []
     if conflicts and national_places:
         regional = list(national_places(folder,[(x,y) for name,x,y in conflicts.values()]))
     result = []
-    for i,(town,role) in enumerate(samples):
+    for i,(town,role,aliases) in enumerate(samples):
         if i in conflicts:
-            point = replacement(town,candidates,regional,require_both=role==Role.SEAT)
+            local = list(local_names(town,aliases,candidates))
+            point = replacement(town,local,regional,require_both=role==Role.SEAT)
             if point and water.dry(*point):
-                # A gazetteer may run the words together. Restore local
-                # spacing only at the matched point, keeping diacritics.
                 name = town[0]
-                spaced = {label for label,u,v in candidates if (u,v)==point and label
-                          and ' ' in label and compact_name(label)==compact_name(name)}
-                if ' ' not in name and len(spaced)==1:
-                    name, = spaced
+                labels = {label for label,u,v in local if (u,v)==point}
+                if len(labels)==1:
+                    name = local_spelling(name,labels.pop())
                 result.append([name,*point])
                 continue
-            if role==Role.OPTIONAL:
+            if role==Role.OPTIONAL and water.submerged(*town[1:]):
                 continue
-            print('Review populated place in water:',town)
+            print('Review settlement in water:',town)
         result.append(town)
     return result
 
