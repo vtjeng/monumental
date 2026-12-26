@@ -1,27 +1,6 @@
 """Reference geometry and shared checks for coastal transport routes."""
-from hashlib import sha256
-import json
-import subprocess
-
 from shapely import LineString
 from shapely.ops import nearest_points, substring
-
-
-def osm(folder, layer, clauses):
-    query = '[out:json][timeout:60][date:"2026-12-01T00:00:00Z"];'+clauses+'out geom;'
-    path = folder/(layer+'-'+sha256(query.encode()).hexdigest()[:12]+'.json')
-    if path.exists():
-        raw = path.read_bytes()
-    else:
-        raw = subprocess.check_output([
-            'curl','-fsSLG','--max-time','100','-A','Monumental-Atlas/1.0 (cartography verification)',
-            '--data-urlencode','data='+query,'https://overpass-api.de/api/interpreter'])
-    data = json.loads(raw)
-    if data.get('remark') or not data.get('elements'):
-        raise ValueError('Incomplete '+layer+' survey: '+str(data.get('remark')))
-    if not path.exists():
-        path.write_bytes(raw)
-    return data['elements']
 
 
 def terminus(line, track, sea, *, inland=.08, corridor=.02, tolerance=.003):

@@ -419,3 +419,50 @@ class WaterEdges(unittest.TestCase):
                  patch.object(water_edges,'masks',return_value=(None,Polygon())):
                 water_edges.plate_shores(None,group,[route],[],True)
             self.assertEqual(Polygon(group['india'][0]).contains(Point(50,104)),height==.11)
+
+    def test_shift_a_mouth_only_with_one_continuous_wet_course(self):
+        # The original tip is a kilometre inland on a more detailed
+        # coast. A measured river crosses the drawing upstream and
+        # follows the observed water to the new shoreline.
+        old = LineString([(-.04,0),(0,0)])
+        shore = LineString([(.01,-.1),(.01,.1)])
+        river = LineString([(-.04,-.001),(-.01,0),(.003,.002),(.0105,.002)])
+        def match(*ways,water=None,other=()):
+            return water_edges.surveyed_mouth(old,shore,ways,
+                river.buffer(.0004) if water is None else water,STRtree(other))
+        for course in (river,river.reverse()):
+            path,edge = match(course)
+            self.assertIn(path.coords[-1],edge.coords)
+            self.assertEqual(path.coords[0],old.coords[0])
+            self.assertTrue(river.buffer(.0004).covers(LineString(path.coords[1:])))
+        self.assertIsNone(match(river,river))
+        self.assertIsNone(match(river,water=box(-.1,-.1,0,.1)))
+        self.assertIsNone(match(river,other=[LineString([(-.005,0),(-.005,.01)])]))
+        self.assertIsNone(match(LineString([(-.04,.0001),(.012,.001)])))
+
+    def test_a_rounded_tip_just_inland_can_reach_the_revised_shore(self):
+        # The chart stores millidegrees. The survey gives degrees.
+        # Keep both the terminal vertex and the original junction precision.
+        old = [(0,0),(-23.1234,0),(-40,0)]
+        previous = LineString([(.0004,-.1),(.0004,.1)])
+        shore = LineString([(.01,-.1),(.01,.1)])
+        river = LineString([(-.04,-.001),(-.01,0),(.003,.002),(.0105,.002)])
+        data = [{'geometry':[dict(lon=x,lat=y) for x,y in river.coords]}]
+        with patch('openstreetmap.fetch',return_value=data), \
+             patch('worldcover.window',return_value=(None,river.buffer(.0004))):
+            edge,original,new = water_edges.plate_outlet(None,[old],0,previous,shore,box(.0004,-.1,.01,.1))
+        self.assertEqual(new[-2:],old[-2:])
+        self.assertEqual(new[0],(10,2))
+        self.assertIn(new[0],[(round(x*10000)/10,round(y*10000)/10) for x,y in edge.coords])
+        self.assertIs(original,old)
+
+    def test_rounding_at_a_bend_cannot_allow_a_second_mouth(self):
+        # The rounded bend cuts across the shore and returns just
+        # before the final contact. Keep only the first intersection.
+        course = [(-20,0),(.1,.8),(-.3,.9),(0,1)]
+        shore = LineString([(0,-.01),(0,.001),(0,.01)])
+        edge,points = water_edges.first_contact(course,shore)
+        self.assertEqual(points,[(-20,0),(0,.8)])
+        self.assertIn((0,.0008),edge.coords)
+        course[1] = (.1,-5)
+        self.assertIsNone(water_edges.first_contact(course,shore))

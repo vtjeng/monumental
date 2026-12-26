@@ -4,6 +4,7 @@ from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_p
 from shapely.ops import substring
 
 import coastal_sections as sections
+import openstreetmap
 import survey
 import transport
 
@@ -19,7 +20,9 @@ def main_tracks(folder, gaps, approaches):
         bounds = ','.join(f'{p:.2f}' for p in (y,x,v,u))
         clauses.append(f'node["railway"="station"]({bounds});')
         clauses.append(f'way["railway"="rail"][!"service"]({bounds});')
-    data = transport.osm(folder,'rail','('+''.join(sorted(clauses))+');')
+    data = openstreetmap.fetch(folder,'rail','('+''.join(sorted(clauses))+');')
+    if not data:
+        raise ValueError('No railway coverage for the requested corridors')
     # Merge only unbranched sections. Never change tracks at a fork.
     lines = MultiLineString([[(p['lon'],p['lat']) for p in way['geometry']]
                              for way in data if way['type']=='way'])

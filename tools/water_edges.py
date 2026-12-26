@@ -7,6 +7,7 @@ from shapely import (LineString, Point, Polygon, STRtree, build_area, get_parts,
                      linestrings, make_valid, node, union_all)
 from shapely.ops import substring
 
+import openstreetmap
 import big_rivers
 import coastal_sections as sections
 import survey
@@ -699,6 +700,106 @@ def bridged_island(spur, shore, land, routes, tips, home):
         return island
 
 
+def surveyed_mouth(old, shore, ways, water, others):
+    """Follow one observed river from an upstream tie to the revised shore."""
+    tip = Point(old.coords[-1])
+    options = []
+    for way in ways:
+        hit = shore.intersection(way)
+        if not isinstance(hit,Point) or hit.is_empty or hit.distance(tip)>.02:
+            continue
+        if Point(way.coords[0]).distance(hit)<.002:
+            way = way.reverse()
+        end = way.project(hit)
+        if way.length-end>.002:
+            continue
+        ties = [p for p in get_parts(old.intersection(way)) if isinstance(p,Point) and not p.is_empty]
+        for tie in sorted(ties,key=old.project,reverse=True):
+            a,b = old.project(tie),way.project(tie)
+            if a<.02 or not .005<old.length-a<.04 or not .005<end-b<.05:
+                continue
+            # A nearby distributary can also reach this coast. Verify
+            # agreement upstream and observed water along the new course.
+            if substring(old,a-.02,a).difference(way.buffer(.002)).length>.003:
+                continue
+            tail = substring(way,b,end).simplify(.0001)
+            if tail.intersection(water).length<.8*tail.length:
+                continue
+            if any(len(others.query(p,predicate='intersects'))
+                   for p in (tail,substring(old,a,old.length))):
+                continue
+            path = LineString([*substring(old,0,a).coords[:-1],*tail.coords])
+            at = shore.project(hit)
+            if not 0<at<shore.length or not path.is_simple:
+                continue
+            edge = LineString([*substring(shore,0,at).coords[:-1],tail.coords[-1],
+                               *substring(shore,at,shore.length).coords[1:]])
+            if isinstance(path.intersection(edge),Point):
+                options.append((path,edge))
+                break
+    if len(options)==1:
+        return options[0]
+
+
+def first_contact(points, edge):
+    # Rounding the two drawings to the plate grid can put a bend just
+    # offshore. Stop at the first contact within the mouth, and reject
+    # earlier crossings rather than cutting off an upstream reach.
+    river = LineString(points)
+    shore = LineString([(round(x*10000)/10,round(y*10000)/10) for x,y in edge.coords])
+    hits = get_parts(river.intersection(shore))
+    if not len(hits) or not all(isinstance(p,Point) for p in hits):
+        return
+    hit = min(hits,key=river.project)
+    a,b = river.project(hit),shore.project(hit)
+    if river.length-a>2 or not 0<b<shore.length:
+        return
+    if len(hits)>1:
+        tip = (round(hit.x,1),round(hit.y,1))
+        points = [*substring(river,0,a).coords[:-1],tip]
+        coords = [*substring(shore,0,b).coords[:-1],tip,*substring(shore,b,shore.length).coords[1:]]
+        shore = LineString(coords)
+        river = LineString(points)
+        edge = LineString([(x/1000,y/1000) for x,y in coords])
+    if (river.is_simple and shore.is_simple and
+            river.intersection(shore).equals(Point(points[-1]))):
+        return edge,points
+
+
+def plate_outlet(folder, rivers, index, old_shore, shore, added):
+    # Endpoints in the spatial index are stored in start/end order.
+    i,end = divmod(index,2)
+    points = rivers[i] if end else rivers[i][::-1]
+    line = LineString([(x/1000,y/1000) for x,y in points])
+    tip = Point(line.coords[-1])
+    # The original river can stop just inside the rounded shore.
+    if (added.distance(tip)>.001 or tip.distance(old_shore)>.001
+            or tip.distance(shore)>.02 or line.length<.025):
+        return
+    x,y = round(tip.x,2),round(tip.y,2)
+    bounds = ','.join(f'{v:.2f}' for v in (y-.1,x-.1,y+.1,x+.1))
+    data = openstreetmap.fetch(folder,'river',f'way["waterway"="river"]({bounds});')
+    ways = [LineString([(p['lon'],p['lat']) for p in r['geometry']]) for r in data]
+    others = STRtree([LineString([(x/1000,y/1000) for x,y in r])
+                      for j,r in enumerate(rivers) if i!=j and len(r)>1])
+    _,water = worldcover.window(folder,x,y)
+    match = surveyed_mouth(line,shore,ways,water,others)
+    if match:
+        path,edge = match
+        if path.intersection(added).length<.005:
+            return
+        updated = [(round(u*10000)/10,round(v*10000)/10) for u,v in path.coords]
+        # Preserve the original precision at upstream confluences.
+        for j,(before,after) in enumerate(zip(line.coords,path.coords)):
+            if before!=after:
+                break
+            updated[j] = points[j]
+        contact = first_contact(updated,edge)
+        if contact:
+            edge,updated = contact
+            return edge,rivers[i],updated if end else updated[::-1]
+
+
 def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
@@ -782,8 +883,6 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
                 old = substring(shore,u,v)
                 delta = Polygon([*arc.coords,*list(old.coords)[-2:0:-1]])
                 edits = edits.symmetric_difference(build_area(node(delta.boundary)))
-            if len(tips.query(edits,predicate='dwithin',distance=.001)):
-                continue
             # A railway across a real channel can gain a short bridge.
             # Require a net improvement on every affected route.
             removed = edits.difference(mask)
@@ -795,7 +894,15 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
             # islands between its arms. Keep the enclosed land too.
             islands = [p for p in get_parts(mask) if p.area>.000001 and edits.contains(p)
                        and len(home.query(p,predicate='within'))==1]
-            splice_plate(group,arcs,islands)
+            contacts = tips.query(edits,predicate='dwithin',distance=.001)
+            if not len(contacts):
+                splice_plate(group,arcs,islands)
+            elif len(contacts)==1 and len(arcs)==1 and not islands:
+                change = plate_outlet(folder,rivers,contacts[0],shore,arcs[0],added)
+                if change:
+                    edge,river,updated = change
+                    if splice_plate(group,[edge],[]):
+                        river[:] = updated
 
 
 def splice_plate(group,arcs,islands):
@@ -833,3 +940,4 @@ def splice_plate(group,arcs,islands):
     for layer,i,ring in changes:
         layer[i] = ring
         layer.extend(coords(p.exterior.simplify(.00015)) for p in islands)
+    return True

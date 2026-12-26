@@ -5,6 +5,7 @@ from shapely import (LineString, MultiLineString, Point, STRtree, get_parts,
                      line_merge, union_all)
 from shapely.ops import substring
 
+import openstreetmap
 import survey
 import transport
 
@@ -12,7 +13,7 @@ import transport
 def crossings(folder, island):
     x,y,u,v = island.buffer(.5).bounds
     bounds = ','.join(f'{p:.2f}' for p in (y,x,v,u))
-    ways = transport.osm(folder,'highway',
+    ways = openstreetmap.fetch(folder,'highway',
                          f'way["highway"~"^(motorway|trunk|primary|secondary)$"]({bounds});')
     roads,bridges = defaultdict(list),defaultdict(list)
     for way in ways:
