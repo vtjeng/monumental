@@ -365,6 +365,9 @@ print('Offshore ends retraced along BIG rivers:',retraced)
 # An inland confluence can lie in what the coarse coast treats as sea.
 print('Estuaries restored:',estuaries.restore(root,out,scales,fixed,anchors,STRtree(road_paths)))
 contacts = river_gaps.bank_contacts(out[1],out[6])
+barriers = STRtree([*(p for p,_ in places),*road_paths,*routes.geometries,*river_gaps.drawing(out[2]+out[4]).geometries])
+if estuaries.realign(root,out,bank_islands,contacts,fixed,barriers):
+    contacts = river_gaps.bank_contacts(out[1],out[6])
 fixed.update(contacts)
 final_reveals(out,scales)
 pins = junctions(out[2::2]) | mouths | links

@@ -1,7 +1,9 @@
 """Replace broad inlets with surveyed riverbanks and their tributaries."""
+from collections import defaultdict
 from itertools import groupby
 
-from shapely import LineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_parts,
+                     line_merge, set_precision, union_all)
 from shapely.ops import substring
 
 import big_coast
@@ -186,3 +188,119 @@ def restore(folder, groups, scales, fixed, anchors, roads):
             if j in restored:
                 break
     return len(restored)
+
+
+def shared_mouths(shores, banks, contacts):
+    """Find continuous stretches drawn as both coastline and riverbank."""
+    def edges(ring):
+        for a,b in zip(ring,ring[1:]):
+            if a in contacts and b in contacts and a!=b:
+                yield (a,b) if a<b else (b,a)
+
+    bank_at = {edge:k for k,ring in enumerate(banks) for edge in edges(ring)}
+    for i,ring in enumerate(shores):
+        shared = defaultdict(list)
+        for edge in edges(ring):
+            if edge in bank_at:
+                shared[bank_at[edge]].append([(x/1e5,y/1e5) for x,y in edge])
+        for k,parts in shared.items():
+            mouth = line_merge(MultiLineString(parts))
+            # One opening at least a kilometre long. Leave intertwined
+            # arms of deltas alone when the same pair meets more than once.
+            if isinstance(mouth,LineString) and mouth.length>.01:
+                yield i,k,mouth
+
+
+def surveyed_opening(island, bank, mouth, sea, pins):
+    """Use the national coast from the last crossing before the seam to the next after it."""
+    shore = island.exterior
+    a,b = sorted(shore.project(Point(v)) for v in (mouth.coords[0],mouth.coords[-1]))
+    if abs(b-a-mouth.length)>1e-7:
+        return
+    # The replacement can cross the obsolete seam many times. A single
+    # continuous survey must cover it all and cut across both banks.
+    for j in sorted(sea.query(mouth,predicate='intersects')):
+        line = sea.geometries[j]
+        if line.length<mouth.length:
+            continue
+        spans = [(u,v) for u,v,_ in coast.crossings(shore,STRtree([line]))
+                 if v>a+1e-8 and u<b-1e-8]
+        if not spans:
+            continue
+        u,v = min(x for x,_ in spans),max(y for _,y in spans)
+        if u>a or v<b or v-u>2*mouth.length or v>shore.length:
+            continue
+        arc = substring(line,line.project(shore.interpolate(u)),line.project(shore.interpolate(v)))
+        if not isinstance(arc,LineString) or arc.length>3*mouth.length:
+            continue
+        fit = coast.fit(shore,[(0,arc.simplify(.00015),v-u)],pins.intersection(coast.grid(shore)),STRtree([]))
+        if not fit:
+            continue
+        proposed = coast.polygon(fit[0])
+        kept = max(get_parts(bank.intersection(proposed)),key=lambda p:p.area,default=None)
+        if not isinstance(kept,Polygon) or kept.area<bank.area/2 or kept.interiors:
+            continue
+        outline = coast.grid(kept.exterior)
+        if not pins.intersection(coast.grid(bank.exterior)).issubset(outline):
+            continue
+        # Round the intersection on both outlines together, including
+        # any point in the interior of a straight coastal segment.
+        edge = fit[0]
+        river_gaps.bank_contacts([edge],[outline])
+        proposed = coast.polygon(edge)
+        kept = coast.polygon(outline)
+        if not proposed.is_valid or not kept.is_valid or not proposed.covers(kept):
+            continue
+        cut = line_merge(kept.boundary.intersection(proposed.boundary))
+        if isinstance(cut,LineString) and .0002<cut.length<mouth.length/2:
+            yield proposed,kept
+
+
+def realign(folder, groups, holes, contacts, fixed, obstacles):
+    """Replace a seam along a bank with a short opening across the channel."""
+    shores,banks = groups[1],groups[6]
+    sea = STRtree(big_coast.coastlines(folder))
+    count = 0
+    for i,k,mouth in list(shared_mouths(shores,banks,contacts)):
+        island,bank = coast.polygon(shores[i]),coast.polygon(banks[k])
+        for proposed,kept in surveyed_opening(island,bank,mouth,sea,fixed):
+            # Reclassifying river as sea changes neither the wet nor the
+            # dry area. Check the actual changes after subtracting both.
+            change = island.symmetric_difference(proposed).union(bank.difference(kept))
+            if len(obstacles.query(change,predicate='intersects')):
+                continue
+            if any(not kept.contains_properly(Polygon([(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])]))
+                   for h in holes.get(k,[])):
+                continue
+            others = STRtree([coast.polygon(r) for r in groups[0]+shores+banks
+                              if r is not shores[i] and r is not banks[k]])
+            if len(others.query(change,predicate='intersects')):
+                continue
+            # A broader inlet can reveal islands previously omitted at
+            # sea. Only accept closed survey rings inside the revised bay.
+            islets = []
+            for j in sorted(sea.query(change.envelope)):
+                q = sea.geometries[j]
+                if not q.is_ring or not change.envelope.contains(q):
+                    continue
+                part = coast.polygon(coast.grid(q.simplify(.0001)))
+                if (part.is_valid and part.disjoint(proposed)
+                        and not any(len(index.query(part,predicate='intersects')) for index in (others,obstacles))
+                        and all(part.disjoint(p) for p in islets)):
+                    islets.append(part if not part.exterior.is_ccw else part.reverse())
+            before = island.difference(bank)
+            after = proposed.difference(kept).union(union_all(islets))
+            dry = after.difference(before)
+            wet = before.difference(after)
+            if not dry.area or not wet.area:
+                continue
+            bounds,water = worldcover.coverage(folder,dry.union(wet))
+            if (wet.difference(bounds).area>1e-10 or wet.intersection(water).area<.85*wet.area
+                    or not all(worldcover.supports_land(p,after,bounds,water) for p in [dry,*islets])):
+                continue
+            shores[i] = coast.grid(proposed.exterior)
+            banks[k] = coast.grid(kept.exterior)
+            shores.extend(coast.grid(p.exterior) for p in islets)
+            count += 1
+            break
+    return count

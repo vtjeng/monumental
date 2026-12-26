@@ -80,3 +80,45 @@ class Estuary(unittest.TestCase):
         deck = LineString([(.479,.32),(.501,.32)])
         self.assertFalse(self.restore(routes=[road]))
         self.assertEqual(self.restore(routes=[road],decks=[deck]),1)
+
+
+class LongMouth(unittest.TestCase):
+    # The coast follows the northern bank instead of crossing the
+    # channel. The independent survey crosses the river farther inland.
+    shore = Polygon([(-.5,-.3),(.4,-.3),(.4,0),(.2,.025),(0,.025),
+                     (0,.065),(.4,.065),(.4,.3),(-.5,.3)])
+    river = Polygon([(-.35,0),(.2,0),(.2,.025),(0,.025),(-.35,.025)])
+    survey = LineString([(.07,.06),(.03,.07),(-.02,.06),(-.02,.025),
+                         (-.02,0),(.10,.03),(.2,-.01),(.25,.04)])
+    islet = box(.055,.042,.065,.052)
+
+    def run_fit(self, *, reverse=False, pins=(), barriers=(), permanent=True, holes=None):
+        edge = self.survey.reverse() if reverse else self.survey
+        shore = coast.grid(self.shore.exterior)
+        bank = coast.grid(self.river.exterior)
+        groups = [[],[shore],[],[],[],[],[bank]]
+        contacts = river_gaps.bank_contacts(groups[1],groups[6])
+        wet = Polygon([*self.survey.coords,(.35,.04),(.35,.06)]).difference(self.islet)
+        with patch('big_coast.coastlines',return_value=[edge,self.islet.exterior]), \
+             patch('worldcover.coverage',return_value=(box(-1,-1,1,1),wet if permanent else Polygon())):
+            n = estuaries.realign(None,groups,holes or {},contacts,set(pins),STRtree(barriers))
+        if n:
+            self.assertEqual(len(groups[1]),2)
+            self.assertTrue(self.islet.equals(coast.polygon(groups[1][1])))
+            revised = coast.polygon(groups[6][0])
+            self.assertTrue(revised.equals(box(-.35,0,-.02,.025)))
+            self.assertTrue(coast.polygon(groups[1][0]).covers(revised))
+        else:
+            self.assertEqual(groups[1],[shore])
+            self.assertEqual(groups[6],[bank])
+        return n
+
+    def test_shorten_opening_and_recover_surveyed_island(self):
+        for reverse in (False,True):
+            self.assertEqual(self.run_fit(reverse=reverse),1)
+
+    def test_leave_conflicting_surveys_for_review(self):
+        self.assertFalse(self.run_fit(permanent=False))
+        self.assertFalse(self.run_fit(pins=[(20000,2500)]))
+        self.assertFalse(self.run_fit(barriers=[LineString([(-.15,.04),(.01,.04)])]))
+        self.assertFalse(self.run_fit(holes={0:[[500,-500,1000,-500,1000,-1500,500,-500]]}))
