@@ -295,10 +295,9 @@ survey.trim_outlets(out[1], reaches_drawn, fixed, sections)
 fixed.update(mouths)
 shown = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.complete_outlets(out[1],out[6],shown,fixed)
-protected = fixed | set(survey.endpoints(reaches_drawn))
 anchors = survey.chart_points(sites)
 water_edges.refine_banks(root,out[6],bank_islands,road_lines+drawing,
-                         anchors[0],protected,'--cached-alternatives' in sys.argv)
+                         anchors[0],fixed,'--cached-alternatives' in sys.argv,reaches_drawn)
 # Independent rounding of a common mouth can leave the coastal vertex
 # one grid step away. Keep the pen from rounding off that contact.
 near_tips = {(x+dx,y+dy) for x,y in survey.endpoints(shown)

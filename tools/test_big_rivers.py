@@ -53,6 +53,17 @@ class RiverSurvey(unittest.TestCase):
         self.assertIsNone(self.match(approach,LineString(lower),fork))
         self.assertIsNone(self.match(approach,LineString([(.5,.003),(.51,.001)])))
 
+    def test_distant_confluence_needs_upstream_agreement(self):
+        # Both surveys cross the river near its outlet and follow
+        # the approach. Only one agrees across the preceding valley.
+        body = box(.014,-.03,.03,.03)
+        river = LineString([(-.2,0),(0,0)])
+        def join(source):
+            way = LineString([source,(-.02,0),(-.01,.0005),(.015,.004)])
+            return big_rivers.inland_course(river,STRtree([way]),body)
+        self.assertIsNotNone(join((-.2,-.002)))
+        self.assertIsNone(join((-.2,-.035)))
+
     def test_follow_a_unique_upstream_match_past_a_displaced_last_bend(self):
         # The last kilometre of the old chart went straight to a side
         # channel. The main survey agrees over the preceding four.

@@ -136,6 +136,44 @@ class WaterEdges(unittest.TestCase):
         wide = [(0,0),(100,0),(100,32),(32,32),(32,100),(0,100),(0,0)]
         self.assertFalse(list(water_edges.bank_bends(wide)))
 
+    def test_reconnect_a_single_inlet_along_the_surveyed_approach(self):
+        # An old lake reaches the river at x=0. Its surveyed bank is
+        # 500 chart units farther east. A source confirms the last bend.
+        earlier = sections.grid(box(0,-.05,.04,.05).exterior)
+        revised = box(.005,-.05,.04,.05)
+        inlet = [(-5000,0),(-2000,0),(0,0)]
+        course = LineString([(-.04,.001),(-.015,0),(-.002,-.001),(.006,.002)])
+        rival = LineString([(-.04,-.001),(-.015,0),(-.002,.001),(.006,-.002)])
+        def attempt(sources,extra=()):
+            rings = [earlier.copy()]
+            rivers = [inlet.copy(),*extra]
+            pending = {0:(sections.grid(revised.exterior),revised,{(0,0)})}
+            with patch('big_rivers.windows',return_value={}), \
+                 patch('big_rivers.network',return_value=sources):
+                water_edges.reconnect_banks(None,rings,rivers,pending,set())
+            return rings[0],rivers[0]
+
+        for source in (course,course.reverse()):
+            shore,line = attempt([source])
+            self.assertIn(line[-1],shore)
+            self.assertEqual(line[-1][0],500)
+            self.assertIn((-200,-100),line)
+            self.assertEqual(line[:2],inlet[:2])
+        # A short shore reach can continue the same stem.
+        stub = [(0,0),(0,20)]
+        with patch('big_rivers.windows',return_value={}), \
+             patch('big_rivers.network',return_value=[course]):
+            rings,rivers = [earlier.copy()],[inlet.copy(),stub.copy()]
+            pending = {0:(sections.grid(revised.exterior),revised,set(stub))}
+            water_edges.reconnect_banks(None,rings,rivers,pending,set())
+            self.assertEqual(rivers[0][-1],rivers[1][0])
+            self.assertIn(rivers[1][-1],rings[0])
+        crossing = LineString([(-.015,.04),(-.015,0),(.006,-.03)])
+        for sources,extra in [([],[]),([crossing],[]),([course,rival],[]),
+                              ([course],[[(0,0),(0,500)]]),
+                              ([course],[[(-900,500),(-900,-500)]])]:
+            self.assertEqual(attempt(sources,extra),(earlier,inlet))
+
     def test_move_both_banks_and_keep_true_crossings(self):
         # A road follows the old channel for 2 km. The second survey
         # places the channel just east of the road.

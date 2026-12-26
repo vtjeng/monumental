@@ -124,27 +124,29 @@ def surveyed_banks(index, gap):
     return zone,water,banks,islands
 
 
-def refine_banks(folder, rings, islands, routes, land, protected, cached):
+def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=()):
     """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
     missing = set()
+    ends = survey.endpoints(rivers)
+    protected = fixed | ends.keys()
+
+    def crossings(body):
+        links = roads.geometries[roads.query(body,predicate='intersects')]
+        return sorted((p for road in links for p in get_parts(road.intersection(body))
+                       if p.length>.009),key=lambda p:-p.length)
+
     targets = []
     for i,ring in enumerate(rings):
         holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
         body = Polygon(sections.polygon(ring).exterior,holes)
-        if not body.is_valid:
-            continue
-        links = roads.geometries[roads.query(body,predicate='intersects')]
-        gaps = [p for road in links for p in get_parts(road.intersection(body)) if p.length>.009]
-        if gaps:
-            targets.append((i,body,sorted(gaps,key=lambda p:-p.length)))
+        if body.is_valid and (gaps:=crossings(body)):
+            targets.append((i,body,gaps))
     banks = big_rivers.banks(folder,[p for _,_,gaps in targets for p in gaps])
-    for i,body,gaps in targets:
-        pins = protected.intersection(rings[i])
+
+    def options(gaps):
         for national in (False,True):
             for gap in gaps:
-                if gap.intersection(body).length<.009:
-                    continue
                 if national:
                     bounds,water,channel,shoals = surveyed_banks(banks,gap)
                     if channel.is_empty or water.intersection(gap).length>.0005:
@@ -158,11 +160,87 @@ def refine_banks(folder, rings, islands, routes, land, protected, cached):
                     if water.is_empty or water.intersects(gap):
                         continue
                     channel,shoals = water,[]
-                best = better_banks(body,gap,water,bounds,channel,shoals,pins,land,roads)
-                if best:
-                    rings[i],body = best
+                yield gap,water,bounds,channel,shoals
+
+    pending = {}
+    for i,body,gaps in targets:
+        pins = protected.intersection(rings[i])
+        for gap,*source in options(gaps):
+            if gap.intersection(body).length<.009:
+                continue
+            best = better_banks(body,gap,*source,pins,land,roads)
+            if best:
+                rings[i],body = best
+        # Recheck the remaining crossings. An earlier edit may have
+        # exposed a shorter approach that ends at a tributary.
+        if pins.intersection(ends):
+            for gap,*source in options(crossings(body)):
+                best = better_banks(body,gap,*source,pins.difference(ends),land,roads)
+                if best and (lost:=pins.difference(best[0])):
+                    pending[i] = (*best,lost)
+                    break
+    reconnect_banks(folder,rings,rivers,pending,fixed)
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
+
+
+def reconnect_banks(folder, rings, rivers, pending, fixed):
+    """Move a bank and its tributary together or leave both intact."""
+    if not pending:
+        return
+    locations = [(round(x/1e5,2),round(y/1e5,2)) for _,_,lost in pending.values() for x,y in lost]
+    network = STRtree(list(big_rivers.network(big_rivers.windows(folder,locations,(566,673)))))
+    lines = STRtree([LineString(q) for q in rivers])
+    ends = survey.endpoints(rivers)
+    added = []
+    for i,(ring,body,lost) in pending.items():
+        # A short terminal reach can lie along the old shore. Preserve
+        # its join with the incoming line. Never move a fork.
+        incoming = [(q,end) for p in lost for q,end in ends[p] if q[-1-end] not in lost]
+        if len(incoming)!=1:
+            continue
+        q,end = incoming[0]
+        tip = q[end]
+        stub = None
+        if len(lost)>1:
+            other = list(lost-{tip})
+            if len(other)!=1 or len(ends[other[0]])!=1 or len(ends[tip])!=2:
+                continue
+            stub,far = ends[other[0]][0]
+            if len(stub)!=2 or stub[-1-far]!=tip or dist(*stub)>100:
+                continue
+        old = q if end else q[::-1]
+        line = LineString([(x/1e5,y/1e5) for x,y in old])
+        change = big_rivers.inland_course(line,network,body)
+        if not change:
+            continue
+        result,tail = change
+        updated = sections.grid(result)
+        if not fixed.intersection(q[1:-1]).issubset(updated):
+            continue
+        contact = Point(tail.coords[-1])
+        updated[-1] = survey.pin(ring,Point(contact.x*1e5,contact.y*1e5),set())
+        revised = Polygon(sections.polygon(ring).exterior,body.interiors)
+        if not revised.is_valid or revised.intersection(LineString(
+                [(x/1e5,y/1e5) for x,y in updated])).length:
+            continue
+        # Check both the removed path and the new one for other
+        # tributaries, including joins between stored vertices.
+        old_tail = substring(line,line.project(Point(tail.coords[0])),line.length)
+        paths = [LineString(sections.grid(p)) for p in (old_tail,tail)]
+        if (not LineString(updated).is_simple or len(set(updated))!=len(updated)
+                or any(rivers[j] is not q and rivers[j] is not stub
+                       for p in paths for j in lines.query(p,predicate='intersects'))
+                or any(paths[1].intersects(p) for p in added)):
+            continue
+        added.append(paths[1])
+        rings[i] = ring
+        fixed.add(updated[-1])
+        if stub:
+            stub[:] = updated[-2:] if far else updated[-2:][::-1]
+            updated.pop()
+            fixed.add(updated[-1])
+        q[:] = updated if end else updated[::-1]
 
 
 def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):

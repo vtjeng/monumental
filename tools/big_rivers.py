@@ -191,6 +191,65 @@ def match(line, survey, sea, banks):
         return candidates[0][1:]
 
 
+def same_approach(line, at, reach, next_part, network):
+    # Compare the next kilometre and the preceding half-kilometre.
+    # At a confluence the latter can be a different survey record.
+    if at<.005:
+        return False
+    errors = [line.interpolate(at+k/1000).distance(next_part.interpolate(k/1000))
+              for k in range(1,11)]
+    if max(errors)>.004 or sum(errors)/len(errors)>.0015:
+        return False
+    upstream = [line.interpolate(at-k/1000) for k in range(1,6)]
+    for j in network.query(line.interpolate(at),predicate='dwithin',distance=.0005):
+        feeder = network.geometries[j]
+        if feeder.distance(reach)<.00001 and all(feeder.distance(p)<.002 for p in upstream):
+            return True
+    return False
+
+
+def inland_course(line, network, body):
+    """Follow one confirmed approach through to a revised lake or riverbank."""
+    tip = Point(line.coords[-1])
+    matches = []
+    for j in network.query(tip,predicate='dwithin',distance=.02):
+        reach = network.geometries[j]
+        for way in (reach,reach.reverse()):
+            mouth = Point(way.coords[-1])
+            if tip.distance(mouth)>.02 or not body.covers(mouth):
+                continue
+            # A distant mouth needs corroboration well upstream. The
+            # same reach must follow ten kilometres of the old river.
+            if tip.distance(mouth)>.01:
+                if line.length<.12:
+                    continue
+                samples = line_interpolate_point(line,[-k/1000 for k in range(20,121)])
+                errors = distance(samples,way)
+                if (errors.mean()>.003 or max(errors)>.006
+                        or way.project(samples[0])-way.project(samples[-1])<.06):
+                    continue
+            tail = outlet(way,body.exterior)
+            if not isinstance(tail,LineString):
+                continue
+            # Keep the existing course up to a real survey intersection.
+            ties = [p for p in get_parts(tail.intersection(line))
+                    if isinstance(p,Point) and not p.is_empty]
+            for tie in sorted(ties,key=line.project,reverse=True):
+                a,b = line.project(tie),tail.project(tie)
+                trim = line.length-a
+                if not .01<=trim<=.05 or not .01<=tail.length-b<=3*trim:
+                    continue
+                approach = substring(tail,b,tail.length)
+                if not same_approach(line,a,reach,approach,network):
+                    continue
+                change = splice(line,trim,approach)
+                if change:
+                    matches.append(change)
+                    break
+    if len(matches)==1:
+        return matches[0]
+
+
 def join_seams(line, sea):
     """Bridge only unambiguous endpoint rounding errors within one chart unit."""
     if line.is_closed:
