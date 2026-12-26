@@ -3,9 +3,10 @@ from itertools import accumulate, pairwise
 
 import numpy as np
 from shapely import (LineString, Point, Polygon, STRtree, get_parts, line_locate_point, line_merge,
-                     make_valid, union_all)
+                     make_valid, set_precision, union_all)
 from shapely.ops import split, substring
 
+import fort_islands
 import river_gaps
 import survey
 import water_edges
@@ -209,30 +210,66 @@ def coastal_places(folder, group, sites, radar, names, sources, protected):
             changed.append(gain)
 
 
+def islet_ring(body, site):
+    def error(shape):
+        if not shape.is_valid or not shape.contains(site):
+            return float('inf')
+        return body.symmetric_difference(shape).area
+
+    def plate(shape):
+        return [(round(x*10000)/10,round(y*10000)/10) for x,y in shape.exterior.coords]
+
+    limit = .04*body.area
+    ring = plate(body.simplify(.00015))
+    if error(Polygon([(x/1000,y/1000) for x,y in ring]))<=limit:
+        return ring
+
+    # At the scale of a bastion, rounding a simplified shore can lose
+    # the entire projection. Round the survey first, then remove a bend
+    # only if the new edge agrees at least as well with the source.
+    rounded = set_precision(body,.0001)
+    if rounded.is_empty or not isinstance(rounded,Polygon) or rounded.interiors:
+        return
+    points = list(rounded.exterior.coords)[:-1]
+    best = error(Polygon(points))
+    for i in range(len(points)-1,-1,-1):
+        if len(points)==3:
+            break
+        shorter = points[:i]+points[i+1:]
+        score = error(Polygon(shorter))
+        if score<=best:
+            points,best = shorter,score
+    if best<=limit:
+        return plate(Polygon(points))
+
+
 def offshore_islands(group, candidates, borders, changes, chart, protected):
     """Keep the channel around a detached settlement and verify state ownership."""
     if not candidates:
         return
     names = [name for name,parts in borders.items() for _ in parts]
     states = STRtree([p for parts in borders.values() for p in parts])
-    for body,site in candidates:
+    for body,site,verified in candidates:
         if any(body.intersects(other) for other in changes):
             continue
         # Preserve the same rounded survey ring in all three layers.
-        ring = [(round(x*10000)/10,round(y*10000)/10)
-                for x,y in body.exterior.simplify(.00015).coords]
+        ring = islet_ring(body,site)
+        if not ring:
+            continue
         shape = Polygon(ring)
-        if not shape.is_valid:
-            continue
         owners = states.query(shape,predicate='intersects')
-        if len(owners)!=1 or not states.geometries[owners[0]].covers(shape):
+        if len(owners)==1 and states.geometries[owners[0]].covers(shape):
+            state = names[owners[0]]
+            if verified and verified!=state:
+                continue
+        elif not len(owners) and verified:
+            state = verified
+        else:
             continue
-        state = names[owners[0]]
         if state not in group['states']:
             continue
         island = Polygon([(x/1000,y/1000) for x,y in ring])
-        if (not island.contains(site) or island.symmetric_difference(body).area>.04*body.area
-                or any(len(index.query(island,predicate='intersects')) for index in (chart,protected))
+        if (any(len(index.query(island,predicate='intersects')) for index in (chart,protected))
                 or any(island.intersects(other) for other in changes)):
             continue
         for layer in (group['coast'],group['india'],group['states'][state]):
@@ -240,7 +277,7 @@ def offshore_islands(group, candidates, borders, changes, chart, protected):
         changes.append(island)
 
 
-def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=()):
+def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), forts=()):
     """Update the Indian coast, national outline and state together."""
     def outlines(key):
         return [Polygon([(x/1000,y/1000) for x,y in ring]) for ring in group[key] if len(ring)>3]
@@ -264,7 +301,16 @@ def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=()):
             changed.append(patch)
         else:
             deferred.append(arc)
-    offshore_islands(group,islands,borders,changed,chart,STRtree(barriers))
+    candidates = [(body,site,None) for body,site in islands]
+    for name,x,y in forts:
+        site = Point(x,y)
+        if len(chart.query(site,predicate='dwithin',distance=.0002)):
+            continue
+        fort = fort_islands.outline(folder,name,x,y)
+        if fort:
+            state,body = fort
+            candidates.append((body,site,state))
+    offshore_islands(group,candidates,borders,changed,chart,STRtree(barriers))
     return deferred
 
 

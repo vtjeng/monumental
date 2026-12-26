@@ -38,7 +38,7 @@ const landmarks=[
 ["Kansa Fort",72.9328,18.3222,"fort"],
 ["Kambākamdurgam",79.85,13.5667,"fort"],
 ["Jūba",83.4167,23.7,"fort"],
-["Janjīra Fort",73.0833,17.8333,"fort"],
+["Janjīra Fort",72.9648,18.2998,"fort"],
 ["Hinglājgarh",75.7876,24.669,"fort"],
 ["Fort Govindgarh",74.8607,31.6273,"fort"],
 ["Golconda Fort",78.4019,17.3828,"fort"],

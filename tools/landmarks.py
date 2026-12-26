@@ -7,6 +7,8 @@ import sys
 import unicodedata
 import zipfile
 
+import fort_islands
+
 # Use point symbols only. The gazetteer gives no outline for a wood or lake.
 kinds = {'FT': 'fort', 'FLLS': 'falls', 'LK': 'lake', 'RSV': 'lake',
          'FRST': 'wood', 'RESF': 'wood', 'MRSH': 'marsh', 'MT': 'mountain'}
@@ -39,12 +41,12 @@ def candidates(archive):
                 yield code, int(fields[0]), name, x, y
 
 
-def select(archive):
+def select(rows):
     grid = defaultdict(list)
     # Give forts and falls first choice. Spread similar symbols more widely,
     # keeping nearby examples of unlike features where the scale permits.
     order = {code: i for i, code in enumerate(kinds)}
-    rows = sorted(candidates(archive), key=lambda row: (order[row[0]], row[1]))
+    rows = sorted(rows, key=lambda row: (order[row[0]], row[1]))
     for code, _, name, x, y in rows:
         i, j, kind = int(x), int(y), kinds[code]
         same, other_gap = (.65, .35) if kind == 'mountain' else (.4, .21)
@@ -57,7 +59,9 @@ def select(archive):
 
 
 if __name__ == '__main__':
-    places = list(select(sys.argv[1]))
+    archive = Path(sys.argv[1])
+    rows = list(candidates(archive))
+    places = fort_islands.verify(archive.parent/'survey',list(select(rows)),rows)
     print(Counter(place[3] for place in places))
     Path('india/landmarks.js').write_text(
         '// Selected from GeoNames IN (CC BY 4.0, https://www.geonames.org/). Run tools/landmarks.py IN.zip.\n'

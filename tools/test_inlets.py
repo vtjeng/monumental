@@ -183,6 +183,33 @@ class Inlets(unittest.TestCase):
         islet = list(box(505,502,510,508).exterior.coords)
         self.assertEqual(draw([islet]),Polygon(island))
 
+    def test_rounded_islet_keeps_bastions_on_the_grid(self):
+        # Two narrow projections vanish at the ordinary coast tolerance.
+        body = Polygon([(0,0),(.001,0),(.001,.001),(.0008,.001),(.0008,.0011),
+                        (.0006,.0011),(.0006,.001),(.0004,.001),(.0004,.0011),
+                        (.0002,.0011),(.0002,.001),(0,.001)])
+        ring = inlets.islet_ring(body,Point(.0007,.00105))
+        self.assertTrue(Polygon([(x/1000,y/1000) for x,y in ring]).equals(body))
+
+    def test_preserve_verified_fort_islands_without_crossing_a_state_border(self):
+        coast = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
+        site = Point(.5,.506)
+        island = box(.499,.505,.501,.507)
+        def draw(state,other):
+            group = dict(india=[coast],coast=[coast],states={'a':[coast],'b':[]})
+            with patch('water_edges.dry_sections',return_value=[]), \
+                 patch('fort_islands.outline',return_value=(state,island)):
+                inlets.dry_headlands(None,group,[site],[],True,{'b':other},
+                                     forts=[('Fort',site.x,site.y)])
+            return group
+
+        plate = draw('a',[])
+        self.assertEqual(len(plate['india']),2)
+        self.assertEqual(plate['coast'],plate['india'])
+        self.assertEqual(plate['states']['a'],plate['india'])
+        self.assertEqual(len(draw('unknown',[])['india']),1)
+        self.assertEqual(len(draw('a',[box(490,502,510,510)])['india']),1)
+
     def test_recover_a_detached_island_only_in_its_surveyed_state(self):
         # An occupied islet across a channel must stay detached from
         # the mainland in the ink, national fill and state wash.
