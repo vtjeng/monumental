@@ -150,6 +150,13 @@ class OutletDiscovery(unittest.TestCase):
                 with patch('global_water.occurrence',return_value=sample):
                     self.assertEqual(river_gaps.observed_channel(None,line),expected)
 
+    def test_high_water_coverage_cannot_hide_a_dry_detour(self):
+        # Two consecutive half-kilometre samples on land in a long wet reach.
+        line = LineString([(0,.1),(0,0)])
+        wet = box(-1,-1,1,1).difference(box(-1,.039,1,.046))
+        with patch('global_water.occurrence',return_value=bytes(25)):
+            self.assertFalse(river_gaps.follows_water(None,line,wet))
+
     def test_no_outlet_across_a_channel_or_without_survey_support(self):
         shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
         rivers = [[(20,30),(20,2)],[(10,1),(30,1)],[(50,2),(50,20)]]

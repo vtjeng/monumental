@@ -173,6 +173,43 @@ class RiverSurvey(unittest.TestCase):
                 self.assertEqual(groups[1][0],coast.grid(old.exterior))
                 self.assertEqual(groups[2][0],coast.grid(self.line))
 
+    def test_a_river_outline_is_not_a_downstream_course(self):
+        outline = LineString([(.49,0),(.49,.06),(.51,.06),(.51,0)])
+        self.assertFalse(big_rivers.single_outlet(outline,STRtree([self.shore])))
+
+    def test_retrace_offshore_course_only_when_water_favours_the_survey(self):
+        # The old river runs past the coast. The survey shares its approach,
+        # turns east, then meets a point of land missing from the drawing.
+        shore = box(0,0,1,1).exterior
+        edge = LineString([(.48,.001),(.504,-.005),(.52,.001)])
+        new = LineString([(.5,.06),(.5,.01),(.504,-.005)])
+        old = LineString([(.5,.06),(.5,-.003)])
+        record = {'geometry':{'paths':[list(new.coords)]}}
+        bounds = box(-1,-1,2,2)
+        # A road that only the old course crosses must keep its bridge.
+        road = STRtree([LineString([(.49,.001),(.501,.001)])])
+        for wet,routes,expected in [(old,self.empty,0),(new.union(old),self.empty,0),
+                                    (new,road,0),(new,self.empty,1)]:
+            for line in (old,old.reverse()):
+                groups = [[],[coast.grid(shore)],[coast.grid(line)],[],[],[],[]]
+                fixed = set()
+                with patch('big_rivers.windows',return_value={1:record}), \
+                     patch('big_coast.coastlines',return_value=[edge]), \
+                     patch('survey.radar_tiles',return_value=['sample']), \
+                     patch('survey.tile',return_value=bounds), \
+                     patch('worldcover.coverage',return_value=(bounds,wet.buffer(.0002))):
+                    count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},fixed,
+                                                  (self.empty,self.empty),routes,True,offshore=True)
+                self.assertEqual(count,expected)
+                if expected:
+                    self.assertIn((50400,-500),fixed)
+                    self.assertIn((50400,-500),groups[1][0])
+                    self.assertIn((50400,-500),groups[2][0])
+                else:
+                    self.assertEqual(groups[1][0],coast.grid(shore))
+                    self.assertEqual(groups[2][0],coast.grid(line))
+                    self.assertFalse(fixed)
+
     def test_long_offset_shore_with_an_obstruction_beyond_the_mouth(self):
         # The two coasts meet far beyond the search around the mouth.
         # A town in the western part of the cut rules out using all of it.

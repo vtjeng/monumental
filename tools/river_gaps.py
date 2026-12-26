@@ -40,20 +40,23 @@ def observed_channel(folder, tail):
     # Adjacent observation tiles can be a floating-point step apart.
     if tail.difference(bounds).length>1e-10 or end.intersection(wet).length<.8*end.length:
         return False
+    return follows_water(folder,tail,wet)
+
+
+def follows_water(folder, tail, wet):
     permanent = tail.intersection(wet).length/tail.length
-    if permanent>=.8:
-        return True
+    if tail.length<.005:
+        return permanent>=.8
     if permanent<.5:
         return False
     # On a seasonally dry reach, check roughly every 500 metres against
     # long-term occurrence. Accept seasonal water in a few neighbouring
     # pixels, never a single bright return or no-data pixels (255).
     samples = [tail.interpolate(-i*.005) for i in range(1,int(tail.length/.005)+1)]
-    seen = 0
-    for p in samples:
-        if wet.covers(p) or sum(5<=v<=100 for v in global_water.occurrence(folder,p.x,p.y))>=3:
-            seen += 1
-    return seen>=.8*len(samples)
+    seen = [wet.covers(p) or sum(5<=v<=100 for v in global_water.occurrence(folder,p.x,p.y))>=3
+            for p in samples]
+    # Even a long wet reach cannot justify a sustained detour across land.
+    return sum(seen)>=.8*len(seen) and all(a or b for a,b in zip(seen,seen[1:]))
 
 
 def outlet_course(folder, line, shore):

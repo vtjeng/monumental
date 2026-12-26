@@ -522,11 +522,8 @@ def headlands(shore, sea, tip):
         yield LineString([*left.coords[:-1],tip,*right.coords[1:]]),span
 
 
-def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed, cached):
-    """Recover land at a river mouth only where two surveys support it."""
-    islands = STRtree(list(map(coast.polygon,rings)))
-    foreign = STRtree(neighbours)
-    targets = []
+def offshore_ends(islands, foreign, rivers):
+    """Find unshared ends beyond a single island, away from land borders."""
     for j,line in enumerate(rivers.geometries):
         if len(islands.query(line,predicate='within')):
             continue
@@ -541,11 +538,17 @@ def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed,
             if len(foreign.query(tip,predicate='intersects')) or len(rivers.query(
                     tip,predicate='dwithin',distance=.0002))!=1:
                 continue
-            targets.append((i,j,tip))
+            yield i,j,end,tip
+
+
+def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed, cached):
+    """Recover land at a river mouth only where two surveys support it."""
+    islands = STRtree(list(map(coast.polygon,rings)))
+    targets = list(offshore_ends(islands,STRtree(neighbours),rivers))
     if not targets:
         return
-    radar = survey.radar_shores(folder,[p.buffer(.1) for _,_,p in targets],cached)
-    for i,j,tip in targets:
+    radar = survey.radar_shores(folder,[p.buffer(.1) for _,_,_,p in targets],cached)
+    for i,j,_,tip in targets:
         current = coast.polygon(rings[i])
         if current.covers(tip):
             continue
@@ -589,18 +592,45 @@ def supported_extension(folder, extra, marine, cached_only):
     return ground.intersection(extra).area>=.75*extra.area
 
 
-def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
+def single_outlet(way, sea):
+    # BIG also records outlines that run up one bank and back down the other.
+    return sum(len(sea.query(Point(way.coords[k]),predicate='dwithin',distance=.0002))>0
+               for k in (0,-1))==1
+
+
+def better_course(folder, old, new, roads, banks):
+    """A new mouth must improve the trace without moving a crossing to another route."""
+    if len(banks.query(new,predicate='intersects')) or len(banks.query(old,predicate='intersects')):
+        return False
+    if set(roads.query(old,predicate='intersects'))!=set(roads.query(new,predicate='intersects')):
+        return False
+    region = old.union(new)
+    bounds,wet = worldcover.coverage(folder,region)
+    return (region.difference(bounds).length<=1e-10
+            and new.intersection(wet).length/new.length>old.intersection(wet).length/old.length
+            and river_gaps.follows_water(folder,new,wet))
+
+
+def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offshore=False):
     places,marine = anchors
     rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
     lines = river_gaps.drawing(rivers)
     islands = STRtree(list(map(coast.polygon,groups[1])))
     banks = STRtree(list(map(coast.polygon,groups[6])))
-    isolated = list(survey.isolated(islands,banks,lines))
-    tips = list(targets(islands,lines,isolated))
-    locations = [p.coords[0] for _,_,_,p in tips]
-    network_lines = STRtree(list(network(windows(folder,locations,(566,673)))))
-    sea = STRtree(big_coast.coastlines(folder))
     neighbours = list(map(coast.polygon,groups[0]))
+    if offshore:
+        tips = list(offshore_ends(islands,STRtree(neighbours),lines))
+    else:
+        isolated = list(survey.isolated(islands,banks,lines))
+        tips = list(targets(islands,lines,isolated))
+    if not tips:
+        return 0,STRtree([])
+    locations = [p.coords[0] for _,_,_,p in tips]
+    sea = STRtree(big_coast.coastlines(folder))
+    ways = network(windows(folder,locations,(566,673)))
+    if offshore:
+        ways = (w for w in ways if single_outlet(w,sea))
+    network_lines = STRtree(list(ways))
     added = []
     shore_changes = []
     solved = set()
@@ -614,6 +644,8 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
         if not choice:
             continue
         trim,way,coastal = choice
+        if offshore and not (trim and coastal):
+            continue
         mouth = Point(way.coords[-1])
         if coastal:
             if i is None:
@@ -657,6 +689,11 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
             removed = substring(line,at,line.length)
             if any(k!=j for k in lines.query(removed,predicate='dwithin',distance=.0002)):
                 continue
+            if offshore and (result.difference(coast.polygon(updated)).length>1e-10
+                             or not better_course(folder,removed,part,roads,banks)):
+                continue
+        elif offshore:
+            continue
         if (any(k!=j for k in lines.query(part,predicate='intersects'))
                 or any(part.intersects(previous) for previous in added)):
             continue
@@ -676,5 +713,8 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
             shore_changes.append(arc)
         rivers[j][:] = replacement
         added.append(part)
-        solved.update(next(group for group in isolated if j in group))
+        if offshore:
+            solved.add(j)
+        else:
+            solved.update(next(group for group in isolated if j in group))
     return len(added),STRtree(shore_changes)
