@@ -3,7 +3,7 @@ Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
-from settlements import check_positions, village_population, reviewed_place
+from settlements import Role, check_positions, position_role, reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
 spellings = {
@@ -50,22 +50,22 @@ def towns(path,folder):
             name=unicodedata.normalize('NFC',spellings.get(cols[0],cols[1]))
             x,y=positions.get(cols[0],(float(cols[5]),float(cols[4])))
             if not (67<x<98 and 6<y<37):continue
-            population=None if cols[0] in positions else village_population(cols)
-            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y,population))
+            role=Role.FIXED if cols[0] in positions else position_role(cols)
+            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y,role))
     grid=collections.defaultdict(list)
     for n,x,y,*_ in existing:grid[int(x*10),int(y*10)].append((x,y))
     selected=[]
     ranked.sort()
     # Preserve the lower zoom hierarchy when admitting closer neighbours.
     for spacing in (.09,.052):
-        for _,geoname_id,key,name,x,y,population in ranked:
+        for _,geoname_id,key,name,x,y,role in ranked:
             i,j=int(x*10),int(y*10)
             if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
                    for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
             if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
             grid[i,j].append((x,y));names[key].append((x,y))
             town = [name[:1].upper()+name[1:],round(x,4),round(y,4)]
-            selected.append((reviewed_place(geoname_id,town),population))
+            selected.append((reviewed_place(geoname_id,town),role))
     return check_positions(folder,selected)
 def roads(path):
     import shapefile

@@ -12,7 +12,7 @@ import json, math, re, sys, unicodedata
 from pathlib import Path
 from zipfile import ZipFile
 import big_coast
-from settlements import check_positions, indonesian_names, village_population, reviewed_place
+from settlements import Role, check_positions, indonesian_names, position_role, reviewed_place
 
 LOCAL_GAP = 1.18
 # These records in the Indonesia dump plot in Malaysia or Timor-Leste.
@@ -72,7 +72,7 @@ def sample(candidates, existing):
     for row in existing:
         add(row,0)
     selected = []
-    for order,gap,row,population in sorted(candidates):
+    for order,gap,row,role in sorted(candidates):
         if gap == LOCAL_GAP:
             # Coastal sites have less land in view. Fill in nearer villages
             # if the final 8 km phone view would otherwise be sparse.
@@ -82,7 +82,7 @@ def sample(candidates, existing):
                     gap = 1.15
                     break
         if add(row,gap):
-            selected.append((reviewed_place(order[-1],row),population))
+            selected.append((reviewed_place(order[-1],row),role))
     return selected
 
 towns, peaks = [], []
@@ -111,7 +111,7 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             gap = 1 if match else min((1,1,1,2,5,12)[rank],local)
             aliases = r[3].count(',')
             order = (rank,-pop,not match,-aliases,int(r[0]))
-            towns.append((order,gap,[name,x,y],None if match else village_population(r)))
+            towns.append((order,gap,[name,x,y],Role.FIXED if match else position_role(r)))
         else:
             height = int(r[15] or r[16])
             if height < (350 if dist<20 else 1200) and code!='VLC':

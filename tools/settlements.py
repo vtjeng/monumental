@@ -1,4 +1,5 @@
 """Check village samples and apply reviewed GeoNames positions."""
+from enum import Enum, auto
 from math import dist
 import re
 
@@ -67,11 +68,20 @@ class WaterSurvey:
         return set_precision(bounds,1e-7).covers(area) and water.disjoint(area)
 
 
-def village_population(row):
-    # None protects administrative seats and reviewed positions.
+class Role(Enum):
+    FIXED = auto()
+    SEAT = auto()
+    POPULATED = auto()
+    OPTIONAL = auto()
+
+
+def position_role(row):
+    if int(row[0]) in anchors:
+        return Role.FIXED
+    if row[7]!='PPL':
+        return Role.SEAT
     # Zero in GeoNames means that no population was supplied.
-    if row[7]=='PPL' and int(row[0]) not in anchors:
-        return int(row[14])
+    return Role.POPULATED if int(row[14]) else Role.OPTIONAL
 
 
 def nearby(folder, conflicts):
@@ -106,12 +116,14 @@ def indonesian_names(label):
     return {compact_name(label),compact_name(stem)}
 
 
-def replacement(town, candidates, regional):
+def replacement(town, candidates, regional, *, require_both=False):
     name,x,y = town
     def matches(rows):
         return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and compact_name(other)==compact_name(name)}
 
     local,official = matches(candidates),matches(regional)
+    if require_both and not (local and official):
+        return
     choices = local or official
     radius,agreement = .04,.009
     if len(choices)==1:
@@ -133,21 +145,31 @@ def replacement(town, candidates, regional):
 def check_positions(folder, samples, national_places=None):
     # Check after sampling so a rejected point cannot promote another
     # uncertain name in the same stretch of water.
-    water = WaterSurvey(folder,[Point(x,y) for (_,x,y),pop in samples if pop is not None])
-    conflicts = {i:town for i,(town,pop) in enumerate(samples)
-                 if pop is not None and water.submerged(*town[1:])}
+    # A seat can move only when the national survey and the local
+    # settlement agree. Never move a reviewed or monument position.
+    eligible = {i:town for i,(town,role) in enumerate(samples)
+                if role!=Role.FIXED and (role!=Role.SEAT or national_places is not None)}
+    water = WaterSurvey(folder,[Point(x,y) for _,x,y in eligible.values()])
+    conflicts = {i:town for i,town in eligible.items() if water.submerged(*town[1:])}
     candidates = list(nearby(folder,conflicts.values())) if conflicts else []
     regional = []
     if conflicts and national_places:
         regional = list(national_places(folder,[(x,y) for name,x,y in conflicts.values()]))
     result = []
-    for i,(town,pop) in enumerate(samples):
+    for i,(town,role) in enumerate(samples):
         if i in conflicts:
-            point = replacement(town,candidates,regional)
+            point = replacement(town,candidates,regional,require_both=role==Role.SEAT)
             if point and water.dry(*point):
-                result.append([town[0],*point])
+                # A gazetteer may run the words together. Restore local
+                # spacing only at the matched point, keeping diacritics.
+                name = town[0]
+                spaced = {label for label,u,v in candidates if (u,v)==point and label
+                          and ' ' in label and compact_name(label)==compact_name(name)}
+                if ' ' not in name and len(spaced)==1:
+                    name, = spaced
+                result.append([name,*point])
                 continue
-            if not pop:
+            if role==Role.OPTIONAL:
                 continue
             print('Review populated place in water:',town)
         result.append(town)

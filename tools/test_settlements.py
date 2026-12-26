@@ -8,6 +8,7 @@ from shapely import Point, Polygon, box
 
 import big_coast
 import settlements
+from settlements import Role
 
 
 class VillagePositions(unittest.TestCase):
@@ -56,7 +57,7 @@ class VillagePositions(unittest.TestCase):
         with patch('survey.tiles',return_value=['e000n00e','e001n00e']), \
              patch('survey.tile',tile), patch('openstreetmap.fetch',return_value=[]), \
              patch('worldcover.coverage',return_value=(box(0,0,2,1),lake)):
-            sample = [(['Inland',1,.2],0),(['Dry',.2,.3],0)]
+            sample = [(['Inland',1,.2],Role.OPTIONAL),(['Dry',.2,.3],Role.OPTIONAL)]
             self.assertEqual(settlements.check_positions(Path('.'),sample),[['Dry',.2,.3]])
             self.history.assert_not_called()
 
@@ -93,16 +94,33 @@ class VillagePositions(unittest.TestCase):
             self.history.return_value = [70]*20
             self.assertFalse(submerged(.3,.2))
 
-    def test_only_unreviewed_villages_can_be_relocated(self):
+    def test_administrative_seat_needs_agreement_between_both_sources(self):
+        river = box(.18,.18,.21,.22)
+        old = ['Southbank',.2,.2]
+        village = dict(tags={'name':'South Bank','place':'village'},lon=.23,lat=.2)
+        seat = ('Southbank',.2301,.2)
+        def check(local,official):
+            with patch('settlements.radar_water',return_value=([],[river])), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),river)), \
+                 patch('openstreetmap.fetch',return_value=local):
+                return settlements.check_positions(Path('.'),[(old,Role.SEAT)],
+                                                   lambda folder,locations:official)
+        self.history.return_value = [99]*25
+        self.assertEqual(check([village],[seat]),[['South Bank',.23,.2]])
+        self.assertEqual(check([], [seat]),[old])
+        self.assertEqual(check([village],[]),[old])
+        self.assertEqual(check([village],[seat,('Southbank',.26,.2)]),[old])
+
+    def test_distinguish_seats_reviewed_positions_and_optional_samples(self):
         def record(code='PPL',population='0'):
             row = ['']*15
             row[0],row[7],row[14] = '1',code,population
             return row
-        self.assertEqual(settlements.village_population(record()),0)
-        self.assertIsNone(settlements.village_population(record('PPLA4')))
-        self.assertEqual(settlements.village_population(record(population='100')),100)
+        self.assertEqual(settlements.position_role(record()),Role.OPTIONAL)
+        self.assertEqual(settlements.position_role(record('PPLA4')),Role.SEAT)
+        self.assertEqual(settlements.position_role(record(population='100')),Role.POPULATED)
         with patch('settlements.anchors',{1:None}):
-            self.assertIsNone(settlements.village_population(record()))
+            self.assertEqual(settlements.position_role(record()),Role.FIXED)
 
     def test_require_open_water_in_both_surveys(self):
         lake = box(.1,.1,.5,.5)
@@ -135,14 +153,14 @@ class VillagePositions(unittest.TestCase):
         source = ['East Bank',.2,.2]
         def node(x, name='East Bank', kind='village'):
             return dict(tags={'name':name,'place':kind},lon=x,lat=.2)
-        def check(nodes,population=0,wet=lake):
+        def check(nodes,role=Role.OPTIONAL,wet=lake):
             with patch('settlements.radar_water',return_value=([lake],[])), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),wet)), \
                  patch('openstreetmap.fetch',return_value=nodes):
-                return settlements.check_positions(Path('.'),[(source,population)])
+                return settlements.check_positions(Path('.'),[(source,role)])
         self.assertEqual(check([node(.23)]),[['East Bank',.23,.2]])
-        self.assertEqual(check([node(.23)],None),[source])  # Reviewed.
-        self.assertEqual(check([],300),[source])  # Keep a recorded town for review.
+        self.assertEqual(check([node(.23)],Role.FIXED),[source])  # Reviewed.
+        self.assertEqual(check([],Role.POPULATED),[source])  # Keep a recorded town for review.
         self.assertFalse(check([node(.23),node(.24)]))
         self.assertFalse(check([node(.23,'West Bank')]))
         self.assertEqual(check([node(.23,kind='suburb')]),[['East Bank',.23,.2]])
@@ -189,7 +207,7 @@ class VillagePositions(unittest.TestCase):
             with patch('settlements.radar_water',return_value=([],[water])), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),water)), \
                  patch('openstreetmap.fetch',return_value=nodes):
-                return settlements.check_positions(Path('.'),[(source,0)],
+                return settlements.check_positions(Path('.'),[(source,Role.OPTIONAL)],
                                                    lambda folder,locations:regional)
         self.history.return_value = [99]*25
         # A second scale repeats the same position with different spacing.
