@@ -9,10 +9,8 @@ const titleBlock=$('#titleBlock'),ruler=$('#ruler');
 // Plan the plate once in the coordinates of the opening view.
 const principal=21.45;
 const centreLon=()=>small&&w/h<1.2?82.7:meridian;
-const planPoint=(lon,lat)=>{
- const [u,v]=conic(lon,lat);
- return [w/2+(u-centreLon())*base*.93,h/2+(principal-v)*base]
-};
+const planProjected=(u,v)=>[w/2+(u-centreLon())*base*.93,h/2+(principal-v)*base];
+const planPoint=(lon,lat)=>planProjected(...conic(lon,lat));
 const inkRatio=z=>1+.38*(1-Math.pow(z,-.7));
 let ratio=1, tx=0,ty=0, pinBase,layoutKey='',words=[],readyToPrint=false;
 let resizePlan=null,layoutZoom=1;

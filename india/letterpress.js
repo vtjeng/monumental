@@ -96,6 +96,16 @@ if(typeof localTowns!=='undefined'){
 // A new placement can reuse the previous sheet's engraved words. Keep at
 // most one generation, with a separate bound for village labels below.
 const previousType=new Map();
+
+// Keep the projected points of named reaches before the pen releases
+// its source paths. Only their placement on the sheet changes on resize.
+const waterways=(()=>{
+ const reaches=water.flatMap(path=>segments.get(path));
+ return geometry.riverCaptions.map(([name,indices])=>[name,indices.map(i=>reaches[i].points)])
+})();
+function channelPoints(branch){
+ return Array.from({length:branch.length/2},(_,i)=>planProjected(branch[2*i]/1000,branch[2*i+1]/1000))
+}
 function composeNames(inBatches=false){
  const placed=[],metrics=new Map();
  previousType.clear();
@@ -394,7 +404,7 @@ function composeNames(inBatches=false){
   const adv=Array.from(label,ch=>sizeOf(ch,font)),W=adv.reduce((a,b)=>a+b,0);
   let best=Infinity,winner;
   for(const branch of branches){
-   const pts=branch.map(p=>planPoint(...p)),L=[0];
+   const pts=channelPoints(branch),L=[0];
    for(let i=1;i<pts.length;i++)L.push(L[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
    const total=L[L.length-1];if(total<W/maxT)continue;
    function sample(d){
@@ -417,17 +427,28 @@ function composeNames(inBatches=false){
      const bow=(((A[0]+B[0])/2-M[0])*V-((A[1]+B[1])/2-M[1])*U)*u;
      if(Math.abs(bow)>.145*W)continue;
      const ut=Math.min(1,len/t0),pull=.7+ut*.3;
-     const cost0=Math.abs(V)*.15+(1-ut)*.5+Math.abs(bow)*.014+i*.006;
+     let cost0=Math.abs(V)*.15+(1-ut)*.5+Math.abs(bow)*.014+i*.006;
+     if(cost0+floor>=best)continue;
+     // A broad, straight reach can hide a sharp bend under the name
+     // at closer scales. Prefer sites that hold their direction.
+     for(let z=u*2;z<maxT*2;z*=2){
+      const span=W/(2*Math.min(z,maxT));
+      const l=sample(d-span),r=sample(d+span);
+      const across=(r[0]-l[0])*V-(r[1]-l[1])*U;
+      cost0+=.4*Math.abs(across)/(2*span)
+     }
      if(cost0+floor>=best)continue;
      for(const sign of [-1,1]){
-      const X=M[0]-V*sign*fs*.65/u,Y=M[1]+U*sign*fs*.65/u;
+      // Anchor the name on the channel. The bank offset scales with
+      // the type, while the distance between anchors scales with the map.
+      const dx=-V*sign*fs*.76,dy=U*sign*fs*.76;
       let at=u,pos=-W/2;const points=[],rects=[];
       for(let j=0;j<label.length;j++){
        const p=pos+adv[j]/2,q=2*p/W;
        pos+=adv[j];
        if(label[j]===' ')continue;
        const v=-q*q*bow,rx=p*pull*U-v*V,ry=p*pull*V+v*U;
-       const b=box(X,Y,rx,ry,adv[j]+2,fs*.75+1);
+       const b=box(M[0],M[1],dx+rx,dy+ry,adv[j]+2,fs*.75+1);
        at=startFor(b,at,u*1.1);if(at>u*1.1||at>=maxT)break;
        points.push([label[j],rx,ry,a-Math.atan(4*bow*q/W),adv[j]]);
        rects.push(b)
@@ -435,7 +456,7 @@ function composeNames(inBatches=false){
       if(at>=maxT||at>u*1.1)continue;
       const cost=(at===1?0:.75+Math.log(at))+cost0;
       if(cost>=best)continue;
-      best=cost;winner={x:X,y:Y,str:label,fs,font,points,rects,sx:pull,sy:.9,t:at,fill:inks.water,halo:1.82}
+      best=cost;winner={x:M[0],y:M[1],dx,dy,str:label,fs,font,points,rects,sx:pull,sy:.9,t:at,fill:inks.water,halo:1.82}
      }
     }
    }
@@ -447,7 +468,7 @@ function composeNames(inBatches=false){
  }
  // Give the principal river its name on the Gangetic plain before
  // setting the smaller towns. The delta has several separate channels.
- river(["Ganges",[waterways[0][1][0].slice(9,91)]],0);
+ river(waterways[0],0);
  cities.slice(22).forEach(t=>town(t,1));
  waterways.slice(1,10).forEach((v,i)=>river(v,i+1));
  for(const a of extraTowns)if(a[3]===1)town(a,1);

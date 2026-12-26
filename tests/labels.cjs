@@ -1,7 +1,7 @@
 // Run from the checkout with node tests/labels.cjs. The map uses the same
 // polygon projection, plate scale, lettering, collision grid and pin layout.
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const src=['geometry','monuments','towns','landmarks','waterways','terrain','map','capitals','zoom','letterpress']
+const src=['geometry','monuments','towns','landmarks','terrain','map','capitals','zoom','letterpress']
  .map(f=>fs.readFileSync((f==='zoom'?'shared/':'india/')+f+'.js','utf8')).join('\n');
 // Simulate different town widths as obstacles. State capitals are vector paths
 // with exact advances and do not depend on browser fonts.
@@ -18,7 +18,8 @@ function fixture(){
    pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
    within=faith?sites.filter(s=>s.faith===faith):sites;
    layout();
-   return {items:composeNames(),landmarks,markers,pinBase,unit:base/plateScale,relativeToPlate,maxT};
+   return {items:composeNames(),landmarks,markers,pinBase,unit:base/plateScale,relativeToPlate,maxT,
+    channels:new Map(waterways.map(([name,branches])=>[name,branches.map(channelPoints)]))};
   }
   return {regions,plan:letteringPlan.concat(smallRegions),compose}
  }
@@ -63,11 +64,31 @@ function disjoint(a,b,t,end){
  }
  return t>=end
 }
+const {nearest}=require('./map-paths.js');
+function checkRiverNames(items,channels,zoom){
+ const rivers=items.filter(item=>'startZoom' in item);
+ assert(rivers.length,'no river names to check');
+ for(const {x,y,dx=0,dy=0,str,fs} of rivers){
+  // At the closest scale the name should still hug its own channel.
+  // A nearby tributary cannot stand in for it.
+  const px=x+dx/zoom,py=y+dy/zoom;
+  let distance=Infinity;
+  for(const branch of channels.get(str.replace(/^R\. /,''))){
+   for(let i=1;i<branch.length;i++){
+    const [u,v]=nearest(px,py,...branch[i-1],...branch[i]);
+    distance=Math.min(distance,Math.hypot(px-u,py-v)*zoom)
+   }
+  }
+  assert(distance<fs*1.5,str+' drifts '+distance.toFixed(1)+' px from the river at the planned type size')
+ }
+}
+
 let layouts=0;
 for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],[890,800],[1008,936],[1220,960],[1760,1440]]){
  for(const faith of [null,'H','B','J']){
   em=faith==='J'?.62:.54;
-  const {items,landmarks,markers,pinBase,unit,relativeToPlate,maxT}=compose(W,H,faith);
+  const {items,landmarks,markers,pinBase,unit,relativeToPlate,maxT,channels}=compose(W,H,faith);
+  checkRiverNames(items,channels,maxT);
   // Once the detail is visible the cities must still have different
   // ranks. Check the actual point sizes and symbols in the drawing plan.
   if(W===1008&&!faith){
