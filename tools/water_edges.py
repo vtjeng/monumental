@@ -380,6 +380,52 @@ def join_fragments(folder, rings, scales, islands, gaps, banks, roads, land, fix
         islands.update(moved)
 
 
+def repeated_crossings(body, roads):
+    # Several short incursions by one road can trace a displaced river
+    # just as clearly as a single long run over water.
+    for j in roads.query(body,predicate='intersects'):
+        road = roads.geometries[j]
+        spans = [p for p in get_parts(road.intersection(body)) if p.length>.001]
+        if len(spans)>1 and sum(p.length for p in spans)>.009:
+            yield from (p for p in spans if p.length<=.009)
+
+
+def confirm_banks(folder, body, gap, banks, pins, land, roads, streams):
+    """Use the national bank shape where satellite water supports the change."""
+    bounds,water,channel,islands = surveyed_banks(banks,gap)
+    if water.is_empty or water.intersects(gap):
+        return
+    best = None
+    gain = 0
+    observed = None
+    for _,ring,new in bank_options(body,gap,water,bounds,channel,islands,pins,land,roads):
+        if observed is None:
+            coverage,observed = worldcover.water(folder,gap)
+            if observed.is_empty or observed.intersects(gap):
+                return
+        # A shorter false crossing elsewhere is still an error. Check
+        # each new stretch against the survey, regardless of net gains.
+        added = new.difference(body)
+        if (not added.area or len(streams.query(added,predicate='intersects'))
+                or dry_length(added,water,roads)>.0005):
+            continue
+        removed = body.difference(new)
+        if not coverage.covers(added) or not coverage.covers(removed):
+            continue
+        area = added.area+removed.area
+        overlap = added.intersection(observed)
+        error = added.area-overlap.area+removed.intersection(observed).area
+        improvement = area-2*error
+        if error>=.2*area or improvement<=gain:
+            continue
+        # A single 10 m pixel can straddle a narrow channel. Allow that
+        # much uncertainty at its margins, but score the unbuffered data.
+        if overlap.buffer(.00009).intersection(added).area>=.6*added.area:
+            best = ring,new
+            gain = improvement
+    return best
+
+
 def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(), scales=None, shores=()):
     """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
@@ -393,8 +439,12 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
                        if p.length>.009),key=lambda p:-p.length)
 
     targets = []
+    repeated = []
     for i,body in enumerate(water_bodies(rings,islands)):
-        if body.is_valid and (gaps:=crossings(body)):
+        if not body.is_valid:
+            continue
+        repeated.extend(repeated_crossings(body,roads))
+        if gaps:=crossings(body):
             targets.append((i,body,gaps))
     banks = big_rivers.banks(folder,[p for _,_,gaps in targets for p in gaps])
 
@@ -471,6 +521,23 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
                 rings[i],body = best
                 if body.interiors:
                     islands[i] = island_paths(body)
+    if repeated:
+        # An earlier repair can remove one crossing but leave the next
+        # bend unresolved. Recheck the original locations on the new banks.
+        banks = big_rivers.banks(folder,repeated)
+        paths = STRtree(repeated)
+        streams = STRtree([LineString([(x/1e5,y/1e5) for x,y in q]) for q in rivers])
+        for i,body in enumerate(water_bodies(rings,islands)):
+            if not body.is_valid:
+                continue
+            pins = protected.intersection(rings[i])
+            for j in sorted(paths.query(body,predicate='intersects')):
+                gap = repeated[j]
+                if gap.intersection(body).length<.001:
+                    continue
+                best = confirm_banks(folder,body,gap,banks,pins,land,roads,streams)
+                if best:
+                    rings[i],body = best
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 

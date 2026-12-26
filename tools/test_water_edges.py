@@ -274,6 +274,44 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(attempt(old))
         self.assertIsNone(attempt(surveyed,old))
 
+    def test_repeated_road_crossings_need_two_sources(self):
+        # An intermittent overlap adds up to more than a kilometre, but
+        # neither section alone would trigger the long crossing check.
+        road = LineString([(0,-.012),(0,-.006),(-.004,0),(0,.006),(0,.012)])
+        roads = STRtree([road])
+        original = box(-.001,-.08,.001,.08)
+        moved = box(.002,-.08,.004,.08)
+        gaps = list(water_edges.repeated_crossings(original,roads))
+        self.assertEqual(len(gaps),2)
+        extent = box(-1,-1,1,1)
+        def repair(banks,seen):
+            with patch('worldcover.water',return_value=(extent,seen)):
+                return water_edges.confirm_banks(None,original,gaps[0],STRtree([banks]),
+                                                 set(),STRtree([]),roads,STRtree([]))
+        self.assertIsNone(repair(moved,original))
+        self.assertIsNone(repair(original,moved))
+        self.assertIsNone(repair(moved,box(.01,-.08,.015,.08)))
+        _,revised = repair(moved,moved)
+        self.assertTrue(revised.disjoint(gaps[0]))
+        self.assertTrue(revised.contains(Point(.003,-.008)))
+
+    def test_bank_transition_cannot_create_a_shorter_false_crossing(self):
+        original = box(-.001,-.02,.001,.02)
+        surveyed = box(.003,-.02,.005,.02)
+        # A taper in the proposed bank reaches a road beyond the
+        # surveyed river. The road it would uncover is much longer.
+        taper = surveyed.union(box(.002,-.001,.004,.001))
+        gap = LineString([(0,-.01),(0,.01)])
+        spur = LineString([(.0025,-.005),(.0025,.005)])
+        option = gap.length-spur.intersection(taper).length,sections.grid(taper.exterior),taper
+        with patch.object(water_edges,'bank_options',return_value=[option]), \
+             patch('worldcover.water',return_value=(box(-1,-1,1,1),surveyed)):
+            def plan(routes):
+                return water_edges.confirm_banks(None,original,gap,STRtree([surveyed]),set(),
+                                                 STRtree([]),STRtree(routes),STRtree([]))
+            self.assertIsNotNone(plan([gap]))
+            self.assertIsNone(plan([gap,spur]))
+
     def test_move_both_banks_and_keep_true_crossings(self):
         # A road follows the old channel for 2 km. The second survey
         # places the channel just east of the road.
