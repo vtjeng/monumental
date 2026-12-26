@@ -1,7 +1,8 @@
 // Natural Earth, 1:10m Populated Places. English names and drawing priorities adapted for this sheet.
+// Kozhikode and Langsa use GeoNames 1265873 and 1214724 (geonames.org, CC BY 4.0).
 const extraTowns=[
 ["Jamshedpur",86.1956,22.7895,1],
-["Kozhikode",75.768,11.2524,1],
+["Kozhikode",75.7804,11.248,1],
 ["Meerut",77.6981,29.0024,1],
 ["Warangal",79.58,18.01,1],
 ["Gorakhpur",83.38,26.7504,1],
@@ -332,7 +333,7 @@ const extraTowns=[
 ["Birgunj",84.8666,27.0004,4],
 ["Batticaloa",81.7,7.717,4],
 ["Pakokku",95.0866,21.332,4],
-["Langsa",97.9664,4.6736,4],
+["Langsa",97.9683,4.4683,4],
 ["Chiang Rai",99.8265,19.9119,4],
 ["Kulob",69.7757,37.9212,4],
 ["Yenangyaung",94.881,20.4614,4],

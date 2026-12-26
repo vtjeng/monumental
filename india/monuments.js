@@ -215,6 +215,7 @@ const sites=notes.map(([name,town,state,lat,lon,faith,date,period,why,look,sourc
  return {num:i+1,name,town,state,keywords:localNames[state],lat,lon,faith,date,period,why,look,sourceName:sourceNames[s],url:(prefixes[s]||'')+k+(['UN','UT'].includes(s)?'/':''),img,caption,alias:alias||name+' '+town.split(' · ')[0]};
 });
 
+// Daman uses the district seat at GeoNames 1273618 (geonames.org, CC BY 4.0).
 const cities=[
 ['New Delhi',77.209,28.614,1],['Mumbai',72.878,19.076,1],['Kolkata',88.364,22.573,1],['Chennai',80.27,13.083,1],
 ['Bengaluru',77.595,12.972,1],['Hyderabad',78.487,17.385,1],['Ahmedabad',72.57,23.023,1],['Jaipur',75.788,26.912,1],
@@ -230,7 +231,7 @@ const cities=[
 ['Mangaluru',74.84,12.91,1.8],['Prayagraj',81.85,25.43,1.55],['Gaya',85,24.79,2.2],['Jabalpur',79.97,23.18,1.7],
 ['Gwalior',78.18,26.22,1.7],['Siliguri',88.43,26.72,1.7],['Shillong',91.89,25.57,2.1],['Agartala',91.29,23.83,2.1],
 ['Vijayawada',80.65,16.51,1.7],['Vadodara',73.18,22.31,2.2],['Rajkot',70.8,22.3,1.7],['Chhatrapati Sambhajinagar',75.34,19.88,2.8],
-['Sri Vijaya Puram',92.74,11.62,1.6],['Diu',70.99,20.71,3],['Daman',72.85,20.41,3.3],['Silvassa',73.01,20.27,4],
+['Sri Vijaya Puram',92.74,11.62,1.6],['Diu',70.99,20.71,3],['Daman',72.8324,20.4143,3.3],['Silvassa',73.01,20.27,4],
 ['Gangtok',88.61,27.33,3],['Kavaratti',72.64,10.57,2.7],['Hubballi',75.12,15.36,1.85],['Dharamshala',76.32,32.22,2],
 ['Ludhiana',75.85,30.9,1.7],['Gurugram',77.026,28.46,4.5],['Thanjavur',79.13,10.78,3],['Bhilai',81.38,21.19,3.5],
 ['Puri',85.83,19.8,2.5],['Cuttack',85.88,20.46,2.7],['Tirupati',79.42,13.63,2.15],['Ayodhya',82.2,26.79,2.3],
