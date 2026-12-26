@@ -3,13 +3,14 @@ from bisect import bisect_left
 from collections import defaultdict
 from math import dist
 
-from shapely import LineString, Point, Polygon, STRtree, linestrings, set_precision
+from shapely import LineString, Point, Polygon, STRtree, linestrings, set_precision, union_all
 from shapely.ops import substring
 
 import big_coast
 import coastal_sections as coast
 import river_order
 import survey
+import worldcover
 
 
 def drawing(parts):
@@ -168,7 +169,32 @@ def shore_options(shore, targets, sources, lines):
                 mouth = edge.interpolate(edge.project(tip))
                 if len(lines.query(LineString([tip,mouth]),predicate='crosses')):
                     continue
-                yield gap,j,end,tip,edge,b-a
+                yield gap,j,end,tip,edge,b-a,cut
+
+
+def rank_shores(folder, options):
+    # An exact match at a mouth can replace kilometres of better banks.
+    # Compare only the strips on which the surveys disagree. At each
+    # tip try the least misclassified area first, then the shortest join.
+    groups = defaultdict(list)
+    for option in options:
+        groups[option[1]].append(option)
+    ranked = []
+    for choices in groups.values():
+        scores = [0]*len(choices)
+        if len(choices)>1:
+            first = choices[0][-1]
+            delta = union_all([first.symmetric_difference(cut) for *_,cut in choices[1:]])
+            if delta.area:
+                bounds,water = worldcover.coverage(folder,delta)
+                if delta.difference(bounds).area<1e-10:
+                    wet = delta.intersection(water)
+                    scores = [cut.intersection(delta).symmetric_difference(wet).area
+                              for *_,cut in choices]
+        for score,option in zip(scores,choices):
+            ranked.append((score-min(scores),option))
+    for _,option in sorted(ranked,key=lambda pair:(pair[0],pair[1][0])):
+        yield option[:-1]
 
 
 def preserves_land(current, candidate, roads, banks, places):
@@ -195,7 +221,7 @@ def recover_shores(folder, rings, neighbours, rivers, fixed, islands, lines, gro
         options = shore_options(current.exterior,group,sources,lines)
         others = STRtree([*neighbours,*(p for j,p in enumerate(islands.geometries) if j!=i)])
         done = set()
-        for _,j,end,tip,edge,length in sorted(options,key=lambda v:v[0]):
+        for _,j,end,tip,edge,length in rank_shores(folder,options):
             if j in done:
                 continue
             fit = coast.fit(current.exterior,[(i,edge,length)],fixed.intersection(rings[i]),others,roads)

@@ -49,7 +49,7 @@ class OutletDiscovery(unittest.TestCase):
         self.assertEqual(rivers[0][-1],(20,2))
         self.assertEqual(rivers[2][0],(50,2))
 
-    def inlet(self, places=(), roads=()):
+    def inlet(self, places=(), roads=(), alternative=()):
         # The chart runs straight across the bay. A survey fixes its head
         # almost exactly at a river ending well inside the old mainland.
         island = Polygon([(0,0),(0,1),(1,1),(1,0)])
@@ -62,10 +62,23 @@ class OutletDiscovery(unittest.TestCase):
         empty = STRtree([])
         groups = list(survey.isolated(land,empty,lines))
         with patch('big_coast.coastlines',return_value=[arc]), \
-             patch('survey.radar_shores',return_value=empty):
+             patch('survey.radar_shores',return_value=STRtree(alternative)):
             river_gaps.recover_shores(None,rings,[],rivers,fixed,land,lines,groups,
                                       empty,STRtree(places),STRtree(roads),True)
         return rivers[0][-1],rings[0],fixed
+
+    def test_judge_competing_mouths_over_the_entire_bank(self):
+        # Radar meets the tip exactly but takes a much wider bite out
+        # of the land. Prefer the national survey if that strip is dry.
+        radar = LineString([(.1,1.1),(.3,.96),(.5,.95996),(.7,.96),(.9,1.1)])
+        bounds = box(0,0,1,1)
+        for water,expected in [(Polygon(),96000),(bounds,95996)]:
+            with patch('worldcover.coverage',return_value=(bounds,water)):
+                tip,_,_ = self.inlet(alternative=[radar])
+                self.assertEqual(tip,(50000,expected))
+        # A survey gap supplies no evidence against the closer match.
+        with patch('worldcover.coverage',return_value=(box(0,0,.5,1),Polygon())):
+            self.assertEqual(self.inlet(alternative=[radar])[0],(50000,95996))
 
     def test_share_one_fixed_vertex(self):
         tip,ring,fixed = self.inlet()
