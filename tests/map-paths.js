@@ -101,6 +101,7 @@ function decode(volume,mapData,root){
      railways:rails.flatMap((path,i)=>lines(path).map(points=>({points,start:railStarts[i]}))).filter(l=>l.points.length>=4)
     },
     shores:lines(land),home:lines(frontier),
+    boundaries:()=>Object.fromEntries([['neighbours',lines(adjacent)],...outlines.map(([name,path])=>[name,lines(path)])]),
     lakes:lines(lakes).map(points=>({points,start:0})),
     // A lone survey point with no line segment makes no mark.
     rivers:water.flatMap((path,rank)=>lines(path).map((points,i)=>({
