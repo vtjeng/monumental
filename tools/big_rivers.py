@@ -5,7 +5,7 @@ from itertools import groupby
 import json
 
 from shapely import (LineString, MultiLineString, Point, STRtree, box, clip_by_rect, distance, get_parts,
-                     line_locate_point, line_merge, union_all)
+                     line_interpolate_point, line_locate_point, line_merge, union_all)
 from shapely.ops import substring
 
 import big_coast
@@ -68,8 +68,50 @@ def network(rows):
         yield from get_parts(line_merge(MultiLineString(paths)))
 
 
+def river_tail(index, j, tip, sea):
+    """Follow one surveyed continuation from a split reach or a T junction."""
+    receivers = [k for k in index.query(tip,predicate='dwithin',distance=.00001) if k!=j]
+    if len(receivers)!=1:
+        return
+    receiver = index.geometries[receivers[0]]
+    at = receiver.project(tip)
+    mouths = [end for end in (0,receiver.length)
+              if len(sea.query(receiver.interpolate(end),predicate='dwithin',distance=.0002))]
+    if len(mouths)!=1 or not .0002<abs(at-mouths[0])<.025:
+        return
+    return substring(receiver,at,mouths[0])
+
+
+def upstream_matches(line, index, sea):
+    """Check the approach farther inland when the last bends have moved."""
+    # Sample about every 110 m, up to 11 km. Require close agreement
+    # over the inland 4 km and the same direction along the whole course.
+    count = min(100,int(line.length*1000))
+    if count<55:
+        return
+    samples = line_interpolate_point(line,[line.length-k/1000 for k in range(count)])
+    for j in index.query(samples[count//2],predicate='dwithin',distance=.005):
+        reach = index.geometries[j]
+        for end in (0,-1):
+            mouth = Point(reach.coords[end])
+            if mouth.distance(samples[0])>.05 or not len(sea.query(mouth,predicate='dwithin',distance=.0002)):
+                continue
+            course = reach if not end else reach.reverse()
+            errors = distance(course,samples)
+            inland = errors[-40:]
+            if errors.mean()>.003 or inland.mean()>.0015 or max(inland)>.0035:
+                continue
+            offsets = line_locate_point(course,samples)
+            if offsets[-1]-offsets[0]<.0006*count:
+                continue
+            tie = min(range(count-40,count),key=lambda k:errors[k])
+            trim = tie/1000
+            if .5*trim<offsets[tie]<3*(trim+mouth.distance(samples[0])):
+                yield trim,substring(course,offsets[tie],0),True
+
+
 def match(line, survey, sea, banks):
-    """Return a single supported downstream course, oriented from mouth inland."""
+    """Return a single supported downstream course, oriented towards the mouth."""
     tip = Point(line.coords[-1])
     # Sample up to 2 km of the approach. A nearby mouth on its own is
     # weak evidence, especially among parallel canals and distributaries.
@@ -77,6 +119,7 @@ def match(line, survey, sea, banks):
     samples = [line.interpolate(line.length-span*k/20) for k in range(21)]
     hits = survey.query(tip,predicate='dwithin',distance=.004)
     candidates = []
+    joined = []
     for j in hits:
         reach = survey.geometries[j]
         for end in (0,-1):
@@ -84,8 +127,11 @@ def match(line, survey, sea, banks):
             if mouth.distance(tip)>.05:
                 continue
             coastal = len(sea.query(mouth,predicate='dwithin',distance=.0002))
+            downstream = None
             if not coastal and not len(banks.query(mouth,predicate='dwithin',distance=.0002)):
-                continue
+                downstream = river_tail(survey,j,mouth,sea)
+                if downstream is None:
+                    continue
             course = reach if not end else reach.reverse()
             offsets = line_locate_point(course,samples)
             errors = distance(course,samples)
@@ -108,10 +154,24 @@ def match(line, survey, sea, banks):
                 score = .002+errors[0]
             else:
                 continue
-            length = offsets[tie]
-            if length>3*(trim+tip.distance(mouth)) or length<=trim*.5:
+            way = substring(course,offsets[tie],0)
+            if downstream is not None:
+                if not trim or not isinstance(way,LineString):
+                    continue
+                way = LineString([*way.coords,*downstream.coords[1:]])
+                mouth = Point(way.coords[-1])
+                coastal = True
+            if way.length>3*(trim+tip.distance(mouth)) or way.length<=trim*.5:
                 continue
-            candidates.append((score,trim,substring(course,length,0),bool(coastal)))
+            pool = candidates if downstream is None else joined
+            pool.append((score,trim,way,bool(coastal)))
+    if not candidates:
+        # A continuous survey of the same approach takes precedence
+        # over a detour down a side channel and back into the main river.
+        upstream = list(upstream_matches(line,survey,sea))
+        if upstream:
+            return upstream[0] if len(upstream)==1 else None
+        candidates = joined
     candidates.sort(key=lambda v:v[0])
     if candidates and (len(candidates)==1 or candidates[1][0]>candidates[0][0]+.0005):
         return candidates[0][1:]
@@ -287,7 +347,11 @@ def splice(line, trim, way):
     if at<=offset*3:
         return
     head = substring(line,0,at-offset*3)
-    tail = LineString([head.coords[-1],*way.simplify(.00012).coords])
+    # Interpolating the same tie on two surveys can leave a microscopic
+    # reversal where their coordinates differ only by floating-point noise.
+    tail = way.simplify(.00012)
+    if start.distance(Point(head.coords[-1]))>1e-10:
+        tail = LineString([head.coords[-1],*tail.coords])
     result = LineString([*head.coords[:-1],*tail.coords])
     if not result.is_simple:
         # At a meander the two surveys can cross repeatedly just
@@ -308,7 +372,18 @@ def splice(line, trim, way):
         return result,tail
 
 
-def recover(folder, groups, scales, fixed, places, roads):
+def supported_extension(folder, extra, marine, cached_only):
+    """Confirm new ground independently of BIG's river and coast surveys."""
+    if not extra.area or len(marine.query(extra,predicate='intersects')):
+        return False
+    names = survey.radar_tiles(folder,[extra],cached_only)
+    ground = union_all([survey.tile(folder,name,'BA040') for name in names])
+    # Leave room for differences in tidal channels and shoreline dates.
+    return ground.intersection(extra).area>=.75*extra.area
+
+
+def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
+    places,marine = anchors
     rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
     lines = river_gaps.drawing(rivers)
     islands = STRtree(list(map(coast.polygon,groups[1])))
@@ -341,7 +416,8 @@ def recover(folder, groups, scales, fixed, places, roads):
         current = coast.polygon(ring)
         tail = outlet(way,current.exterior,coastal)
         updated = ring
-        if tail is None and coastal and current.contains(mouth):
+        extending = not current.covers(mouth)
+        if tail is None and coastal and (not extending or trim):
             others = STRtree([*neighbours,*(p for k,p in enumerate(islands.geometries) if k!=i)])
             for arc,length in inlet(current.exterior,sea,mouth):
                 fit = coast.fit(current.exterior,[(i,arc,length)],fixed.intersection(ring),others,roads)
@@ -352,16 +428,27 @@ def recover(folder, groups, scales, fixed, places, roads):
                     continue
                 if any(k!=j for k in lines.query(current.symmetric_difference(candidate),predicate='intersects')):
                     continue
-                tail = outlet(way,candidate.exterior)
-                if tail is not None:
-                    updated = fit[0]
-                    break
+                proposed = outlet(way,candidate.exterior)
+                if not isinstance(proposed,LineString):
+                    continue
+                if extending and not supported_extension(folder,candidate.difference(current),marine,cached_only):
+                    continue
+                tail = proposed
+                updated = fit[0]
+                break
         if not isinstance(tail,LineString):
             continue
         change = splice(line,trim,tail)
         if not change:
             continue
         result,part = change
+        # Preserve tributary contacts even when a long match replaces
+        # several bends and the junction is between stored vertices.
+        at = line.project(Point(part.coords[0]))
+        if at<line.length:
+            removed = substring(line,at,line.length)
+            if any(k!=j for k in lines.query(removed,predicate='dwithin',distance=.0002)):
+                continue
         if (any(k!=j for k in lines.query(part,predicate='intersects'))
                 or any(part.intersects(previous) for previous in added)):
             continue

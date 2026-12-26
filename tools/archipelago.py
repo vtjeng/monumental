@@ -296,8 +296,9 @@ fixed.update(mouths)
 shown = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.complete_outlets(out[1],out[6],shown,fixed)
 protected = fixed | set(survey.endpoints(reaches_drawn))
+anchors = survey.chart_points(sites)
 water_edges.refine_banks(root,out[6],bank_islands,road_lines+drawing,
-                         survey.chart_points(sites)[0],protected,'--cached-alternatives' in sys.argv)
+                         anchors[0],protected,'--cached-alternatives' in sys.argv)
 # Independent rounding of a common mouth can leave the coastal vertex
 # one grid step away. Keep the pen from rounding off that contact.
 near_tips = {(x+dx,y+dy) for x,y in survey.endpoints(shown)
@@ -308,7 +309,8 @@ drawn = {i for i,z in starts.items() if z}
 links = river_gaps.restore(root,out,scales,channels,drawn,water,sites,road_lines,
                            fixed,'--cached-alternatives' in sys.argv)
 fixed.update(links)
-recovered,changes = big_rivers.recover(root,out,scales,fixed,survey.chart_points(sites)[0],routes)
+recovered,changes = big_rivers.recover(root,out,scales,fixed,anchors,routes,
+                                      '--cached-alternatives' in sys.argv)
 print('Outlets traced along BIG rivers:',recovered)
 # A surveyed bend may be needed only after restoring a river mouth.
 land = STRtree(list(map(survey.polygon,out[1])))

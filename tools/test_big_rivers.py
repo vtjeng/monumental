@@ -42,6 +42,28 @@ class RiverSurvey(unittest.TestCase):
         self.assertIsNone(self.match(receiver,LineString([(.5,.006),(.52,.006)])))
         self.assertIsNone(self.match(LineString([(.503,0),(.5,.0045)])))
 
+    def test_follow_across_a_record_boundary_or_confluence(self):
+        approach = LineString([(.5,.04),(.5,.003)])
+        lower = [(.5,.003),(.51,0)]
+        for way in (LineString(lower),LineString([(.49,.01),*lower]).reverse()):
+            _,path,coastal = self.match(approach,way)
+            self.assertTrue(coastal)
+            self.assertEqual(list(path.coords)[-2:],lower)
+        fork = LineString([(.5,.003),(.49,0)])
+        self.assertIsNone(self.match(approach,LineString(lower),fork))
+        self.assertIsNone(self.match(approach,LineString([(.5,.003),(.51,.001)])))
+
+    def test_follow_a_unique_upstream_match_past_a_displaced_last_bend(self):
+        # The last kilometre of the old chart went straight to a side
+        # channel. The main survey agrees over the preceding four.
+        bend = LineString([(.5,.06),(.5,.017),(.508,.005),(.51,0)])
+        rival = LineString([(.5,.06),(.5,.017),(.492,.005),(.49,0)])
+        for way in (bend,bend.reverse()):
+            trim,path,_ = self.match(way)
+            self.assertGreater(trim,.01)
+            self.assertEqual(path.coords[-1],(.51,0))
+        self.assertIsNone(self.match(bend,rival))
+
     def test_recover_an_inlet_without_losing_a_road(self):
         # A low headland hides the outlet. The national coastline cuts
         # through the chart twice and meets the river at the head of the bay.
@@ -55,7 +77,7 @@ class RiverSurvey(unittest.TestCase):
             pins = set()
             with patch('big_rivers.windows',return_value={1:record}), \
                  patch('big_coast.coastlines',return_value=[edge]):
-                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},pins,self.empty,roads)
+                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},pins,(self.empty,self.empty),roads,True)
             self.assertEqual(count,int(not blocked))
             land = STRtree([coast.polygon(groups[1][0])])
             gaps = list(survey.isolated(land,self.empty,river_gaps.drawing(groups[2])))
@@ -64,6 +86,29 @@ class RiverSurvey(unittest.TestCase):
                 mouth = groups[2][0][-1]
                 self.assertIn(mouth,groups[1][0])
                 self.assertIn(mouth,pins)
+
+    def test_extend_shore_only_with_independent_land_and_no_marine_markers(self):
+        # The river continues half a kilometre past the old, straight coast.
+        edge = LineString([(.48,.001),(.5,-.005),(.52,.001)])
+        record = {'geometry':{'paths':[[[.5,.04],[.5,-.005]]]}}
+        old = box(0,0,1,1)
+        dry = box(0,-.01,1,1)
+        reef = STRtree([Point(.5,-.003)])
+        for radar,marine,expected in [(old,self.empty,0),(dry,reef,0),(dry,self.empty,1)]:
+            groups = [[],[coast.grid(old.exterior)],[coast.grid(self.line)],[],[],[],[]]
+            with patch('big_rivers.windows',return_value={1:record}), \
+                 patch('big_coast.coastlines',return_value=[edge]), \
+                 patch('survey.radar_tiles',return_value=['sample']), \
+                 patch('survey.tile',return_value=radar):
+                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},set(),
+                                              (self.empty,marine),self.empty,True)
+            self.assertEqual(count,expected)
+            if expected:
+                self.assertIn((50000,-500),groups[1][0])
+                self.assertEqual(groups[2][0][-1],(50000,-500))
+            else:
+                self.assertEqual(groups[1][0],coast.grid(old.exterior))
+                self.assertEqual(groups[2][0],coast.grid(self.line))
 
     def test_long_offset_shore_with_an_obstruction_beyond_the_mouth(self):
         # The two coasts meet far beyond the search around the mouth.
@@ -79,7 +124,7 @@ class RiverSurvey(unittest.TestCase):
             places = STRtree([town]) if protected else self.empty
             with patch('big_rivers.windows',return_value={1:record}), \
                  patch('big_coast.coastlines',return_value=[edge]):
-                count,changes = big_rivers.recover(None,groups,{2:[1],4:[]},set(),places,self.empty)
+                count,changes = big_rivers.recover(None,groups,{2:[1],4:[]},set(),(places,self.empty),self.empty,True)
             self.assertEqual(count,1)
             land = coast.polygon(groups[1][0])
             self.assertEqual(land.contains(town),protected)
