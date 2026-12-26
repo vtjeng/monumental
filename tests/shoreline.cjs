@@ -236,13 +236,14 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // An inland bank can pass through the preferred town name well after
 // first paint. Choose the clear side at the same scale, but ignore a
 // bank that will only be drawn after the word has cleared it.
-const planTown=new Function('paths','word','chartLimit',fs.readFileSync('shared/zoom.js','utf8')+
+const planTown=new Function('paths','word','chartLimit','local',fs.readFileSync('shared/zoom.js','utf8')+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
  const chartBase=60;
- const cities=[['Town',0,0]],labels=[],coastalNames=[],peaks=[];
+ const towns=[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];
+ const labels=[],coastalNames=[],peaks=[],riverNames=[];
  const lettering=()=>word,note=()=>null;
  const plan=planNames({base:chartBase});
- plan.extend(chartBase);
+ plan.extend(local?villageScale:chartBase);
  return plan.names[0]`);
 function beside(start){
  return planTown([[],[],[],[],[],[],[{bank:[-.1,-.01,.1,-.01],start}]],label,chartLimit)
@@ -250,6 +251,17 @@ function beside(start){
 const early=beside(100),late=beside(2000);
 assert(early.dy>0&&late.dy<0,'town did not choose the clear side of a visible bank');
 assert.equal(early.start,late.start,'town waited for the riverbank to clear');
+
+// On a narrow island every position crosses the coast at some scale.
+// Prefer one that becomes clear on a close-up.
+const island=[-.002,-.001,1,.002,-.001,1,.002,.005,1,-.002,.005,1,-.002,-.001,1];
+const village=planTown([[{samples:island}],[],[],[],[],[],[]],label,chartLimit,true);
+const closeUp=borderTest([[{samples:island}],[]]);
+const position={x:0,y:0,dx:village.dx,dy:village.dy};
+assert(closeUp(position,label,village.start,chartLimit).last<chartLimit,
+       'town kept a coastline through the word at maximum zoom');
+const inlandTown=planTown([[],[],[],[],[],[],[]],label,chartLimit,true);
+assert.equal(village.start,inlandTown.start,'town waited for the coast to clear');
 
 // Sample the drawn strokes on either side of each Bali confluence.
 // The chart stores negated latitude. Allow .002 degrees for curved bends.

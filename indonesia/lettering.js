@@ -143,7 +143,7 @@ function planNames(p){
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
  function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,feature=null,region=false}={}){
-  let score=Infinity,bankEnd=Infinity,start,choice;
+  let score=Infinity,waterEnd=Infinity,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
    if(s>score||s>=end)continue;
@@ -163,15 +163,17 @@ function planNames(p){
     show=s
    }
    if(show>nameFade.lastStart||cost>score)continue;
-   // Break ties between equally early town labels in favour of the side
-   // that clears the water first. Never wait for a bank to clear.
+   // The delay cap can give two sides the same cost even when one
+   // crosses the shore all the way to maximum zoom. Break ties with
+   // the last actual crossing, without delaying the town.
    let wetUntil=0;
    if(dot&&!feature){
+    if(last>show)wetUntil=last;
     const hits=borderContacts(b,word,show,end,banks??=borderIndex([paths[6]]));
     for(let i=1;i<hits.length;i+=2)wetUntil=Math.max(wetUntil,hits[i])
    }
-   if(cost===score&&wetUntil>=bankEnd)continue;
-   choice=b;start=show;score=cost;bankEnd=wetUntil;
+   if(cost===score&&wetUntil>=waterEnd)continue;
+   choice=b;start=show;score=cost;waterEnd=wetUntil;
    if(cost===at&&!wetUntil)break
   }
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
