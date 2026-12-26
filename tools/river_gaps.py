@@ -1,4 +1,5 @@
 """Recover outlet paths from the surveys after drawing the simplified network."""
+from bisect import bisect_left
 from collections import defaultdict
 from math import dist
 
@@ -13,6 +14,75 @@ import survey
 
 def drawing(parts):
     return STRtree([LineString([(x/1e5,y/1e5) for x,y in line]) for line in parts])
+
+
+def plate_mouths(rivers, shores, outlines, source):
+    """Finish short approaches on a millidegree plate and pin every shared edge."""
+    def grid(p):
+        return tuple(round(v*10) for v in p)
+
+    land = STRtree([Polygon(r) for r in shores if len(r)>=4])
+    streams = STRtree([LineString(r) if len(r)>1 else LineString() for r in rivers])
+    inserts = defaultdict(set)
+    fixed = set()
+    extensions = []
+    for j,line in enumerate(streams.geometries):
+        if line.length<10:
+            continue
+        for end in (0,-1):
+            tip = Point(line.coords[end])
+            # Check the unsmoothed coast independently. A straightened
+            # inlet alone is insufficient evidence of a mouth.
+            if not len(source.query(tip,predicate='dwithin',distance=3)):
+                continue
+            rings = land.query(tip,predicate='within')
+            if len(rings)!=1:
+                continue
+            shore = land.geometries[rings[0]].exterior
+            if shore.distance(tip)>3 or line.intersects(shore):
+                continue
+            previous = line.interpolate(-5 if end else 5)
+            dx,dy = tip.x-previous.x,tip.y-previous.y
+            span = tip.distance(previous)
+            if span<4:
+                continue
+            ray = LineString([tip,(tip.x+dx,tip.y+dy)])
+            hit = ray.intersection(shore)
+            if not isinstance(hit,Point) or hit.is_empty:
+                continue
+            link = LineString([tip,hit])
+            if (link.intersection(line).length or any(k!=j for k in streams.query(link,predicate='intersects'))
+                    or any(link.intersects(old) for old in extensions)):
+                continue
+            coords,offsets = coast.vertices(shore)
+            k = bisect_left(offsets,shore.project(hit))
+            a,b = coords[k-1],coords[k]
+            point = hit.coords[0]
+            # Reuse a vertex if the contact rounds to it in the encoded drawing.
+            point = next((v for v in (a,b) if grid(v)==grid(point)),point)
+            if point not in (a,b):
+                inserts[tuple(sorted((a,b)))].add(point)
+            fixed.add(point)
+            rivers[j][end] = point
+            extensions.append(link)
+
+    # Existing survey contacts must also survive simplification, including
+    # points that coincide only after encoding to tenths of a millidegree.
+    tips = {grid(line[end]) for line in rivers for end in (0,-1)}
+    fixed.update(p for shore in shores for p in shore if grid(p) in tips)
+
+    # National borders and state fills can traverse the same edge backwards.
+    for outline in outlines:
+        if len(outline)<2:
+            continue
+        expanded = [outline[0]]
+        for a,b in zip(outline,outline[1:]):
+            points = inserts.get((a,b) if a<b else (b,a))
+            if points:
+                expanded.extend(sorted(points,key=lambda p:dist(a,p)))
+            expanded.append(b)
+        outline[:] = expanded
+    return fixed
 
 
 def coastal_gaps(islands, lines, groups):

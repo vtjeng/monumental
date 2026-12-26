@@ -9,7 +9,8 @@ import shapefile
 import survey
 import roads
 import water_edges
-from shapely import LineString
+import river_gaps
+from shapely import LineString, STRtree
 
 root = Path(sys.argv[1])
 india = Path('india')
@@ -70,12 +71,15 @@ def inlet(path):
 def expand(d, files, tolerance):
     # Only replace a chord if both ends occur on the same original feature
     # and the entire arc fits the generalisation corridor around it.
+    coastlines = []
     index = collections.defaultdict(list)
     wanted = {p for line in lines(d) for p in line if 60000<p[0]<104000 and 2000<p[1]<42000}
     for name in files:
         with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
             for shape in src.iterShapes(bbox=(60,2,104,42)):
                 for pts in rings(shape):
+                    if name=='coastline' and len(pts)>1:
+                        coastlines.append(LineString(pts))
                     for j,p in enumerate(pts):
                         if p in wanted:
                             index[p].append((pts,j,name))
@@ -115,6 +119,7 @@ def expand(d, files, tolerance):
             updated.extend(arc(a,b))
             updated.append(b)
         line[:] = [p for j,p in enumerate(updated) if not j or p!=updated[j-1]]
+    return coastlines
 
 def bend(a,b,c,limit):
     # Cut a short quadratic into each side of a bend. Bound displacement
@@ -162,10 +167,6 @@ def join_rivers(layers):
     # put the channels kilometres apart, so retain the local river courses.
     by_start = {line[0]:line for line in lines(layers)}
     by_end = {line[-1]:line for line in lines(layers)}
-    # At the Tapi and Krishna estuaries the last Natural Earth centreline
-    # points fall just inland. Finish on the corresponding shore vertices.
-    by_end[(72729,21148)][-1] = (72727.2,21149.1)
-    by_end[(80883,16014)][-1] = (80883,16011)
 
     def join(end, receiver, junction=None):
         branch,main = by_end[end],by_start[receiver]
@@ -342,6 +343,7 @@ def river_timing(layers, waterways):
     return starts,names
 
 result = {}
+coastal_keys = set()
 for keys,files,tol,limit in [
     (['railPaths'],['railroads'],28,5),
     (['rivers'],['rivers_lake_centerlines'],28,4),
@@ -363,7 +365,7 @@ for keys,files,tol,limit in [
         group['railPaths'] = [[line for rank,(_,line) in zip(ranks,tracks) if rank==k]
                               for k in range(len(group['railPaths']))]
     old = count()
-    expand(group,files,tol)
+    coastlines = expand(group,files,tol)
     detailed = count()
     smooth(group,limit)
     if 'lakePath' in group or 'coast' in group:
@@ -375,12 +377,16 @@ for keys,files,tol,limit in [
         for _,p in json.JSONDecoder().raw_decode(road_data)[0]:
             routes.append(LineString(list(zip(p[::2],p[1::2]))))
         water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv)
+        # The final waterline is known only after the coastal road checks.
+        coastal_keys.update(keys)
+        junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))
     if 'rivers' in group:
         streams_drawn = list(lines(group))
         junctions = join_rivers(group['rivers'])
     print(keys,old,detailed,count(),flush=True)
-    result.update(encode(group, "coast" in keys))
-    junctions.clear()
+    result.update(group)
+
+result = {key:encode(value,key in coastal_keys) for key,value in result.items()}
 result.update(scales=scales, counts=counts)
 result.update(fineRiverStarts=starts,riverNameStarts=names)
 print(counts)

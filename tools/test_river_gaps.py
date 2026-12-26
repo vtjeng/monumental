@@ -10,6 +10,29 @@ import survey
 
 
 class OutletDiscovery(unittest.TestCase):
+    def test_follow_a_short_approach_and_pin_both_shore_copies(self):
+        # Distances on this plate are in millidegrees. A state outline
+        # shares the coast in reverse. A canal runs parallel to the sea.
+        shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
+        state = [(100,0),(0,0)]
+        rivers = [[(20,30),(20,2)],[(80,2),(60,2)],[(40,20),(40,7)]]
+        source = STRtree([LineString([(0,0),(100,0)])])
+        pins = river_gaps.plate_mouths(rivers,[shore],[shore,state],source)
+        self.assertEqual(pins,{(20,0)})
+        self.assertEqual(shore[1],(20,0))
+        self.assertEqual(state[1],(20,0))
+        self.assertEqual(rivers[0][-1],(20,0))
+        self.assertEqual(rivers[1],[(80,2),(60,2)])
+        self.assertEqual(rivers[2][-1],(40,7))
+
+    def test_no_outlet_across_a_channel_or_without_survey_support(self):
+        shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
+        rivers = [[(20,30),(20,2)],[(10,1),(30,1)],[(50,2),(50,20)]]
+        source = STRtree([LineString([(0,0),(30,0)])])
+        self.assertFalse(river_gaps.plate_mouths(rivers,[shore],[shore],source))
+        self.assertEqual(rivers[0][-1],(20,2))
+        self.assertEqual(rivers[2][0],(50,2))
+
     def inlet(self, places=(), roads=()):
         # The chart runs straight across the bay. A survey fixes its head
         # almost exactly at a river ending well inside the old mainland.
