@@ -29,7 +29,14 @@ def fetch(folder, layer, clauses, *, delay=0):
     return data['elements']
 
 
-def rivers(folder, x, y):
+def river_surveys(folder, x, y):
     bounds = ','.join(f'{v:.2f}' for v in (y-.1,x-.1,y+.1,x+.1))
     data = fetch(folder,'river',f'way["waterway"="river"]({bounds});')
-    return [LineString([(p['lon'],p['lat']) for p in r['geometry']]) for r in data]
+    for r in data:
+        width = r.get('tags',{}).get('width','')
+        # Only unqualified numeric widths in metres.
+        yield LineString([(p['lon'],p['lat']) for p in r['geometry']]),int(width) if width.isdecimal() else 0
+
+
+def rivers(folder, x, y):
+    return [way for way,_ in river_surveys(folder,x,y)]

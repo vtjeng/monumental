@@ -8,6 +8,50 @@ import inlets
 
 
 class Inlets(unittest.TestCase):
+    def test_follow_both_estuary_banks_and_join_the_river_at_their_head(self):
+        # The coarse inlet covers a town. The radar survey crosses its
+        # banks, but the two outer shoreline crossings bound the full edit.
+        coast = [(0,0),(0,100),(80,100),(80,60),(88,60),(110,60),
+                 (110,100),(200,100),(200,0),(0,0)]
+        ground = Polygon([(-.2,0),(-.2,.09),(0,.09),(.05,.105),(.15,.105),(.2,.09),(.2,0)])
+        bank = box(.095,.065,.105,.105)
+        town = Point(.09,.08)
+        river = [(88,10),(88,60)]
+        way = LineString([(.08,.03),(.1,.05),(.1,.12)])
+        extent = box(-1,-1,1,1)
+
+        def trace(ways=(way,),obstacles=(),seasonal=True,mask=bank,reverse=False):
+            group = dict(india=[coast],coast=[coast],states={'a':[coast]})
+            stream = river[::-1] if reverse else river.copy()
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('survey.tile_bounds',return_value=extent), \
+                 patch('survey.tile',side_effect=lambda _,n,code:ground if code=='BA040' else bank), \
+                 patch('worldcover.coverage',return_value=(extent,mask)), \
+                 patch('openstreetmap.river_surveys',return_value=[(w,0) for w in ways]), \
+                 patch('river_gaps.seasonal',return_value=seasonal):
+                inlets.river_inlets(None,group,[town],[stream],obstacles,True)
+            if reverse:
+                stream.reverse()
+            self.assertEqual(group['coast'],group['india'])
+            self.assertEqual(group['coast'],group['states']['a'])
+            if stream==river:
+                self.assertEqual(group['coast'],[coast])
+                return False
+            land = Polygon(group['coast'][0])
+            self.assertTrue(land.contains(Point(90,80)))
+            self.assertFalse(land.contains(Point(100,80)))
+            self.assertEqual(stream[-1],(100,65))
+            self.assertIn(stream[-1],group['coast'][0])
+            self.assertTrue(land.covers(LineString(stream)))
+            return True
+
+        self.assertTrue(trace())
+        self.assertTrue(trace(reverse=True))
+        self.assertFalse(trace(ways=[way,way]))
+        self.assertFalse(trace(seasonal=False))
+        self.assertFalse(trace(mask=extent))
+        self.assertFalse(trace(obstacles=[LineString([(.085,.047),(.11,.047)])]))
+
     def test_restore_the_whole_inlet_in_either_tracing_direction(self):
         # Two meandering banks cross in opposite orders. An edit
         # stopping at one of the inner ties would double back.

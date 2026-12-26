@@ -4,10 +4,11 @@ Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.
 from math import floor
 
 
-def occurrence(folder, x, y, *, fetch=True):
-    """Global Surface Water v1.5 occurrence around a village, 1984–2024."""
+def occurrence(folder, x, y, *, fetch=True, radius=2):
+    """Global Surface Water v1.5 occurrence around a point, 1984–2024."""
     cache = folder/'occurrence-2024'
-    file = cache/f'{x:.4f}_{y:.4f}.bin'
+    suffix = '' if radius==2 else f'_r{radius}'
+    file = cache/f'{x:.4f}_{y:.4f}{suffix}.bin'
     if file.exists():
         return file.read_bytes()
     if not fetch:
@@ -27,8 +28,9 @@ def occurrence(folder, x, y, *, fetch=True):
         with rasterio.open(url) as src:
             row,col = src.index(x,y)
             # A truncated window at a tile edge cannot establish open water.
-            if row<2 or col<2 or row+2>=src.height or col+2>=src.width:
+            if row<radius or col<radius or row+radius>=src.height or col+radius>=src.width:
                 return b''
-            pixels = src.read(1,window=Window(col-2,row-2,5,5)).tobytes()
+            side = 2*radius+1
+            pixels = src.read(1,window=Window(col-radius,row-radius,side,side)).tobytes()
     file.write_bytes(pixels)
     return pixels

@@ -142,6 +142,21 @@ class OutletDiscovery(unittest.TestCase):
                  patch('worldcover.coverage',return_value=(box(-1,-1,1,1),way.buffer(.002))):
                 self.assertEqual(bool(river_gaps.outlet_course(None,old,shore)),expected)
 
+    def test_seasonal_evidence_stays_within_the_reported_channel(self):
+        # A 400 m channel extends six whole 30 m pixels either side
+        # of its axis. A neighbouring water body lies beyond its bank.
+        line = LineString([(0,.04),(0,0)])
+        def observed(column,width):
+            def pixels(folder,x,y,*,radius):
+                return bytes(30 if i==column else 0 for i in range(-radius,radius+1)
+                             for j in range(-radius,radius+1))
+            with patch('global_water.occurrence',side_effect=pixels):
+                return river_gaps.seasonal(None,line,Polygon(),width)
+        self.assertTrue(observed(5,400))
+        self.assertFalse(observed(5,0))
+        self.assertFalse(observed(6,400))
+        self.assertFalse(observed(7,400))
+
     def test_require_seasonal_evidence_above_a_permanently_wet_mouth(self):
         line = LineString([(0,.08),(0,0)])
         water = box(-1,-1,1,.045)

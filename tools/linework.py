@@ -401,12 +401,13 @@ for keys,files,tol,limit in [
         barriers = [*routes,*(Polygon(degrees(r)) for r in result['lakePath'])]
         junctions.update(river_gaps.retrace_mouths(root,streams_drawn,group['coast'],group['india'],
                                                    lines(group),STRtree(barriers)))
-        barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
         marine = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind in ('reef','anchorage','bay')]
-        shore_barriers = [*barriers,*marine]
+        shore_barriers = [*barriers,*marine,*(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
         cached = '--cached-alternatives' in sys.argv
         deferred = inlets.dry_headlands(root,group,sites,shore_barriers,cached,borders)
         junctions.update(state_edges.shared_coast(root,group,borders,deferred,shore_barriers,cached))
+        inlets.river_inlets(root,group,sites,streams_drawn,[*barriers,*marine],cached)
+        barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
         protected = [*barriers,*sites]
         for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):

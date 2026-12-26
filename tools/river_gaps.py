@@ -49,14 +49,62 @@ def follows_water(folder, tail, wet):
         return permanent>=.8
     if permanent<.5:
         return False
+    return seasonal(folder,tail,wet)
+
+
+def seasonal(folder, tail, wet, width=0):
+    # The JRC raster is about 30 m per pixel. For a mapped wide channel
+    # sample up to its bank, staying short of the next sample's footprint.
+    radius = min(8,max(2,int(width/62)))
+    def observed(p):
+        values = global_water.occurrence(folder,p.x,p.y,radius=radius)
+        if radius>2:
+            side = 2*radius+1
+            values = [v for j,v in enumerate(values)
+                      if (j//side-radius)**2+(j%side-radius)**2<=radius**2]
+        return sum(5<=v<=100 for v in values)>=3
+
     # On a seasonally dry reach, check roughly every 500 metres against
     # long-term occurrence. Accept seasonal water in a few neighbouring
     # pixels, never a single bright return or no-data pixels (255).
     samples = [tail.interpolate(-i*.005) for i in range(1,int(tail.length/.005)+1)]
-    seen = [wet.covers(p) or sum(5<=v<=100 for v in global_water.occurrence(folder,p.x,p.y))>=3
-            for p in samples]
+    seen = [wet.covers(p) or observed(p) for p in samples]
     # Even a long wet reach cannot justify a sustained detour across land.
-    return sum(seen)>=.8*len(seen) and all(a or b for a,b in zip(seen,seen[1:]))
+    return bool(seen) and sum(seen)>=.8*len(seen) and all(a or b for a,b in zip(seen,seen[1:]))
+
+
+def surveyed_approach(folder, site, river, arc, channel, sea):
+    """Connect an existing river to a newly traced estuary along one surveyed course."""
+    tip = Point(river.coords[-1])
+    approach = substring(river,max(0,river.length-.1),river.length)
+    matches = []
+    for way,width in openstreetmap.river_surveys(folder,round(site.x,2),round(site.y,2)):
+        if not way.is_simple or way.distance(tip)>.02:
+            continue
+        ties = [p for p in get_parts(way.intersection(approach)) if isinstance(p,Point) and not p.is_empty]
+        if not ties:
+            continue
+        tie = max(ties,key=river.project)
+        start = way.project(tie)
+        # Stop on first reaching the bank, even if the surveyed course
+        # later crosses a sandbar inside the estuary.
+        hits = [way.project(p) for p in get_parts(way.intersection(arc))
+                if isinstance(p,Point) and not p.is_empty and way.project(p)>start]
+        if not hits:
+            continue
+        stop = min(hits)
+        tail = substring(way,start,stop)
+        lower = substring(way,stop,way.length)
+        if (tail.length<.005 or lower.length<.005 or not lower.intersects(sea)
+                or not channel.boundary.dwithin(Point(tail.coords[-1]),.0002)
+                or lower.intersection(channel).length<lower.length/2):
+            continue
+        bounds,wet = worldcover.coverage(folder,tail)
+        if tail.difference(bounds).length>1e-10 or not seasonal(folder,tail,wet,width):
+            continue
+        matches.append((river.project(tie),tail))
+    if len(matches)==1:
+        return matches[0]
 
 
 def outlet_course(folder, line, shore):
