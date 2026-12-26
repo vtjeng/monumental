@@ -81,6 +81,7 @@ const $=id=>document.getElementById(id);
 const labels={
  'offshore span':'River crosses open sea','offshore end':'River end at sea',
  'open water':'Route over open water','inland water':'Route over inland water',
+ 'surveyed water':'Place on surveyed water',
  'outside drawn land':'Place outside land','inside inland water':'Place in inland water',
  'marine feature on land':'Marine feature on land',early:'River appears before outlet',
  isolated:'No drawn river outlet',near:'Possible missed junction',past:'Route runs past a line',late:'Late route connection'
@@ -96,6 +97,7 @@ for(const [id,list] of [['volume',cases.map(c=>c.volume)],['layer',all.map(r=>r.
 
 function note(r,units){
  const m=size(r.metres),at=Number(r.at?.toFixed(2))+(units==='zoom'?'×':' '+units);
+ if(r.kind==='surveyed water')return 'SWBD shows water around this point for about '+m+'. Compare survey dates and check the named location before moving it.';
  if(r.name){
   const expected=r.kind==='marine feature on land'?'water':'land';
   const advice=!r.survey?'Check the anchor and the nearest shore against a finer source.':

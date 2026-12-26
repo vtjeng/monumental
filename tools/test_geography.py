@@ -115,6 +115,26 @@ class Geography(unittest.TestCase):
             geo.compare(issue,tiles,None)
             self.assertEqual(issue['survey'],'100% on land')
 
+    def test_places_on_drawn_land_can_still_be_in_surveyed_water(self):
+        tiles = {'west':box(0,0,1,1),'east':box(1,0,2,1)}
+        def tile(folder,name,code):
+            # A bay crosses the seam. A small island lies in the lake.
+            water = {'BA040':box(.9,.1,1.1,.9),
+                     'BH080':box(.1,.1,.4,.4).difference(box(.2,.2,.3,.3)),
+                     'BH140':box(.5,.1,.6,.9)}[code].intersection(tiles[name])
+            return tiles[name].difference(water) if code=='BA040' else water
+
+        places = [('Bay',1,.5,'town'),('Island',.25,.25,'town'),('Lake',.15,.3,'town'),
+                  ('Fort',.55,.4,'monument'),('Unsurveyed',3,.5,'town'),('Reef',.95,.5,'reef'),
+                  ('Reported',.95,.4,'town'),('Dry',.7,.5,'town')]
+        issues = [dict(mode='places',name='Reported',type='town',xy=(.95,.4))]
+        with patch.object(geo.survey,'tile',tile):
+            rows = list(geo.surveyed_places(places,issues,tiles,None))
+            west = list(geo.surveyed_places(places,issues,{'west':tiles['west']},None))
+        self.assertCountEqual([r['name'] for r in rows],['Bay','Lake','Fort'])
+        self.assertCountEqual([r['name'] for r in west],['Lake','Fort'])
+        self.assertAlmostEqual(next(r['metres'] for r in rows if r['name']=='Bay'),11119,delta=2)
+
     def test_water_history_needs_valid_pixels_and_keeps_zero(self):
         place = dict(mode='places',xy=(1,2))
         with tempfile.TemporaryDirectory() as tmp:

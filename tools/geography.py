@@ -239,6 +239,40 @@ def missing_tiles(issues, tiles):
     return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
+def surveyed_places(places, issues, tiles, folder):
+    """Find towns and monuments on radar water even if drawn on land."""
+    reported = {(r['name'],*r['xy'],r['type']) for r in issues if r['mode']=='places'}
+    anchors = [(n,x,y,k) for n,x,y,k in places if k in ('town','monument')
+               and (n,x,y,k) not in reported]
+    points = STRtree([Point(x,y) for _,x,y,_ in anchors])
+    wet = {}
+    for name,bounds in tiles.items():
+        ids = points.query(bounds,predicate='covers')
+        if not len(ids):
+            continue
+        for code in ('BA040','BH080','BH140'):
+            shape = survey.tile(folder,name,code)
+            # BA040 is returned as land. Only its complement within
+            # the surveyed cell counts as sea.
+            if code=='BA040':
+                shape = bounds.difference(shape)
+            for i in points.query(shape,predicate='covers'):
+                wet.setdefault(i,[]).append(shape)
+
+    for i in sorted(wet):
+        # Join neighbouring cells before checking the interior. A single
+        # cell ending at the point is insufficient evidence at a seam.
+        area = union_all(wet[i])
+        site = points.geometries[i]
+        if not area.contains(site):
+            continue
+        name,x,y,kind = anchors[i]
+        edge = area.boundary
+        near = edge.interpolate(edge.project(site))
+        yield dict(mode='places',kind='surveyed water',name=name,type=kind,region='sheet',
+                   xy=(x,y),path=[(x,y)],metres=round(distance((x,y),near.coords[0])))
+
+
 def compare(issue,tiles,folder):
     # A second shoreline can challenge the drawing or the point. Neither
     # is authority to move a village, close a channel or invent a bridge.
@@ -366,13 +400,6 @@ def report(folder,fetch=False,fetch_bridges=False):
     for volume in registry:
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
-        decks = bridges.decks(folder,data['issues'],fetch_bridges)
-        for row in data['issues']:
-            water_history(row,folder,fetch)
-            if 'crossing' in row:
-                match = bridges.match(LineString(row['path']),decks[row['mode']])
-                if match:
-                    row['overlap'],row['deck'] = match
         missing = missing_tiles(data['issues'],tiles)
         if missing and fetch:
             folder.mkdir(parents=True,exist_ok=True)
@@ -381,6 +408,14 @@ def report(folder,fetch=False,fetch_bridges=False):
             missing = missing_tiles(data['issues'],tiles)
         if missing:
             print(volume,'missing SWBD cells:',*sorted(missing),flush=True)
+        data['issues'].extend(surveyed_places(data['places'],data['issues'],tiles,folder))
+        decks = bridges.decks(folder,data['issues'],fetch_bridges)
+        for row in data['issues']:
+            water_history(row,folder,fetch)
+            if 'crossing' in row:
+                match = bridges.match(LineString(row['path']),decks[row['mode']])
+                if match:
+                    row['overlap'],row['deck'] = match
         data['towns'] = [(name,x,y) for name,x,y,k in data['places'] if k=='town']
         towns = STRtree([Point(x,y) for _,x,y in data['towns']])
         clusters = groups(data['issues'])
