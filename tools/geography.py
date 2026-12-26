@@ -240,10 +240,9 @@ def missing_tiles(issues, tiles):
 
 
 def surveyed_places(places, issues, tiles, folder):
-    """Find towns and monuments on radar water even if drawn on land."""
+    """Find terrestrial features on radar water even if drawn on land."""
     reported = {(r['name'],*r['xy'],r['type']) for r in issues if r['mode']=='places'}
-    anchors = [(n,x,y,k) for n,x,y,k in places if k in ('town','monument')
-               and (n,x,y,k) not in reported]
+    anchors = [p for p in places if tuple(p) not in reported]
     points = STRtree([Point(x,y) for _,x,y,_ in anchors])
     wet = {}
     for name,bounds in tiles.items():
@@ -408,7 +407,7 @@ def report(folder,fetch=False,fetch_bridges=False):
             missing = missing_tiles(data['issues'],tiles)
         if missing:
             print(volume,'missing SWBD cells:',*sorted(missing),flush=True)
-        data['issues'].extend(surveyed_places(data['places'],data['issues'],tiles,folder))
+        data['issues'].extend(surveyed_places(data['landPlaces'],data['issues'],tiles,folder))
         decks = bridges.decks(folder,data['issues'],fetch_bridges)
         for row in data['issues']:
             water_history(row,folder,fetch)
@@ -416,7 +415,7 @@ def report(folder,fetch=False,fetch_bridges=False):
                 match = bridges.match(LineString(row['path']),decks[row['mode']])
                 if match:
                     row['overlap'],row['deck'] = match
-        data['towns'] = [(name,x,y) for name,x,y,k in data['places'] if k=='town']
+        data['towns'] = [(name,x,y) for name,x,y,k in data['landPlaces'] if k=='town']
         towns = STRtree([Point(x,y) for _,x,y in data['towns']])
         clusters = groups(data['issues'])
         print(volume,len(data['issues']),'findings in',len(clusters),'areas',flush=True)

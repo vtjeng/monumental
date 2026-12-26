@@ -15,7 +15,7 @@ function points(q){
  return result
 }
 const places=map.places();
-const {checked,findings}=review({...map,places});
+const {checked,findings,landPlaces}=review({...map,places});
 const issues=findings.map(([type,name,x,y,kind,metres])=>({
  mode:'places',kind,type,name,metres,path:[[x,y]],
  // Offshore anchors cannot be classified by containment in the disputed land.
@@ -39,6 +39,6 @@ if(map.rivers.length)for(const {kind,group,at} of checkOutlets(map))
  issues.push({mode:'rivers',kind,group:group.map(r=>ids.get(r)),at,
               region:group.some(local)?'home':'surroundings'});
 const rings=lines=>outlines(lines).map(l=>points(l.points));
-console.log(JSON.stringify({volume,checked,issues,starts,units:map.units,places:places.map(p=>p.slice(0,4)),
+console.log(JSON.stringify({volume,checked,issues,starts,units:map.units,landPlaces,
  land:rings(map.shores),home:rings(map.home),lakes:map.lakes.map(l=>points(l.points)),
  routes,rivers}));

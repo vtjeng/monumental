@@ -21,7 +21,7 @@ function distance(lines,x,y){
 function review({shores,lakes,places,project,tolerance}){
  assert(shores.length,'No land outlines to check');
  const land=outlines(shores),coast=index(land,tolerance),water=index(lakes,tolerance);
- const findings=[];
+ const findings=[],landPlaces=[];
  let checked=0;
  for(const [name,lon,lat,kind] of places){
   assert(name&&Number.isFinite(lon)&&Number.isFinite(lat),'Invalid place '+name);
@@ -31,6 +31,8 @@ function review({shores,lakes,places,project,tolerance}){
   const [x,y]=project(lon,lat);
   const {inside,touching}=coast(x,y);
   const marine=['reef','anchorage','bay'].includes(kind);
+  // Reuse the same classification in the independent radar review.
+  if(!marine&&kind!=='falls')landPlaces.push([name,lon,lat,kind]);
   const bank=water(x,y);
   let reason,edges=land;
   // Allow the same rounding error on coasts and lake shores.
@@ -42,7 +44,7 @@ function review({shores,lakes,places,project,tolerance}){
   }
   if(reason)findings.push([kind,name,lon,lat,reason,distance(edges,x,y)])
  }
- return {checked,findings}
+ return {checked,findings,landPlaces}
 }
 
 module.exports={review,distance};

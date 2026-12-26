@@ -125,14 +125,14 @@ class Geography(unittest.TestCase):
             return tiles[name].difference(water) if code=='BA040' else water
 
         places = [('Bay',1,.5,'town'),('Island',.25,.25,'town'),('Lake',.15,.3,'town'),
-                  ('Fort',.55,.4,'monument'),('Unsurveyed',3,.5,'town'),('Reef',.95,.5,'reef'),
+                  ('Fort',.55,.4,'monument'),('Unsurveyed',3,.5,'town'),('Hill',.95,.5,'mountain'),
                   ('Reported',.95,.4,'town'),('Dry',.7,.5,'town')]
         issues = [dict(mode='places',name='Reported',type='town',xy=(.95,.4))]
         with patch.object(geo.survey,'tile',tile):
             rows = list(geo.surveyed_places(places,issues,tiles,None))
             west = list(geo.surveyed_places(places,issues,{'west':tiles['west']},None))
-        self.assertCountEqual([r['name'] for r in rows],['Bay','Lake','Fort'])
-        self.assertCountEqual([r['name'] for r in west],['Lake','Fort'])
+        self.assertCountEqual([r['name'] for r in rows],['Bay','Lake','Fort','Hill'])
+        self.assertCountEqual([r['name'] for r in west],['Lake','Fort','Hill'])
         self.assertAlmostEqual(next(r['metres'] for r in rows if r['name']=='Bay'),11119,delta=2)
 
     def test_water_history_needs_valid_pixels_and_keeps_zero(self):
