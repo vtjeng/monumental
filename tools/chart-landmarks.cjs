@@ -1,4 +1,6 @@
 // Run from the root with unzip -p ID.zip ID.txt | node tools/chart-landmarks.cjs
+// To survey just the existing hill sample, run node tools/chart-landmarks.cjs --survey-hills.
+// Set PYTHON to the interpreter used for archipelago.py and pass the survey folder as the last argument.
 // https://download.geonames.org/export/dump/ID.zip, SHA-256
 // 6b95f23b4dd62930595d9dfe46e874845878a66929ff6e331cf65db0989238c5
 // A point gives a location, never the extent of a lake, wood or reef.
@@ -77,6 +79,28 @@ function admit(name,x,y,kind,local){
  return true
 }
 
+function surveyHills(candidates){
+ const {execFileSync}=require('node:child_process');
+ const input=candidates.filter(p=>p.kind==='mountain').map(p=>[p.name,p.x,p.y,p.id]);
+ const folder=process.argv.slice(2).find(arg=>arg!=='--survey-hills')||'test-results/survey';
+ const changes=JSON.parse(execFileSync(process.env.PYTHON||'python3',['tools/hill_positions.py',folder],
+  {input:JSON.stringify(input),encoding:'utf8'}));
+ for(const p of candidates){
+  if(!(p.id in changes))continue;
+  const hill=changes[p.id];
+  if(hill)[p.name,p.x,p.y,p.id]=hill;
+  else p.omit=true
+ }
+}
+function surveySelection(){
+ // Retain the chosen spacing and reveal order when only the survey changes.
+ const groups=new Function(fs.readFileSync('indonesia/landmarks.js','utf8')+
+  ';return [chartLandmarks,localLandmarks]')().map(rows=>
+   rows.map(([name,x,y,kind,id])=>({name,x,y,kind,id})));
+ surveyHills(groups.flat());
+ write(...groups.map(group=>group.filter(p=>!p.omit).map(p=>[p.name,p.x,p.y,p.kind,p.id])))
+}
+
 async function build(){
  const candidates=[];
  for await(const line of readline.createInterface({input:process.stdin})){
@@ -93,9 +117,13 @@ async function build(){
   const [x,y]=harbours.get(+id)||[+Number(lon).toFixed(4),+Number(lat).toFixed(4)];
   candidates.push({name,x,y,kind,id:+id,aliases:aliases.split(',').length})
  }
+ // Sort on the original source IDs. Reconcile before the land test so
+ // a more accurate coastline cannot exclude a recoverable name.
+ candidates.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||b.aliases-a.aliases||a.id-b.id);
+ surveyHills(candidates);
  const rows=[],later=[];
- for(const {name,x,y,kind,id} of candidates.sort((a,b)=>
-     order.indexOf(a.kind)-order.indexOf(b.kind)||b.aliases-a.aliases||a.id-b.id)){
+ for(const {name,x,y,kind,id,omit} of candidates){
+  if(omit)continue;
   // Skip places already identified by a pin or a summit profile.
   if(sites.some(s=>distance(x,y,s.lon,s.lat)<.5))continue;
   const hill=kind==='mountain';
@@ -112,6 +140,10 @@ async function build(){
  }
  // At the last scales add smaller groups of waters and hills near towns.
  const nearby=later.filter(([name,x,y,kind])=>admit(name,x,y,kind,true));
+ write(rows,nearby)
+}
+
+function write(rows,nearby){
  console.log('local',nearby.length);
  for(const kind of order){
   const n=rows.filter(row=>row[3]===kind).length;
@@ -122,8 +154,11 @@ async function build(){
  fs.writeFileSync('indonesia/landmarks.js',
   '// Selected and rounded by tools/chart-landmarks.cjs from GeoNames ID (CC BY 4.0).\n'+
   '// https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/\n'+
-  '// Name, longitude, latitude, symbol, GeoNames ID.\nconst chartLandmarks=[\n'+
+  '// Relief checked against SWBD, ESA WorldCover and EC JRC/Google Global Surface Water.\n'+
+  '// BIG Rupabumi Indonesia, https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer\n'+
+  '// Name, longitude, latitude, symbol, GeoNames ID or BIG:layer:object ID.\nconst chartLandmarks=[\n'+
   rows.map(row=>JSON.stringify(row)).join(',\n')+'];\nconst localLandmarks=[\n'+
   nearby.map(row=>JSON.stringify(row)).join(',\n')+'];\n')
 }
-build();
+if(process.argv.includes('--survey-hills'))surveySelection();
+else build();

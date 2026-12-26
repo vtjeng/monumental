@@ -45,7 +45,8 @@ const water=index(map.lakes,0);
 const landmarks=new Function(read('landmarks.js')+';return [...chartLandmarks,...localLandmarks]')();
 const ids=new Set();
 for(const [name,x,y,kind,id] of landmarks){
- assert(Number.isInteger(id)&&!ids.has(id),'Missing or repeated GeoNames record for '+name);
+ const sourced=Number.isInteger(id)&&id>0||kind==='mountain'&&/^BIG:(7|9):[1-9]\d*$/.test(id);
+ assert(sourced&&!ids.has(id),'Missing or repeated source record for '+name);
  ids.add(id);
  const marine=['reef','anchorage','bay'].includes(kind);
  const {inside}=land(x,-y);

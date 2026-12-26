@@ -8,6 +8,7 @@ from shapely import Point, Polygon, box
 
 import big_coast
 import settlements
+import water_survey
 from settlements import Role
 
 
@@ -35,7 +36,7 @@ class VillagePositions(unittest.TestCase):
             self.assertEqual(query.call_count,4)
 
     def setUp(self):
-        record = patch('settlements.occurrence',return_value=[])
+        record = patch('water_survey.occurrence',return_value=[])
         self.history = record.start()
         self.addCleanup(record.stop)
 
@@ -52,7 +53,7 @@ class VillagePositions(unittest.TestCase):
         # No lake gazetteer entry. The position falls exactly on the seam.
         lake = box(.95,.1,1.05,.5)
         def tile(folder,name,code):
-            bounds = settlements.survey.tile_bounds(name)
+            bounds = water_survey.survey.tile_bounds(name)
             return {'BH080':lake.intersection(bounds),'BH140':Polygon(),'BA040':bounds}[code]
         def tiles(folder,cells,cached_only):
             return [cell+'e' for cell in sorted(cells)]
@@ -68,11 +69,11 @@ class VillagePositions(unittest.TestCase):
         # replacement is in the next cell, which WorldCover shows as dry.
         def tile(folder,name,code):
             if code=='BA040':
-                return settlements.survey.tile_bounds(name)
+                return water_survey.survey.tile_bounds(name)
             return box(1,.1,1.02,.3) if name=='e001n00e' and code=='BH140' else Polygon()
         with patch('survey.tiles',side_effect=[['e000n00e'],['e001n00e'],[]]), \
              patch('survey.tile',tile), patch('worldcover.coverage',return_value=(box(0,0,3,1),Polygon())):
-            water = settlements.WaterSurvey(Path('.'),[Point(.99,.2)])
+            water = water_survey.WaterSurvey(Path('.'),[Point(.99,.2)])
             self.assertFalse(water.dry(1.01,.2))
             self.assertFalse(water.dry(2.01,.2))  # No radar coverage.
 
@@ -86,7 +87,7 @@ class VillagePositions(unittest.TestCase):
             return {'BH080':Polygon(),'BH140':channels,'BA040':bounds}[code]
         with patch('survey.tiles',return_value=['e000n00e']), \
              patch('survey.tile',tile), patch('worldcover.coverage',return_value=(bounds,river)):
-            water = settlements.WaterSurvey(Path('.'),[Point(.2,.2)])
+            water = water_survey.WaterSurvey(Path('.'),[Point(.2,.2)])
             self.history.return_value = [99]*25
             self.assertTrue(water.submerged(.2,.2))
             self.assertFalse(water.dry(.225,.2))
@@ -96,9 +97,9 @@ class VillagePositions(unittest.TestCase):
 
     def test_seasonal_reservoir_needs_consistent_long_term_water(self):
         lake = box(.2,.1,.5,.5)
-        with patch('settlements.radar_water',return_value=([lake],[],{'e000n00'})), \
+        with patch('water_survey.radar_water',return_value=([lake],[],{'e000n00'})), \
              patch('worldcover.coverage',return_value=(box(0,0,1,1),box(.4,.1,.5,.5))):
-            submerged = settlements.WaterSurvey(Path('.'),[Point(.3,.2)]).submerged
+            submerged = water_survey.WaterSurvey(Path('.'),[Point(.3,.2)]).submerged
             # An isolated dry year cannot establish dry ground. Every
             # neighbouring pixel must usually be wet, with valid data.
             self.history.return_value = [70]*25
@@ -118,7 +119,7 @@ class VillagePositions(unittest.TestCase):
         local = dict(tags={'name':'South Harbour','place':'village',
                            'alt_name':'South Port;South Banke'},lon=.23,lat=.2)
         def check(nodes,aliases='South Banke'):
-            with patch('settlements.radar_water',return_value=([],[coast],{'e000n00'})), \
+            with patch('water_survey.radar_water',return_value=([],[coast],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),coast)), \
                  patch('openstreetmap.fetch',return_value=nodes):
                 return settlements.check_positions(Path('.'),[(old,Role.OPTIONAL,aliases)])
@@ -140,7 +141,7 @@ class VillagePositions(unittest.TestCase):
         village = dict(tags={'name':'South Bank','place':'village'},lon=.23,lat=.2)
         seat = ('Southbank',.2301,.2)
         def check(local,official):
-            with patch('settlements.radar_water',return_value=([],[river],{'e000n00'})), \
+            with patch('water_survey.radar_water',return_value=([],[river],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),river)), \
                  patch('openstreetmap.fetch',return_value=local):
                 return settlements.check_positions(Path('.'),[(old,Role.SEAT,'')],
@@ -165,9 +166,9 @@ class VillagePositions(unittest.TestCase):
     def test_require_open_water_in_both_surveys(self):
         lake = box(.1,.1,.5,.5)
         land = box(0,0,1,1)
-        with patch('settlements.radar_water',return_value=([lake],[],{'e000n00'})), \
+        with patch('water_survey.radar_water',return_value=([lake],[],{'e000n00'})), \
              patch('worldcover.coverage') as satellite:
-            submerged = settlements.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
+            submerged = water_survey.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
             self.assertFalse(submerged(.9,.9))
             self.assertFalse(submerged(.1001,.3))  # One pixel from the older shore.
             satellite.assert_not_called()
@@ -182,9 +183,9 @@ class VillagePositions(unittest.TestCase):
     def test_preserve_islands_and_ignore_window_seams(self):
         lake = box(.1,.1,.5,.5)
         water = lake.difference(box(.35,.2,.4,.3)).difference(box(.3,.1,.3+1e-12,.5))
-        with patch('settlements.radar_water',return_value=([lake],[],{'e000n00'})), \
+        with patch('water_survey.radar_water',return_value=([lake],[],{'e000n00'})), \
              patch('worldcover.coverage',return_value=(lake,water)):
-            submerged = settlements.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
+            submerged = water_survey.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
             self.assertFalse(submerged(.37,.25))
             self.assertTrue(submerged(.30,.25))
 
@@ -194,7 +195,7 @@ class VillagePositions(unittest.TestCase):
         def node(x, name='East Bank', kind='village'):
             return dict(tags={'name':name,'place':kind},lon=x,lat=.2)
         def check(nodes,role=Role.OPTIONAL,wet=lake):
-            with patch('settlements.radar_water',return_value=([lake],[],{'e000n00'})), \
+            with patch('water_survey.radar_water',return_value=([lake],[],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),wet)), \
                  patch('openstreetmap.fetch',return_value=nodes):
                 return settlements.check_positions(Path('.'),[(source,role,'')])
@@ -219,7 +220,7 @@ class VillagePositions(unittest.TestCase):
              patch('survey.tile',tile), \
              patch('worldcover.coverage',return_value=(bounds,bounds.difference(island))):
             self.history.return_value = [99]*25
-            survey = settlements.WaterSurvey(Path('.'),[Point(.2,.2)])
+            survey = water_survey.WaterSurvey(Path('.'),[Point(.2,.2)])
             self.assertTrue(survey.submerged(.3,.3))
             self.assertFalse(survey.submerged(.2,.2))
             self.assertFalse(survey.dry(.2,.2))
@@ -244,7 +245,7 @@ class VillagePositions(unittest.TestCase):
         point = dict(tags={'name':'North Bay','place':'village'},lon=.22,lat=.2)
         water = box(.19,.19,.21,.21)
         def check(regional, nodes=()):
-            with patch('settlements.radar_water',return_value=([],[water],{'e000n00'})), \
+            with patch('water_survey.radar_water',return_value=([],[water],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),water)), \
                  patch('openstreetmap.fetch',return_value=nodes):
                 return settlements.check_positions(Path('.'),[(source,Role.OPTIONAL,'')],

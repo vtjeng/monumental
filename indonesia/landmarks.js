@@ -1,6 +1,8 @@
 // Selected and rounded by tools/chart-landmarks.cjs from GeoNames ID (CC BY 4.0).
 // https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/
-// Name, longitude, latitude, symbol, GeoNames ID.
+// Relief checked against SWBD, ESA WorldCover and EC JRC/Google Global Surface Water.
+// BIG Rupabumi Indonesia, https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer
+// Name, longitude, latitude, symbol, GeoNames ID or BIG:layer:object ID.
 const chartLandmarks=[
 ["Pelabuhan Tanjung Priok",106.8817,-6.0919,"anchorage",1624865],
 ["Pelabuhan Surabaya",112.7358,-7.1908,"anchorage",1625819],
@@ -1611,7 +1613,7 @@ const chartLandmarks=[
 ["Huidu Oyile",122.2129,0.6021,"mountain",1633635],
 ["Bukit Nyaan",115.0614,1.1239,"mountain",1633770],
 ["Gunung Niefeb",133.5833,-1.1667,"mountain",1633967],
-["Doro Ncanga",118,-8.4667,"mountain",1634286],
+["Doro Ncanga",117.9777,-8.4553,"mountain","BIG:7:493843"],
 ["Gunung Museleina",129.7667,-3.2167,"mountain",1634649],
 ["Gunung Muntai",100.2501,-3.0207,"mountain",1634685],
 ["Gunung Mungguanau",115.3,-3.5333,"mountain",1634704],
@@ -2410,7 +2412,7 @@ const chartLandmarks=[
 ["Gunung Gadang",100.4769,-1.1979,"mountain",7103006],
 ["Gunung Tanggatbatu",98.8315,-1.5469,"mountain",7103794],
 ["Gunung Seriboklo",98.7994,-1.3369,"mountain",7103821],
-["Gunung Tairete",98.6238,-1.1566,"mountain",7103844],
+["Gunung Tairete",98.6353,-1.1721,"mountain","BIG:9:65883"],
 ["Gunung Lomanjang",98.8978,-1.0343,"mountain",7103880],
 ["Gunung Bala",98.4357,-0.4705,"mountain",7103906],
 ["Bukit Kambut",100.7042,-0.0523,"mountain",7103989],
@@ -3866,7 +3868,7 @@ const localLandmarks=[
 ["Gunung Dodo",117.3833,-8.9333,"mountain",1645402],
 ["Gunung Culabadak",107.9518,-7.4263,"mountain",1645921],
 ["Bukit Belahkepala",112.6427,-0.0916,"mountain",1649354],
-["Wolo Batundoa",121.25,-8.4667,"mountain",1649640],
+["Wewo Watundoang",121.2518,-8.4721,"mountain","BIG:7:485303"],
 ["Gunung Baturaja",109.0141,0.6617,"mountain",1649771],
 ["Gunung Aseupan",105.9295,-6.2961,"mountain",1651128],
 ["Gunung Arangkitu",126.8167,4.4833,"mountain",1651262],
