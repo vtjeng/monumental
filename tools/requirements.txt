@@ -3,3 +3,4 @@ Pillow==11.3.0
 fonttools[woff]==4.58.5
 pyshp==3.2.0
 shapely==2.2.0
+rasterio==1.5.2

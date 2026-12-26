@@ -1,0 +1,41 @@
+"""Permanent water from small windows of ESA WorldCover 2021 v200."""
+from functools import lru_cache
+from math import floor
+
+from shapely import box, from_wkb, union_all
+from shapely.geometry import shape
+
+
+@lru_cache(maxsize=32)
+def window(folder, x, y):
+    # The COGs use a three-degree grid. Never treat a tile boundary
+    # as a bank. Return the actual coverage with the water mask.
+    west,south = floor(x/3)*3,floor(y/3)*3
+    tile = f'{"S" if south<0 else "N"}{abs(south):02}{"W" if west<0 else "E"}{abs(west):03}'
+    bounds = box(x-.05,y-.05,x+.05,y+.05).intersection(box(west,south,west+3,south+3))
+    cache = folder/'worldcover-2021'
+    cache.mkdir(exist_ok=True)
+    file = cache/f'{x:.2f}_{y:.2f}.wkb'
+    if file.exists():
+        return bounds,from_wkb(file.read_bytes())
+
+    import rasterio
+    from rasterio.features import shapes
+    url = ('https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/'
+           f'ESA_WorldCover_10m_2021_v200_{tile}_Map.tif')
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR',GDAL_HTTP_MAX_RETRY='2',
+                      GDAL_HTTP_RETRY_DELAY='2',GDAL_HTTP_TIMEOUT='60'):
+        with rasterio.open(url) as src:
+            area = src.window(*bounds.bounds).round_lengths().round_offsets()
+            pixels = src.read(1,window=area)
+            transform = src.window_transform(area)
+    # Retain the unsmoothed outline and its islands. Ignore isolated
+    # patches smaller than one hectare at the equator.
+    parts = (shape(g) for g,_ in shapes(pixels,mask=pixels==80,transform=transform))
+    water = union_all([p.buffer(0) for p in parts if p.area>1e-6])
+    file.write_bytes(water.wkb)
+    return bounds,water
+
+
+def water(folder, reach):
+    return window(folder,round(reach.centroid.x,2),round(reach.centroid.y,2))

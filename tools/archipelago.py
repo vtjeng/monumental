@@ -1,4 +1,4 @@
-"""Build coasts.js, river-links.js and river-banks.js for Indonesia with pyshp, Shapely 2.1 and curl.
+"""Build coasts.js, river-links.js and river-banks.js for Indonesia with pyshp, Shapely 2.1, Rasterio and curl.
 python tools/archipelago.py DIRECTORY [--cached-alternatives]
 Use --cached-alternatives to compare only locally available supplemental SRTM shores.
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
@@ -356,7 +356,9 @@ for ring in out[6]:
     bank_pins.update(water_edges.bank_bends(ring))
 bank_data = encode(out[6],bank_pins)
 split = max(0,len(bank_data)-140000)
-credit = '// Generated alongside coasts.js by tools/archipelago.py. BIG Rupabumi Indonesia, SRTM Water Body Data, ESA WorldCover 2021, World Bank / ESMAP (2017, CC BY 4.0).\n'
+credit = ('// Generated alongside coasts.js by tools/archipelago.py. BIG Rupabumi Indonesia, SRTM Water Body Data, World Bank / ESMAP (2017, CC BY 4.0).\n'
+          '// Banks adapted from ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0).\n'
+          '// © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.\n')
 Path('indonesia/river-links.js').write_text(credit +
     'const riverZoom='+compact(scales)+';\n'
     'const riverNameZoom='+compact(name_scales)+';\n'

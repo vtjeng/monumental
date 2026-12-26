@@ -283,6 +283,7 @@ class WaterEdges(unittest.TestCase):
         def draw(water,towns=(),banks=(),pins=()):
             rings = [original]
             with patch('big_rivers.banks',return_value=STRtree(banks)), \
+                 patch('worldcover.water',return_value=(None,Polygon())), \
                  patch.object(survey,'radar_tiles',return_value=[]), \
                  patch.object(water_edges,'masks',return_value=(box(-1,-1,1,1),water)):
                 water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(pins),False)
@@ -324,6 +325,7 @@ class WaterEdges(unittest.TestCase):
             rings = [sections.grid(p.exterior) for p in (middle,north,south)]
             scales = [90,40,35]
             with patch('big_rivers.banks',return_value=STRtree(banks)), \
+                 patch('worldcover.water',return_value=(None,Polygon())), \
                  patch.object(survey,'radar_tiles',return_value=[]), \
                  patch.object(water_edges,'masks',return_value=(None,Polygon())):
                 water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(),False,
@@ -339,3 +341,26 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(len(draw([source],[Point(.004,0)])[0]),3)
         self.assertEqual(len(draw([source,source])[0]),3)
         self.assertEqual(len(draw([source.intersection(box(-1,-1,1,.035))])[0]),3)
+
+    def test_water_pixels_can_restore_banks_but_cannot_erase_an_island(self):
+        road = LineString([(0,-.009),(0,.009)])
+        original = box(-.001,-.1,.001,.1)
+        moved = box(.002,-.1,.004,.1)
+        # The survey and satellite agree on the course. Their opposite
+        # banks need not agree to the nearest pixel.
+        banks = STRtree([box(.0025,-.1,.0045,.1)])
+        def attempt(water,source=banks):
+            with patch('worldcover.water',return_value=(box(-1,-1,1,1),water)):
+                return water_edges.satellite_banks(None,original,road,source,
+                                                   set(),STRtree([]),STRtree([road]))
+        _,updated = attempt(moved)
+        self.assertTrue(updated.disjoint(road))
+        self.assertIsNone(attempt(original))
+        self.assertIsNone(attempt(moved,STRtree([])))
+        self.assertIsNone(attempt(moved,STRtree([original])))
+        island = box(.0025,-.005,.0035,.005)
+        self.assertIsNone(attempt(moved.difference(island)))
+        channel = moved.difference(island)
+        _,revised = attempt(channel,STRtree([channel]))
+        self.assertEqual(len(revised.interiors),1)
+        self.assertFalse(revised.covers(island.centroid))

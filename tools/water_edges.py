@@ -10,6 +10,7 @@ from shapely.ops import substring
 import big_rivers
 import coastal_sections as sections
 import survey
+import worldcover
 
 
 @lru_cache(maxsize=32)
@@ -136,6 +137,47 @@ def water_bodies(rings, islands):
 
 def island_paths(body):
     return [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
+
+
+def satellite_banks(folder, body, gap, banks, pins, land, roads):
+    """Check a dry crossing against a second, independent bank outline."""
+    _,national,_,islands = surveyed_banks(banks,gap)
+    if national.is_empty or national.intersects(gap):
+        return
+    coverage,observed = worldcover.water(folder,gap)
+    if observed.is_empty or observed.intersects(gap):
+        return
+    bounds,water,channel,shoals = surveyed_banks(STRtree(get_parts(observed)),gap)
+    # The two surveys must follow the same channel past the road.
+    # A dry road alone cannot identify which branch to draw.
+    nearby = water.intersection(gap.buffer(.004))
+    if nearby.is_empty or not national.buffer(.002).covers(nearby):
+        return
+    # A channel can move around an island between surveys. Only cut
+    # holes that both sources place inside the revised banks.
+    confirmed = union_all(islands)
+    agreed = [h for h in shoals if h.intersection(confirmed).area>.8*h.area]
+    disputed = [h for h in shoals if h not in agreed]
+    best = None
+    gain = 0
+    for _,ring,new in bank_options(body,gap,water,bounds.intersection(coverage),
+                                   channel,disputed,pins,land,roads):
+        holes = list(new.interiors)
+        for h in agreed:
+            if new.contains(h):
+                holes.append(sections.polygon(sections.grid(h.exterior.simplify(.00008))).exterior)
+        new = Polygon(new.exterior,holes)
+        if not new.is_valid or any(new.intersection(h).area>.1*h.area for h in agreed):
+            continue
+        # Choose the greatest net reduction in water classification
+        # errors across the reach, including the opposite bank.
+        delta = body.symmetric_difference(new)
+        error = delta.intersection(new.symmetric_difference(observed)).area
+        improvement = delta.area-2*error
+        if error<.2*delta.area and improvement>gain:
+            best = ring,new
+            gain = improvement
+    return best
 
 
 def along_river(folder, body, roads, banks, land, pins, cached):
@@ -364,6 +406,19 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
         gaps = {i:parts for i,b in enumerate(water_bodies(rings,islands))
                 if b.is_valid and (parts:=crossings(b))}
         join_fragments(folder,rings,scales,islands,gaps,banks,roads,land,fixed,rivers)
+    protected = fixed | survey.endpoints(rivers).keys()
+    for i,body in enumerate(water_bodies(rings,islands)):
+        if not body.is_valid:
+            continue
+        pins = protected.intersection(rings[i])
+        for gap in crossings(body):
+            if gap.intersection(body).length<.009:
+                continue
+            best = satellite_banks(folder,body,gap,banks,pins,land,roads)
+            if best:
+                rings[i],body = best
+                if body.interiors:
+                    islands[i] = island_paths(body)
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 
@@ -463,10 +518,15 @@ def reconnect_banks(folder, rings, rivers, pending, fixed):
 
 
 def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):
+    options = bank_options(body,gap,water,bounds,channel,islands,pins,land,roads)
+    best = max(options,key=lambda option:option[0],default=None)
+    if best:
+        return best[1:]
+
+
+def bank_options(body, gap, water, bounds, channel, islands, pins, land, roads):
     # Compare different lengths of approach. A good match at
     # the road can still displace a bend farther downstream.
-    best = None
-    gain = 0
     for margin in range(4,21):
         zone = gap.buffer(margin/1000)
         if not bounds.contains(zone):
@@ -495,10 +555,8 @@ def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):
         # Count the improvement along the whole route, excluding
         # lengths which the survey also places in water.
         saved = dry_length(removed,water,roads)-dry_length(added,water,roads)
-        if saved>gain:
-            best = revised,candidate
-            gain = saved
-    return best
+        if saved>0:
+            yield saved,revised,candidate
 
 
 def dry_length(change, water, roads):
