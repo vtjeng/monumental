@@ -4,7 +4,7 @@ from itertools import accumulate, pairwise
 import numpy as np
 from shapely import (LineString, Point, Polygon, STRtree, get_parts, line_locate_point, line_merge,
                      make_valid, union_all)
-from shapely.ops import substring
+from shapely.ops import split, substring
 
 import river_gaps
 import survey
@@ -268,7 +268,72 @@ def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=()):
     return deferred
 
 
-def tidal_sections(folder, island, site, tip, cached):
+def inland_banks(folder, island, site, line, radar):
+    """Find the transition from two banks to a single river far inland."""
+    zone = site.buffer(.1)
+    tip = Point(line.coords[-1])
+    frame,wet = worldcover.coverage(folder,zone)
+    if zone.difference(frame).area>1e-10:
+        return
+    # Close pixel gaps in a bank, but keep the channel around islands
+    # independently recorded by both surveys.
+    water = wet.intersection(zone).buffer(.00025,quad_segs=2).buffer(-.00025,quad_segs=2)
+    matches = []
+    for way,_,at,start in river_gaps.approach_ties(folder,site,line):
+        # Keep about 500 m of surveyed course after the tie and check
+        # the next 500 m inside the widened river as well.
+        if way.length-start<.01:
+            continue
+        reach = substring(way,start,start+.01)
+        if not wet.covers(reach) or not radar.covers(reach):
+            continue
+        matches.append((at,reach))
+    if len(matches)!=1:
+        return
+    at,reach = matches[0]
+    tail = substring(reach,0,.005)
+    stop = Point(tail.coords[-1])
+    a,b = reach.interpolate(.003),reach.interpolate(.007)
+    dx,dy = b.y-a.y,a.x-b.x
+    # Cut across the flow. Follow only the downstream banks back to
+    # the drawn shoreline, never the edge of the observation window.
+    cut = LineString([(stop.x+i*dx,stop.y+i*dy) for i in (-4,4)])
+    body = next((g for g in get_parts(water) if g.covers(reach)),None)
+    if body is None or not cut.is_valid:
+        return
+    old = min(water_edges.spans(island.exterior,zone),key=tip.distance,default=None)
+    if old is None:
+        return
+    for part in get_parts(split(body,cut)):
+        if not part.covers(Point(reach.coords[-1])) or not part.boundary.dwithin(stop,1e-8):
+            continue
+        for rim in water_edges.spans(part.exterior,site.buffer(.0999)):
+            if rim.is_closed or not rim.dwithin(stop,1e-8):
+                continue
+            ties = [p for p in get_parts(old.intersection(rim)) if isinstance(p,Point)]
+            if len(ties)<2:
+                continue
+            a,b = min(ties,key=old.project),max(ties,key=old.project)
+            if not old.project(a)<old.project(tip)<old.project(b):
+                continue
+            bank = substring(rim,rim.project(a),rim.project(b))
+            before = substring(old,old.project(a),old.project(b))
+            if not bank.dwithin(stop,1e-8) or bank.hausdorff_distance(before)>.028:
+                continue
+            holes = [h for h in part.interiors if (bar:=Polygon(h)).area>.000004
+                     and bar.difference(radar).area>=bar.area/2]
+            if not holes:
+                continue
+            u = bank.project(stop)
+            arc = LineString([*substring(bank,0,u).simplify(.00015).coords,
+                              *list(substring(bank,u,bank.length).simplify(.00015).coords)[1:]])
+            channel = Polygon(arc.coords,holes)
+            if channel.is_valid and channel.contains(Point(reach.coords[-1])):
+                yield arc,channel,(at,tail),radar
+
+
+def inlet_sections(folder, island, site, line, cached):
+    tip = Point(line.coords[-1])
     # Use the marine survey for both ties. A riverbank can cross the
     # old inlet many times and leave an arm folded back across itself.
     zone = site.buffer(.2)
@@ -294,14 +359,24 @@ def tidal_sections(folder, island, site, tip, cached):
                 b = min((p for p in ties if old.project(p)>at),key=old.project,default=None)
                 if a is None or b is None:
                     continue
-                before = substring(old,old.project(a),old.project(b))
                 after = substring(edge,edge.project(a),edge.project(b))
                 if after.intersection(channel.boundary).length>=.01:
-                    yield before,after.simplify(.00015),channel,ground.boundary
+                    arc = after.simplify(.00015)
+                    match = river_gaps.surveyed_approach(folder,site,line,arc,channel,ground.boundary)
+                    if match:
+                        yield arc,channel,match,None
+
+    # A long estuary may reach the sea beyond the local window.
+    # Try a local transition only after looking for both marine ties.
+    if ground.contains(site.buffer(.1)):
+        for channel in get_parts(water):
+            if channel.dwithin(site,.014) and not channel.contains(site) and channel.dwithin(tip,.014):
+                yield from inland_banks(folder,island,site,line,channel)
 
 
-def join_course(group, land, index, site, channel, arc, river, line, at, tail, obstacles):
+def join_course(folder, group, land, index, site, river, line, section, obstacles, towns):
     """Test the rounded river and both banks together, including any channel islands."""
+    arc,channel,(at,tail),radar = section
     hit = Point(tail.coords[-1])
     u = arc.project(hit)
     tied = LineString([*substring(arc,0,u).coords,*list(substring(arc,u,arc.length).coords)[1:]])
@@ -320,10 +395,27 @@ def join_course(group, land, index, site, channel, arc, river, line, at, tail, o
     if (not shape.is_valid or not shape.contains(site) or shape.intersects(channel.buffer(-.00023))
             or any(k!=index for k in land.query(shape.difference(land.geometries[index]),predicate='intersects'))):
         return
+    revised = shape
     for ring in trial['coast'][len(group['coast']):]:
         part = polygon(ring)
-        if not part.is_valid or shape.intersects(part) or len(land.query(part,predicate='intersects')):
+        if (not part.is_valid or revised.intersects(part)
+                or any(k!=index for k in land.query(part,predicate='intersects'))):
             return
+        revised = revised.union(part)
+
+    # A river island can straddle the old bank. Check the net change
+    # after rounding the mainland and all the islands together.
+    previous = land.geometries[index]
+    added = revised.difference(previous)
+    lost = previous.difference(revised)
+    change = added.union(lost)
+    if (len(obstacles.query(change,predicate='intersects'))
+            or len(towns.query(lost,predicate='intersects'))
+            or not confirmed(folder,previous,change)):
+        return
+    if radar is not None and (added.intersection(radar).area>added.area/3
+                              or lost.difference(radar).area>lost.area/3):
+        return
 
     # Keep upstream vertices exactly as recorded, including any fixed junctions.
     count = len(substring(line,0,at).coords)-1
@@ -364,19 +456,9 @@ def river_inlets(folder, group, sites, rivers, barriers, cached):
                 continue
             line = lines[i] if end else lines[i].reverse()
             obstacles = STRtree([*barriers,*lines[:i],*lines[i+1:]])
-            for old,arc,channel,sea in tidal_sections(folder,island,site,tip,cached):
-                swept = make_valid(Polygon([*old.coords,*list(arc.coords)[-2:0:-1]]))
-                change = union_all([p for p in get_parts(swept) if p.area])
-                if (not change.contains(site) or len(obstacles.query(change,predicate='intersects'))
-                        or len(towns.query(change.intersection(island),predicate='intersects'))
-                        or not confirmed(folder,island,change)):
-                    continue
-                match = river_gaps.surveyed_approach(folder,site,line,arc,channel,sea)
-                if not match:
-                    continue
-                at,tail = match
+            for section in inlet_sections(folder,island,site,line,cached):
                 river = rivers[i] if end else rivers[i][::-1]
-                points = join_course(group,land,index,site,channel,arc,river,line,at,tail,obstacles)
+                points = join_course(folder,group,land,index,site,river,line,section,obstacles,towns)
                 if points:
                     rivers[i][:] = points if end else points[::-1]
                     lines[i] = LineString(degrees(rivers[i]))

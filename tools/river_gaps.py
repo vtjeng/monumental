@@ -73,11 +73,10 @@ def seasonal(folder, tail, wet, width=0):
     return bool(seen) and sum(seen)>=.8*len(seen) and all(a or b for a,b in zip(seen,seen[1:]))
 
 
-def surveyed_approach(folder, site, river, arc, channel, sea):
-    """Connect an existing river to a newly traced estuary along one surveyed course."""
+def approach_ties(folder, site, river):
+    """Find downstream river surveys that cross the existing approach."""
     tip = Point(river.coords[-1])
     approach = substring(river,max(0,river.length-.1),river.length)
-    matches = []
     for way,width in openstreetmap.river_surveys(folder,round(site.x,2),round(site.y,2)):
         if not way.is_simple or way.distance(tip)>.02:
             continue
@@ -85,7 +84,13 @@ def surveyed_approach(folder, site, river, arc, channel, sea):
         if not ties:
             continue
         tie = max(ties,key=river.project)
-        start = way.project(tie)
+        yield way,width,river.project(tie),way.project(tie)
+
+
+def surveyed_approach(folder, site, river, arc, channel, sea):
+    """Connect an existing river to a newly traced estuary along one surveyed course."""
+    matches = []
+    for way,width,at,start in approach_ties(folder,site,river):
         # Stop on first reaching the bank, even if the surveyed course
         # later crosses a sandbar inside the estuary.
         hits = [way.project(p) for p in get_parts(way.intersection(arc))
@@ -102,7 +107,7 @@ def surveyed_approach(folder, site, river, arc, channel, sea):
         bounds,wet = worldcover.coverage(folder,tail)
         if tail.difference(bounds).length>1e-10 or not seasonal(folder,tail,wet,width):
             continue
-        matches.append((river.project(tie),tail))
+        matches.append((at,tail))
     if len(matches)==1:
         return matches[0]
 
