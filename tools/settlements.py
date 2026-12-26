@@ -11,22 +11,27 @@ import survey
 import worldcover
 
 
-def radar_water(folder, sites):
+MARGIN = .0005  # About five WorldCover pixels at the equator.
+
+
+def radar_water(folder, cells):
     lakes,open_water = [],[]
-    for name in survey.tiles(folder,survey.radar_cells(sites),False):
+    tiles = survey.tiles(folder,cells,False)
+    for name in tiles:
         lakes.extend(get_parts(survey.tile(folder,name,'BH080')))
         open_water.extend(get_parts(survey.tile(folder,name,'BH140')))
         # survey.tile returns the land left after subtracting the sea.
         coast = survey.tile(folder,name,'BA040')
         open_water.extend(get_parts(survey.tile_bounds(name).difference(coast)))
-    return lakes,open_water
+    return lakes,open_water,{name[:-1] for name in tiles}
 
 
 class WaterSurvey:
     def __init__(self, folder, sites):
         folder.mkdir(exist_ok=True)
         self.folder = folder
-        lakes,open_water = radar_water(folder,sites)
+        cells = survey.radar_cells(p.buffer(MARGIN,cap_style='square') for p in sites)
+        lakes,open_water,self.cells = radar_water(folder,cells)
         self.lakes = STRtree(lakes)
         self.open_water = STRtree(open_water)
 
@@ -38,7 +43,7 @@ class WaterSurvey:
             return False
         # Require roughly five WorldCover pixels of open water all
         # around the position, joining any neighbouring survey tiles.
-        area = point.buffer(.0005)
+        area = point.buffer(MARGIN)
         if not union_all(radar.geometries[radar.query(area)]).covers(area):
             return False
         if in_open_water:
@@ -61,9 +66,16 @@ class WaterSurvey:
         return len(pixels)==25 and all(50<v<=100 for v in pixels)
 
     def dry(self, x, y):
-        area = Point(x,y).buffer(.0005)
+        area = Point(x,y).buffer(MARGIN)
         if any(len(layer.query(area,predicate='intersects')) for layer in (self.lakes,self.open_water)):
             return False
+        # A proposed replacement can fall outside the original sample.
+        # Absence of a radar tile cannot establish dry ground.
+        missing = survey.radar_cells([area])-self.cells
+        if missing:
+            lakes,channels,covered = radar_water(self.folder,missing)
+            if covered!=missing or any(area.intersects(p) for p in lakes+channels):
+                return False
         bounds,water = worldcover.coverage(self.folder,area)
         return set_precision(bounds,1e-7).covers(area) and water.disjoint(area)
 

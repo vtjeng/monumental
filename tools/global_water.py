@@ -69,10 +69,40 @@ def occurrence(folder, x, y, *, fetch=True, radius=2):
                       GDAL_HTTP_MAX_RETRY='2',GDAL_HTTP_RETRY_DELAY='2'):
         with rasterio.open(url) as src:
             row,col = src.index(x,y)
-            # A truncated window at a tile edge cannot establish open water.
-            if row<radius or col<radius or row+radius>=src.height or col+radius>=src.width:
-                return b''
             side = 2*radius+1
-            pixels = src.read(1,window=Window(col-radius,row-radius,side,side)).tobytes()
+            window = Window(col-radius,row-radius,side,side)
+            if window.crop(src.height,src.width)==window:
+                pixels = src.read(1,window=window).tobytes()
+            else:
+                pixels = joined_occurrence(src,window)
+                if not pixels:
+                    return b''
     file.write_bytes(pixels)
     return pixels
+
+
+def joined_occurrence(src, window):
+    """Read a complete neighbourhood across aligned 10-degree tiles."""
+    from contextlib import nullcontext
+    import numpy as np
+    import rasterio
+    from rasterio.windows import Window
+
+    rows,cols = window.toranges()
+    result = np.empty((window.height,window.width),dtype='uint8')
+    # Keep integer offsets on the source grid. Looking up the same
+    # boundary coordinate on both tiles can skip or repeat a pixel.
+    for j in range(rows[0]//src.height,(rows[1]-1)//src.height+1):
+        for i in range(cols[0]//src.width,(cols[1]-1)//src.width+1):
+            left,top = i*src.width,j*src.height
+            part = Window(cols[0]-left,rows[0]-top,window.width,window.height).crop(src.height,src.width)
+            bounds = Window(left,top,src.width,src.height)
+            expected = src.window_transform(bounds)
+            x,y = src.xy(top+src.height//2,left+src.width//2)
+            source = rasterio.open(product('occurrence',x,y)) if i or j else nullcontext(src)
+            with source as tile:
+                if tile.shape!=src.shape or not tile.transform.almost_equals(expected,precision=1e-10):
+                    return b''
+                r,c = top+part.row_off-rows[0],left+part.col_off-cols[0]
+                result[r:r+part.height,c:c+part.width] = tile.read(1,window=part)
+    return result.tobytes()
