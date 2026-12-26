@@ -7,11 +7,11 @@ from urllib.parse import urlencode
 from shapely import LineString, MultiLineString, get_parts, line_merge
 
 
-SERVICE = 'https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/21/query'
+SERVICE = 'https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer'
 
 
-def request(**options):
-    url = SERVICE+'?'+urlencode(dict(**options,f='json'))
+def request(layer=21,**options):
+    url = f'{SERVICE}/{layer}/query?'+urlencode(dict(**options,f='json'))
     raw = subprocess.check_output(['curl','--compressed','-fsS','--retry','2','--max-time','120',url])
     data = json.loads(raw)
     if 'error' in data:

@@ -70,6 +70,16 @@ def shore_options(shore, targets, sources, lines):
                 yield gap,j,end,tip,edge,b-a
 
 
+def preserves_land(current, candidate, roads, banks, places):
+    lost = current.difference(candidate)
+    if any(len(t.query(lost,predicate='intersects')) for t in (roads,banks,places)):
+        return False
+    # Some coastal towns already sit slightly offshore. Do not increase
+    # that discrepancy, even when the cut misses the town.
+    return all(p.distance(candidate)<=p.distance(current)+.0002 for p in
+               places.geometries[places.query(lost,predicate='dwithin',distance=.01)])
+
+
 def recover_shores(folder, rings, neighbours, rivers, fixed, islands, lines, groups,
                    banks, places, roads, cached):
     targets = defaultdict(list)
@@ -91,14 +101,9 @@ def recover_shores(folder, rings, neighbours, rivers, fixed, islands, lines, gro
             if not fit:
                 continue
             candidate = coast.polygon(fit[0])
+            if not preserves_land(current,candidate,roads,banks,places):
+                continue
             lost = current.difference(candidate)
-            if any(len(t.query(lost,predicate='intersects')) for t in (roads,banks,places)):
-                continue
-            # Some coastal towns already sit slightly offshore. Do not
-            # increase that discrepancy, even when the cut misses the town.
-            if any(p.distance(candidate)>p.distance(current)+.0002 for p in
-                   places.geometries[places.query(lost,predicate='dwithin',distance=.01)]):
-                continue
             if any(lines.geometries[k].intersection(lost).length>(.001 if k==j else .00015)
                    for k in lines.query(lost,predicate='intersects')):
                 continue

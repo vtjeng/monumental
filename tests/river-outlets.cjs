@@ -11,6 +11,8 @@ function test(rivers,lakes=[],shores=[land]){
 // path must not turn a headwater into an unexplained mouth.
 const main=line(1,0,2,8,2),branch=line(2,4,2,4,6);
 assert.deepEqual(test([main,branch]),[]);
+// A collapsed bend can leave invalid coordinates between two valid ends.
+assert.throws(()=>test([line(1,0,2,NaN,NaN,8,2)]),/Invalid river stroke/);
 assert.deepEqual(test([branch,line(2,8,2,0,2)]),[]);
 assert.equal(test([branch])[0].kind,'isolated');
 assert.equal(test([branch,line(3,0,2,8,2)])[0].kind,'early');

@@ -1,0 +1,282 @@
+"""Match undrained river ends to BIG's Rupabumi Indonesia river surveys."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from itertools import groupby
+import json
+
+from shapely import (LineString, MultiLineString, Point, STRtree, box, clip_by_rect, distance, get_parts,
+                     line_locate_point, line_merge, union_all)
+from shapely.ops import substring
+
+import big_coast
+import coastal_sections as coast
+import river_gaps
+import survey
+
+
+def targets(islands, lines, groups):
+    for group in groups:
+        gap = next(river_gaps.coastal_gaps(islands,lines,[group]),None)
+        if gap:
+            yield gap
+            continue
+        for j in group:
+            for end in (0,-1):
+                p = Point(lines.geometries[j].coords[end])
+                if len(lines.query(p,predicate='dwithin',distance=.0002))==1:
+                    yield None,j,end,p
+
+
+def windows(folder, tips):
+    """Query both scales in small batches. The survey extents differ."""
+    cache = folder/'big-rivers'
+    cache.mkdir(exist_ok=True)
+
+    def fetch(layer, points):
+        squares = [box(x-.025,y-.025,x+.025,y+.025) for x,y in points]
+        rings = [list(p.exterior.coords) for p in get_parts(union_all(squares))]
+        geometry = json.dumps({'rings':[[[round(x,6),round(y,6)] for x,y in ring]
+                                        for ring in rings]},separators=(',',':'))
+        key = sha256(geometry.encode()).hexdigest()[:16]
+        path = cache/f'{layer}-{key}.json'
+        if path.exists():
+            data = json.loads(path.read_bytes())
+        else:
+            data = big_coast.request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
+                                     inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
+                                     outFields='OBJECTID,NAMOBJ',maxAllowableOffset=.00004,
+                                     geometryPrecision=6)
+            path.write_text(json.dumps(data,separators=(',',':')))
+        if data.get('exceededTransferLimit'):
+            half = len(points)//2
+            if not half:
+                raise ValueError('Incomplete BIG river survey '+key)
+            return fetch(layer,points[:half])+fetch(layer,points[half:])
+        return data['features']
+
+    points = sorted({p.coords[0] for _,_,_,p in tips})
+    with ThreadPoolExecutor(3) as pool:
+        tasks = [(k,pool.submit(fetch,k,points[i:i+7])) for i in range(0,len(points),7)
+                 for k in (566,673)]
+        return {(k,row['attributes']['OBJECTID']):row for k,task in tasks for row in task.result()}
+
+
+def network(rows):
+    # Join exact seams inside one recorded feature, never across a fork.
+    for row in rows.values():
+        paths = [p for p in (row.get('geometry') or {}).get('paths',[]) if len(p)>1]
+        yield from get_parts(line_merge(MultiLineString(paths)))
+
+
+def match(line, survey, sea, banks):
+    """Return a single supported downstream course, oriented from mouth inland."""
+    tip = Point(line.coords[-1])
+    # Sample up to 2 km of the approach. A nearby mouth on its own is
+    # weak evidence, especially among parallel canals and distributaries.
+    span = min(line.length,.02)
+    samples = [line.interpolate(line.length-span*k/20) for k in range(21)]
+    hits = survey.query(tip,predicate='dwithin',distance=.004)
+    candidates = []
+    for j in hits:
+        reach = survey.geometries[j]
+        for end in (0,-1):
+            mouth = Point(reach.coords[end])
+            if mouth.distance(tip)>.05:
+                continue
+            coastal = len(sea.query(mouth,predicate='dwithin',distance=.0002))
+            if not coastal and not len(banks.query(mouth,predicate='dwithin',distance=.0002)):
+                continue
+            course = reach if not end else reach.reverse()
+            offsets = line_locate_point(course,samples)
+            errors = distance(course,samples)
+            # Allow meanders and a systematic displacement between surveys,
+            # but require progress upstream along the same surveyed line.
+            if (span>=.006 and offsets[-1]-offsets[0]>.6*span
+                    and errors.mean()<=.002 and max(errors)<.004):
+                tie = min(range(2,21),key=lambda k:errors[k])
+                if errors[tie]>.0015:
+                    continue
+                trim = span*tie/20
+                score = errors.mean()
+            elif (errors[0]<=.001 and .001<offsets[0]<.012
+                  and course.length-offsets[0]>.001
+                  and len(survey.query(tip,predicate='dwithin',distance=.002))==1):
+                # A tributary can end at the side of a short tidal channel.
+                # Require a unique receiver and an interior point of contact.
+                tie = 0
+                trim = 0
+                score = .002+errors[0]
+            else:
+                continue
+            length = offsets[tie]
+            if length>3*(trim+tip.distance(mouth)) or length<=trim*.5:
+                continue
+            candidates.append((score,trim,substring(course,length,0),bool(coastal)))
+    candidates.sort(key=lambda v:v[0])
+    if candidates and (len(candidates)==1 or candidates[1][0]>candidates[0][0]+.0005):
+        return candidates[0][1:]
+
+
+def inlet(shore, sea, mouth):
+    """Fit a surveyed inlet between two nearby sections of the same coast."""
+    gap = shore.distance(mouth)
+    for j in sea.query(mouth,predicate='dwithin',distance=.0002):
+        edge = sea.geometries[j]
+        centre = edge.project(mouth)
+        # Prefer actual crossings. Where two generalisations run parallel,
+        # taper the join over several times their separation on each side.
+        radius = max(.006,3*gap)
+        x,y = mouth.coords[0]
+        bounds = x-.05,y-.05,x+.05,y+.05
+        local = clip_by_rect(shore,*bounds)
+        for part in get_parts(clip_by_rect(edge,*bounds).difference(local)):
+            if part.is_empty or part.distance(mouth)>.0002 or part.length>.1:
+                continue
+            start,finish = Point(part.coords[0]),Point(part.coords[-1])
+            if max(local.distance(start),local.distance(finish))>1e-8:
+                continue
+            a,b = shore.project(start),shore.project(finish)
+            if (b-a)%shore.length>shore.length/2:
+                a,b,part = b,a,part.reverse()
+            length = (b-a)%shore.length
+            if length/2<part.length<3*length:
+                yield part.simplify(.0001),length
+        if radius>.045 or min(centre,edge.length-centre)<radius:
+            continue
+        arc = substring(edge,centre-radius,centre+radius)
+        ties = sorted(arc.project(p) for p in get_parts(arc.intersection(local)) if isinstance(p,Point))
+        left = max((t for t in ties if t<radius),default=0)
+        right = min((t for t in ties if t>=radius),default=arc.length)
+        arc = substring(arc,left,right).simplify(.0001)
+        if not isinstance(arc,LineString):
+            continue
+        # Carry the national outline only as far as it agrees with the
+        # chart. A long discrepancy needs a separate shoreline review.
+        a,b = [shore.project(Point(arc.coords[k])) for k in (0,-1)]
+        if (b-a)%shore.length>shore.length/2:
+            a,b,arc = b,a,arc.reverse()
+        length = (b-a)%shore.length
+        if not length/2<arc.length<3*length:
+            continue
+        coords = list(arc.coords)
+        for k,t,sign in [(0,a,-1),(-1,b,1)]:
+            offset = Point(coords[k]).distance(shore.interpolate(t))
+            if offset>.002:
+                break
+            if offset>.00001:
+                t = (t+sign*3*offset)%shore.length
+                if k==0:
+                    a = t
+                    coords.insert(0,shore.interpolate(t).coords[0])
+                else:
+                    b = t
+                    coords.append(shore.interpolate(t).coords[0])
+        else:
+            yield LineString(coords),(b-a)%shore.length
+
+
+def outlet(way, shore, coastal=True):
+    # Stop at first contact with the drawing. Do not run through a
+    # headland or cut across an inlet to reach a different shore.
+    hits = [p for p in get_parts(way.intersection(shore)) if not p.is_empty]
+    if hits:
+        if any(not isinstance(p,Point) for p in hits):
+            return
+        at = min(way.project(p) for p in hits)
+        if coastal and at<way.length-.003:
+            return
+        return substring(way,0,at)
+    end = Point(way.coords[-1])
+    contact = shore.interpolate(shore.project(end))
+    if contact.distance(end)<=.0004:
+        return LineString([*way.coords,contact])
+
+
+def splice(line, trim, way):
+    # Blend the remaining survey displacement into the last few hundred
+    # metres upstream, keeping the surveyed bends below the join intact.
+    start = Point(way.coords[0])
+    at = line.length-trim
+    offset = start.distance(line.interpolate(at))
+    if at<=offset*3:
+        return
+    head = substring(line,0,at-offset*3)
+    tail = LineString([head.coords[-1],*way.simplify(.00012).coords])
+    result = LineString([*head.coords[:-1],*tail.coords])
+    if result.is_simple:
+        return result,tail
+
+
+def recover(folder, groups, scales, fixed, places, roads):
+    rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
+    lines = river_gaps.drawing(rivers)
+    islands = STRtree(list(map(coast.polygon,groups[1])))
+    banks = STRtree(list(map(coast.polygon,groups[6])))
+    isolated = list(survey.isolated(islands,banks,lines))
+    tips = list(targets(islands,lines,isolated))
+    network_lines = STRtree(list(network(windows(folder,tips))))
+    sea = STRtree(big_coast.coastlines(folder))
+    neighbours = list(map(coast.polygon,groups[0]))
+    added = []
+    solved = set()
+    for i,j,end,_ in tips:
+        if j in solved:
+            continue
+        line = lines.geometries[j]
+        if end==0:
+            line = line.reverse()
+        choice = match(line,network_lines,sea,banks)
+        if not choice:
+            continue
+        trim,way,coastal = choice
+        mouth = Point(way.coords[-1])
+        if coastal:
+            if i is None:
+                continue
+            ring = groups[1][i]
+        else:
+            ring = groups[6][banks.nearest(mouth)]
+        current = coast.polygon(ring)
+        tail = outlet(way,current.exterior,coastal)
+        updated = ring
+        if tail is None and coastal and current.contains(mouth):
+            others = STRtree([*neighbours,*(p for k,p in enumerate(islands.geometries) if k!=i)])
+            for arc,length in inlet(current.exterior,sea,mouth):
+                fit = coast.fit(current.exterior,[(i,arc,length)],fixed.intersection(ring),others,roads)
+                if not fit:
+                    continue
+                candidate = coast.polygon(fit[0])
+                if not river_gaps.preserves_land(current,candidate,roads,banks,places):
+                    continue
+                if any(k!=j for k in lines.query(current.symmetric_difference(candidate),predicate='intersects')):
+                    continue
+                tail = outlet(way,candidate.exterior)
+                if tail is not None:
+                    updated = fit[0]
+                    break
+        if not isinstance(tail,LineString):
+            continue
+        change = splice(line,trim,tail)
+        if not change:
+            continue
+        result,part = change
+        if (any(k!=j for k in lines.query(part,predicate='intersects'))
+                or any(part.intersects(previous) for previous in added)):
+            continue
+        # Ties distinct in the survey can round to one atlas vertex.
+        # A zero-length segment breaks the renderer's curve normals.
+        replacement = [p for p,_ in groupby(coast.grid(result))]
+        if end==0:
+            replacement.reverse()
+        if len(replacement)<2 or not LineString(replacement).is_simple:
+            continue
+        if not fixed.intersection(rivers[j][1:-1]).issubset(replacement):
+            continue
+        contact = Point(tail.coords[-1])
+        replacement[end] = survey.pin(updated,Point(contact.x*1e5,contact.y*1e5),fixed)
+        if updated is not ring:
+            groups[1][i] = updated
+        rivers[j][:] = replacement
+        added.append(part)
+        solved.update(next(group for group in isolated if j in group))
+    return len(added)

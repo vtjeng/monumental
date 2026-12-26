@@ -23,7 +23,7 @@ function checkOutlets({rivers,lakes,shores,tolerance}){
  const outlet=new Map();
  for(const r of rivers){
   const q=r.points;
-  if(!Number.isFinite(r.start)||q.length<4)throw Error('Invalid river stroke');
+  if(!Number.isFinite(r.start)||q.length<4||!q.every(Number.isFinite))throw Error('Invalid river stroke');
   let start=Infinity;
   for(const i of [0,q.length-2]){
    const x=q[i],y=q[i+1];
