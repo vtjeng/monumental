@@ -107,6 +107,16 @@ const waterways=(()=>{
 function channelPoints(branch){
  return Array.from({length:branch.length/2},(_,i)=>planProjected(branch[2*i]/1000,branch[2*i+1]/1000))
 }
+// Keep projected shores independent of the camera. The pen releases
+// the original vertices after building its strokes.
+const nameShores=borderIndex([land,lakes].flatMap(path=>segments.get(path).map(({points})=>({
+ points:Float32Array.from(points,(v,i)=>v*(i%2?-1:.93)/1000)
+}))));
+function shoreUntil(x,y,dx,dy,width,height,t){
+ const b={x:(x-w/2)/base+centreLon()*.93,y:(y-h/2)/base-principal,dx,dy};
+ const word={angle:0,width:width/2,height:height/2,a:width/2+2,b:height/2+2};
+ return lastContact(b,word,t*base,maxT*base,nameShores)/base
+}
 function composeNames(inBatches=false){
  const placed=[],metrics=new Map();
  previousType.clear();
@@ -180,7 +190,7 @@ function composeNames(inBatches=false){
   const on=startFor(dotBox,start);
   if(!important&&on>=maxT)return;
   const candidates=angles[str]||[],seq=Array.from(new Set([...candidates,...(west.has(str)?['W','E','NW','SW','N','S','NE','SE']:['E','W','NE','SE','N','S','NW','SW'])]));
-  let win=null,score=Infinity;
+  let win=null,score=Infinity,waterEnd=0;
   const coast=['Mumbai','Chennai','Kolkata','Bhubaneswar','Visakhapatnam'].includes(str);
   const expand=coast?[0,4,8,12,15,18,20,22,25]:important?[0,3,6,9]:tier===1?[0,3]:[0];
   const first=important?start:on;
@@ -197,8 +207,16 @@ function composeNames(inBatches=false){
     const time=t===1?0:.72+Math.log(t)*(major?18:important?9:3.5);
     const preference=(i<1?0:i<2?.095:.14+.037*i)+(candidates.length&&i>=candidates.length?.19:0);
     const cost=time+preference+n*(coast?.043:.08)+(u&&v?.033:0)+(str==='Mumbai'&&u!==-1?.8:0);
-    if(cost>=score)continue;
-    score=cost;win={x,y,dx,dy,str:name,font,fs,sx,sy,W,H,b,t,dot,national,city:tier<2&&!regional,leader:n>0,secondary:tier>0&&!regional&&!(tier===1&&overviewTowns.has(str)),fill:tier>1?'#37312d':inks.place,halo:tier>1?1.25:1.8}
+    // Keep the chosen side for capitals and the opening cities. For
+    // equally early towns, prefer a word clear of the shore.
+    const tied=waterEnd&&t===win.t&&!n;
+    if(!tied&&cost>=score)continue;
+    const last=t===1||important||n||candidates.length?0:shoreUntil(x,y,dx,dy,W,H,t);
+    if(tied&&last>=waterEnd)continue;
+    waterEnd=last;
+    // A change of side must not make a later town placement cheaper.
+    if(!tied)score=cost;
+    win={x,y,dx,dy,str:name,font,fs,sx,sy,W,H,b,t,dot,national,city:tier<2&&!regional,leader:n>0,secondary:tier>0&&!regional&&!(tier===1&&overviewTowns.has(str)),fill:tier>1?'#37312d':inks.place,halo:tier>1?1.25:1.8}
    }
   }
   if(!win)return;
@@ -556,26 +574,39 @@ function composeNames(inBatches=false){
   // Keep the spacing independent of pans and the direction of zoom.
   const narrow=smooth((25-base)/12);
   const initial=48-28*narrow,perName=3.75-2.55*narrow;
-  const later=[],anchors=small?[[1,0],[-1,0],[0,-1],[0,1]]:[[1,0],[-1,0]];
+  const later=[],anchors=[[1,0],[-1,0],[0,-1],[0,1]];
   function settle(i,first,limit){
    const [str,lo,la]=localTowns[i],[x,y]=planPoint(lo,la);
    const village=i>=900;
    const {font,fs,dot,fill}=cuts[village?1:0],widths=localWidths.get(font);
    if(!widths[i]){c.font=font;widths[i]=c.measureText(str).width}
    const W=widths[i];
-   let pick=null;
+   let pick=null,waterEnd=0,score=maxT,earliest=maxT;
    for(const [side,vertical] of anchors){
+    // On wider sheets try a vertical offset only to clear a shore.
+    if(vertical&&!small&&!waterEnd)break;
     // A clear margin around the whole name and dot also protects nearby
     // monument captions and more important towns.
     const pad=village?6:0;
     const b=box(x,y,side*(W/2+.6),vertical*fs/2,W+(side?20:17)+pad,fs+(side?11:15)+pad);
-    const t=startFor(b,first,limit);
-    if(t>=limit)continue;
-    limit=t;
-    pick={x,y,str,W,font,fs,dx:side*(W/2+2.9),dy:vertical*(fs/2+2.65),sx:1,sy:1,dot,fill,halo:village?1:1.35,t,b,minor:true,village,anchor:localTowns[i]};
-    if(t===first)break
+    const t=startFor(b,first,score);
+    if(t>=maxT||t>score)continue;
+    earliest=Math.min(t,earliest);
+    const dx=side*(W/2+2.9),dy=vertical*(fs/2+2.65);
+    const last=shoreUntil(x,y,dx,dy,W,fs,t);
+    if(vertical&&!small&&last>=waterEnd)continue;
+    // Prefer a clear position within one doubling of scale. If all
+    // sides cross the shore, show the name as soon as its box fits.
+    const cost=last?Math.min(last,2*t):t;
+    if(pick&&(cost>score||cost===score&&last>=waterEnd))continue;
+    waterEnd=last;
+    score=cost;
+    pick={x,y,str,W,font,fs,dx,dy,sx:1,sy:1,dot,fill,halo:village?1:1.35,t,b,minor:true,village,anchor:localTowns[i]};
+    if(t===first&&!waterEnd)break
    }
-   if(pick)add(pick,[pick.b],pick.t);
+   // Keep the town's priority if any position fits on the first pass,
+   // even when the clearer position starts later.
+   if(earliest<limit)add(pick,[pick.b],pick.t);
    else if(limit<maxT)later.push([i,limit])
   }
   function* fitVillages(){

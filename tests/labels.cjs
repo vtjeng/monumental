@@ -21,9 +21,22 @@ function fixture(){
    return {items:composeNames(),landmarks,markers,pinBase,unit:base/plateScale,relativeToPlate,maxT,
     channels:new Map(waterways.map(([name,branches])=>[name,branches.map(channelPoints)]))};
   }
-  return {regions,plan:letteringPlan.concat(smallRegions),compose}
+  function villageBesideShore(side){
+   // Use open water, away from real towns. A short vertical shore on
+   // either side sweeps through the name as the map expands.
+   const [,lon,lat]=localTowns[0];
+   const [u,v]=conic(lon,lat),x=.93*u+side*.08;
+   const shore=borderIndex([{points:[x,-v-1,x,-v+1]}]);
+   nameShores.clear();
+   for(const [key,runs] of shore)nameShores.set(key,runs);
+   return compose(1000,850).items.find(n=>n.minor)
+  }
+  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore}
  }
-const {regions,plan,compose}=new Function('document','Path2D',src+'\nreturn ('+fixture+')()')({querySelector:()=>({getContext:()=>ctx})},class Path2D{moveTo(){}lineTo(){}closePath(){}});
+const setup=new Function('document','Path2D','localTowns',src+'\nreturn ('+fixture+')()');
+const doc={querySelector:()=>({getContext:()=>ctx})};
+class Path2D{moveTo(){}lineTo(){}closePath(){}}
+const {regions,plan,compose}=setup(doc,Path2D);
 
 // Transform each state boundary into the axes of each fitted rectangle.
 // Clip every segment against the box, including holes and disconnected parts.
@@ -136,4 +149,10 @@ for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],
   layouts++
  }
 }
+const villages=[];
+const {villageBesideShore}=setup(doc,Path2D,villages);
+villages.push(['Village',87,12]);
+const east=villageBesideShore(1),west=villageBesideShore(-1);
+assert(east.dx<0&&west.dx>0,'village name crosses a shore with a clear alternative');
+assert.equal(east.t,west.t,'changing side delayed an equally early name');
 console.log(frames+' frames inside state boundaries, '+layouts+' layouts checked over continuous zoom');

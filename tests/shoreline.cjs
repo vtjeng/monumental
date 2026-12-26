@@ -216,7 +216,8 @@ for(const {start} of sample.marks){
 
 // An offset name can cross a coast halfway through a zoom even if the
 // endpoints are both clear. The same word on the opposite side stays clear.
-const borderTest=new Function('paths',lettering.slice(lettering.indexOf('function borderIndex('),
+const zoom=fs.readFileSync('shared/zoom.js','utf8');
+const borderTest=new Function('paths',zoom+'\n'+lettering.slice(lettering.indexOf('let borders,banks;'),
  lettering.indexOf('function planNames('))+';return borderClearance');
 const crossing=borderTest([[{samples:[1,-2,1,1,2,1]}],[]]);
 const label={width:6.5,height:3.5,angle:0,a:8.5,b:5.5};
@@ -236,7 +237,7 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // An inland bank can pass through the preferred town name well after
 // first paint. Choose the clear side at the same scale, but ignore a
 // bank that will only be drawn after the word has cleared it.
-const planTown=new Function('paths','word','chartLimit','local',fs.readFileSync('shared/zoom.js','utf8')+
+const planTown=new Function('paths','word','chartLimit','local',zoom+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
  const chartBase=60;
  const towns=[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];

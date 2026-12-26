@@ -646,7 +646,7 @@ shortcuts.forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 document.addEventListener('DOMContentLoaded',async()=>{
  const fonts=Promise.allSettled([hand(30),note(15),'600 14px Source','13px Source','italic 14px Source','700 15px Standard'].map(font=>document.fonts.load(font)));
  await linesReady;
- borders=borderIndex();
+ borders=chartBorders();
  vellum=await vellum;
  await fonts;
  await new Promise(resolve=>setTimeout(resolve,0));

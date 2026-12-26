@@ -29,82 +29,9 @@ function inkStamp(item){
  stamps.set(word,{color,stamp});
  return stamp
 }
-// Index short runs from the pen paths. Both banks of a shared border
-// matter, as do small islands that a generalised outline might omit.
-function borderIndex(groups=[paths[0],paths[1]]){
- // Group 16 consecutive segments per run. Bank vertices are pairs,
- // while coast samples carry a third value for simplification.
- const grid=new Map();
- for(const group of groups)for(const line of group){
-  const p=line.bank||line.samples,stride=line.bank?2:3;
-  for(let k=0;k<p.length-stride;k+=16*stride){
-   const end=Math.min(k+16*stride,p.length-stride);
-   let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
-   for(let i=k;i<=end;i+=stride){
-    l=Math.min(l,p[i]);r=Math.max(r,p[i]);
-    t=Math.min(t,p[i+1]);b=Math.max(b,p[i+1])
-   }
-   const run={l,r,t,b,p,k,end,stride,start:line.start||0};
-   for(let i=Math.floor(4*l);i<=4*r;i++)for(let j=Math.floor(4*t);j<=4*b;j++){
-    const key=i*1024+j;
-    if(!grid.has(key))grid.set(key,[]);
-    grid.get(key).push(run)
-   }
-  }
- }
- return grid
-}
-let borders,banks,borderPass=0;
-// A fixed word can cross several islands with clear water in between.
-// Keep the individual scale intervals so a later fit may start in a gap.
-function borderContacts(b,word,start,end,grid=borders??=borderIndex()){
- const id=++borderPass;
- const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
- const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+1.5,h=word.height+1.5;
- const rx=(Math.abs(dx)+word.a)/start,ry=(Math.abs(dy)+word.b)/start;
- const left=x-rx,right=x+rx,top=y-ry,bottom=y+ry;
- // The chart expands around the anchor while the lettering holds its size.
- // Intersect scale intervals on both axes of the word and the segment
- // normal. A tilted strait occupies a much narrower strip than its box.
- let lo,hi;
- const contacts=[];
- function overlaps(min,max,l,r){
-  if(min>0)hi=Math.min(hi,r/min);
-  else if(min<0)lo=Math.max(lo,r/min);
-  else if(r<0)return false;
-  if(max>0)lo=Math.max(lo,l/max);
-  else if(max<0)hi=Math.min(hi,l/max);
-  else if(l>0)return false;
-  return lo<hi
- }
- for(let i=Math.floor(4*left);i<=4*right;i++)for(let j=Math.floor(4*top);j<=4*bottom;j++){
-  const runs=grid.get(i*1024+j);
-  if(!runs)continue;
-  for(const run of runs){
-   if(run.visit===id||run.r<left||run.l>right||run.t>bottom||run.b<top)continue;
-   run.visit=id;
-   const {p,k,end:stop,stride}=run;
-   let u=(p[k]-x)*cos+(p[k+1]-y)*sin,v=(p[k+1]-y)*cos-(p[k]-x)*sin;
-   for(let n=k+stride;n<=stop;n+=stride){
-    const r=(p[n]-x)*cos+(p[n+1]-y)*sin,t=(p[n+1]-y)*cos-(p[n]-x)*sin;
-    lo=Math.max(start,run.start);hi=end;
-    if(overlaps(Math.min(u,r),Math.max(u,r),cx-a,cx+a)&&
-       overlaps(Math.min(v,t),Math.max(v,t),cy-h,cy+h)){
-     const nx=t-v,ny=u-r,d=u*nx+v*ny,m=cx*nx+cy*ny,pad=Math.abs(nx)*a+Math.abs(ny)*h;
-     if(overlaps(d,d,m-pad,m+pad)){
-      // Adjacent segments usually meet the word over overlapping scales.
-      const n=contacts.length;
-      if(n&&lo<=contacts[n-1]&&hi>=contacts[n-2]){
-       contacts[n-2]=Math.min(contacts[n-2],lo);
-       contacts[n-1]=Math.max(contacts[n-1],hi)
-      }else contacts.push(lo,hi)
-     }
-    }
-    u=r;v=t
-   }
-  }
- }
- return contacts
+let borders,banks;
+function chartBorders(){
+ return borderIndex([...paths[0],...paths[1]].map(line=>({points:line.samples,stride:3,start:line.start})))
 }
 // Only cache the opening chart. At village scales each search covers
 // little ground and there are thousands of different words.
@@ -117,12 +44,12 @@ function borderClearance(b,word,start,end){
   if(!entry||start<entry.from){
    // Include room to narrow the pane during the same drag.
    const from=start*.75;
-   entry={from,contacts:borderContacts(b,word,from,Infinity)};
+   entry={from,contacts:borderContacts(b,word,from,Infinity,borders??=chartBorders())};
    if(crossings.size>=1024)crossings.delete(crossings.keys().next().value);
    crossings.set(key,entry)
   }
   contacts=entry.contacts
- }else contacts=borderContacts(b,word,start,end);
+ }else contacts=borderContacts(b,word,start,end,borders??=chartBorders());
  let first=Infinity,last=start;
  for(let i=0;i<contacts.length;i+=2){
   const lo=Math.max(start,contacts[i]),hi=Math.min(end,contacts[i+1]);
@@ -169,8 +96,8 @@ function planNames(p){
    let wetUntil=0;
    if(dot&&!feature){
     if(last>show)wetUntil=last;
-    const hits=borderContacts(b,word,show,end,banks??=borderIndex([paths[6]]));
-    for(let i=1;i<hits.length;i+=2)wetUntil=Math.max(wetUntil,hits[i])
+    banks??=borderIndex(paths[6].map(line=>({points:line.bank,start:line.start})));
+    wetUntil=Math.max(wetUntil,lastContact(b,word,show,end,banks))
    }
    if(cost===score&&wetUntil>=waterEnd)continue;
    choice=b;start=show;score=cost;waterEnd=wetUntil;
