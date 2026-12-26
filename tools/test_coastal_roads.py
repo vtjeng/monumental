@@ -41,3 +41,20 @@ class BridgeCrossings(unittest.TestCase):
         self.assertIsNone(self.trace(deck=LineString([(.022,0),(.033,0)])))
         self.assertIsNone(self.trace(bounds=box(-.031,-.05,.05,.05)))
         self.assertIsNone(self.trace(water=self.water.union(box(-.033,-.01,-.030,.01))))
+
+    def test_continue_a_renumbered_approach_through_a_fork(self):
+        # The highway number now follows a bypass. Only the old number
+        # connects the town approach and bridge across a change of class.
+        def way(a,b,kind='trunk',number='A',bridge='no'):
+            return {'tags':{'highway':kind,'ref:old':number,'bridge':bridge},
+                    'geometry':[{'lon':x,'lat':y} for x,y in (a,b)]}
+        west,_,a,b,east = self.highway.coords
+        fork = (.009,0)
+        ways = [way(west,a),way(a,b,bridge='yes'),way(b,fork),
+                way(fork,(.011,.001)),way(fork,east,'primary')]
+        def trace():
+            return [edit for road,deck in coastal_roads.crossings(ways,.003)
+                    if (edit:=self.trace(road,deck))]
+        self.assertEqual(len(trace()),1)
+        ways[-1] = way(fork,east,'primary','B')
+        self.assertFalse(trace())

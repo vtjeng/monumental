@@ -9,7 +9,18 @@ import transport
 import worldcover
 
 
-def bridged_routes(ways, key, minimum):
+def continuations(road, ends):
+    yield road
+    for k in (0,-1):
+        for arm in ends.get(road.coords[k],()):
+            if arm is road:
+                continue
+            route = line_merge(MultiLineString([road,arm]))
+            if isinstance(route,LineString) and route.is_simple and not route.is_closed:
+                yield route
+
+
+def bridged_routes(ways, key, minimum, *, through_fork=False):
     roads,bridges = defaultdict(list),defaultdict(list)
     for way in ways:
         tags = way['tags']
@@ -22,9 +33,25 @@ def bridged_routes(ways, key, minimum):
             bridges[ref].append(line)
     for ref,parts in bridges.items():
         decks = STRtree([p for p in get_parts(line_merge(MultiLineString(parts))) if p.length>minimum])
-        for road in get_parts(line_merge(MultiLineString(roads[ref]))):
+        chains = get_parts(line_merge(MultiLineString(roads[ref])))
+        ends = defaultdict(list)
+        if through_fork:
+            for chain in chains:
+                for k in (0,-1):
+                    ends[chain.coords[k]].append(chain)
+        for road in chains:
             for j in decks.query(road,predicate='covers'):
-                yield road,decks.geometries[j]
+                for route in continuations(road,ends):
+                    yield route,decks.geometries[j]
+
+
+def crossings(ways, minimum):
+    # At a bypass the road into town may change class. Explore one
+    # fork on a common route number, current or former. Both dry ties
+    # must still match, and revise rejects conflicting alternatives.
+    yield from bridged_routes(ways,'highway',minimum)
+    for key in ('ref','ref:old'):
+        yield from bridged_routes(ways,key,minimum,through_fork=True)
 
 
 def approaches(line, gap, road, bridge):
@@ -83,7 +110,7 @@ def restore(folder, lines, coast, home):
         x,y,u,v = zone.bounds
         clauses.append(f'way["highway"~"^(motorway|trunk|primary)$"]({y:.2f},{x:.2f},{v:.2f},{u:.2f});')
     ways = openstreetmap.fetch(folder,'arterials','('+''.join(sorted(clauses))+');')
-    options = list(bridged_routes(ways,'highway',.003))
+    options = list(crossings(ways,.003))
     decks = STRtree([bridge for _,bridge in options])
     edits = defaultdict(list)
     for i,gap in gaps:
