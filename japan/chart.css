@@ -1,0 +1,40 @@
+@font-face{font-family:Brush;src:url(fonts/Kouzan.woff2);font-display:swap}
+:root{--paper:#faf7ed;--ink:#302b21;--dim:#595140;--inset:5px;--blue:#78402c}
+[data-f=temple]{--color:#83580e}
+[data-f=shrine]{--color:#a13723}
+[data-f=other]{--color:#326459}
+body .folio{letter-spacing:.035em;font-size:6.45cqw}
+.frontispiece{height:100%;aspect-ratio:380/230;background:url(symbols.png) left 64.8% / 283% auto no-repeat}
+.engraving{margin:6px auto}
+.filters button:not(:first-child):before{content:"";width:7px;height:11px;display:block;border-radius:48% 54%;background:var(--color)}
+#map h1{position:absolute;clip-path:inset(100%);width:1px;height:1px}
+@media(min-width:931px) and (min-height:541px){.shortTitle span{display:none!important}}
+#chart{width:100%;height:100%}
+#map .pin,#map .pin:is(.on,.hot,.near,:focus-visible){border:0;box-shadow:none;background:none;touch-action:none;border-radius:0}
+.pin canvas{pointer-events:none}
+.pin:is(.hot,.near,.on,:focus-visible) canvas{filter:drop-shadow(0 0 1.5px #743516)}
+#map .pin:focus-visible{outline:2px solid #72301d;outline-offset:2px}
+#views{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;height:auto;margin:0;border:1px solid #725433;background:#faf1ddee}
+#views button{padding:3px 13px;font:23px/1.35 Brush,serif;letter-spacing:.05em;white-space:nowrap;min-height:36px}
+#views button+button{border-left:1px solid #ab936d}
+#views button[aria-pressed=true]{color:#fff7e7;background:#843a28}
+#map .zoom{right:13px;bottom:13px;background:#fbf0d9e6}
+#zoomLevel{font-size:11px}
+.dates strong{font:26px Brush,serif}
+.buildings{margin:0 0 18px}
+.buildings button{display:flex;gap:8px;text-align:left;padding:9px 0;width:100%;align-items:center;border-bottom:1px solid var(--rule)}
+.buildings svg{flex:none}
+.buildings [aria-pressed=true]{color:var(--blue);font-weight:600}
+@media(hover:hover){
+ #views button:hover:not([aria-pressed=true]){background:#eddcb8}
+ .buildings button:hover{color:var(--blue)}
+}
+@media(max-width:760px),(max-height:540px),(max-width:930px) and (orientation:portrait){
+ .filters button:not(:first-child):before{display:none}
+ #views button{padding:2px 9px;font-size:18px;min-height:31px}
+ #views{top:7px}
+ .filters{gap:4px}
+ .filters button,.filters button:first-child{font-size:clamp(12px,3.6vw,15px)}
+ .search{width:29%}
+ .shortTitle span{display:none}
+}

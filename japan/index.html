@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Monumental Japan · A hundred structures from before 1800</title>
+<meta name="description" content="Explore Japanese temples, shrines, castles and houses on an illustrated map inspired by the Genroku era.">
+<link rel="canonical" href="https://monumental.vtjeng.com/japan/">
+<meta property="og:title" content="Monumental Japan · A hundred structures from before 1800">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://monumental.vtjeng.com/japan/">
+<meta property="og:description" content="Explore Japanese temples, shrines, castles and houses on an illustrated map inspired by the Genroku era.">
+<meta property="og:image" content="https://monumental.vtjeng.com/japan/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Detail of the illustrated map of Japan near Kyoto.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Monumental Japan · A hundred structures from before 1800">
+<meta name="twitter:description" content="Explore Japanese temples, shrines, castles and houses on an illustrated map inspired by the Genroku era.">
+<meta name="twitter:image" content="https://monumental.vtjeng.com/japan/social-card.png">
+<meta name="twitter:image:alt" content="Detail of the illustrated map of Japan near Kyoto.">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" sizes="32x32" href="favicon.png" type="image/png">
+<link rel="preload" href="fonts/Kouzan.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source-Italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source-Semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="mark.svg" sizes="any" type="image/svg+xml">
+<link rel="preload" href="fonts/OSTbold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Source.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="atlas.css"><link rel="stylesheet" href="revised.css"><link rel="stylesheet" href="inscriptions.css">
+<script>
+ // A failed or stalled dependency must leave a way back to the atlas.
+ document.documentElement.classList.add('loading');
+ function loadingDelay(){if(document.documentElement.classList.contains('loading'))document.documentElement.classList.add('delayed')}
+ window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement||e.error)loadingDelay()},true);
+ setTimeout(loadingDelay,12000);
+</script>
+<script defer src="monuments.js"></script>
+<script defer src="illustrations.js"></script>
+<script defer src="gestures.js"></script>
+<script defer src="atlas.js"></script>
+<script defer src="reader.js"></script>
+<script defer src="share.js"></script>
+<script defer src="splitter.js"></script>
+<script defer src="controls.js"></script>
+<script defer src="swipe.js"></script>
+<script defer src="geography.js"></script>
+<script defer src="brush.js"></script>
+<script defer src="map.js"></script>
+<link rel="stylesheet" href="chart.css"><link rel="stylesheet" href="illustrations.css"></head>
+<body>
+<div id="retry" role="alert">The atlas hasn’t loaded. <button type="button" onclick="location.reload()">Try again</button> · <a href="../">All volumes</a></div>
+<noscript>Enable JavaScript to explore this atlas. <a href="../">All volumes</a></noscript>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="closeIcon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></symbol>
+<symbol id="locate" viewBox="0 0 24 24"><path d="M12 22S4.5 14.3 4.5 9a7.5 7.5 0 1 1 15 0c0 5.3-7.5 13-7.5 13Z"/><circle cx="12" cy="9" r="2.7"/></symbol>
+<symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></symbol>
+</defs></svg>
+<main>
+<section id="panel" aria-label="Atlas index and visitor notes">
+  <div id="index">
+   <header>
+    <div class="folio">Monumental Japan</div>
+    <div class="shortTitle">Monumental Japan <span>Before 1800</span></div>
+    <div class="engraving"><div class="frontispiece"></div></div>
+    <div class="credit">A hundred structures before 1800</div>
+   </header>
+   <div id="tools">
+    <div class="filters" role="group" aria-label="Filter by function">
+    <button data-f="all" aria-pressed="true">All</button><button data-f="temple" aria-pressed="false">Temples</button><button data-f="shrine" aria-pressed="false">Shrines</button><button data-f="other" aria-pressed="false">Secular</button>
+    </div>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input type="search" aria-label="Find a monument or place" placeholder="Find a monument or place" autocomplete="off" id="search"></label>
+    <div class="heading"><span>Index of sites</span><span id="count" aria-live="polite"></span></div>
+   </div>
+   <div id="list" role="list" aria-label="Monuments"></div>
+   <footer><a class="contents" href="../" aria-label="All volumes"><img alt="" width="21" height="21" src="mark.svg">All volumes</a><button id="about"><svg><use href="#book"/></svg>About this atlas</button></footer>
+  </div>
+  <article id="entry" aria-label="Monument details" hidden></article>
+</section>
+<section id="map" class="current fold compact" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of Japan">
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit Japan.</span>
+<span class="map-loading" role="status">Drawing Japan…</span>
+<div class="map-sheet">
+<canvas id="chart" aria-hidden="true"></canvas>
+<div id="markers" role="group" aria-label="Monument pins"></div>
+<h1>Monumental Japan</h1>
+</div>
+<nav id="views" lang="ja" aria-label="Map views"><button data-view="all" aria-label="Japan" aria-pressed="false">日本</button><button data-view="kyoto" aria-label="Kyoto" aria-pressed="true">京都</button><button data-view="nara" aria-label="Nara" aria-pressed="false">奈良</button><button data-view="nikko" aria-label="Nikkō" aria-pressed="false">日光</button></nav>
+<div class="zoom">
+<output id="zoomLevel" aria-label="Zoom" aria-live="off">1×</output>
+<button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
+<button id="minus" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12H20"/></svg></button>
+<button id="home" aria-label="Fit Japan"><svg><use href="#target"/></svg></button>
+</div>
+
+<div id="tip" role="tooltip" hidden></div>
+</section>
+</main>
+<div id="notice" role="status"></div>
+<dialog id="manual"><form method="dialog"><label>Copy this link<input readonly></label><button>Done</button></form></dialog>
+<dialog id="info"><div class="inside">
+<button class="close" aria-label="Close"><svg><use href="#closeIcon"/></svg></button>
+<div class="kicker"><i></i>About this atlas<i></i></div>
+<p class="atlas-note">The <a href="https://japan-architecture-100-k7n.grey-otter-8644.chatgpt.site/">Japan before 1800 atlas</a> supplied the locations of a hundred structures. This volume groups them into 87 sites. The English notes and illustrations were generated with AI. The drawings stand for types of buildings.</p>
+<h3>Reading the map</h3>
+<p>The four views show Japan, Kyoto, Nara and Nikkō. Use the wheel or pinch to zoom. With the map focused, use the arrow keys to pan, + and − to zoom and 0 to fit Japan. More names appear as you move closer. Select a name or an index entry, then choose <em>Centre on map</em> to find it.</p>
+<p>Ochre marks temples, coral marks shrines and blue-green marks secular sites. The colour key is ours. In the <a href="https://www.digital.archives.go.jp/pickup-en/41">Genroku surveys</a>, coloured ovals identified villages by district. The illustrated roads draw on the <a href="https://blogs.loc.gov/maps/2022/07/the-road-to-kyoto/">Tōkaidō map of 1690</a>. The lettering uses <a href="https://opentype.jp/kouzangyousho.htm">Kōzan Gyōsho by Aoyagi Kōzan</a>.</p>
+<h3>Geography</h3>
+<p>The map borrows the style of 1700. Some buildings are later or have moved. Roads and post towns come from the <a href="https://codh.rois.ac.jp/historical-gis/edo-road/">江戸主要街道データセット</a> and <a href="https://codh.rois.ac.jp/historical-gis/edo-post/">江戸宿場データセット</a> (ROIS-DS人文学オープンデータ共同利用センター作成). The map simplifies these routes and selects peaks and settlements from <a href="https://www.geonames.org/">GeoNames</a>. All three datasets use <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+<p>Modern shores, lakes and rivers are adapted from the Geospatial Information Authority of Japan’s <a href="https://www.gsi.go.jp/kankyochiri/gm_japan_e.html">Global Map Japan 2.2</a>. In the three detail views, hill profiles use relief sampled from <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen Terrain Tiles</a> (SRTM, NASA). Locations and landscape drawings are approximate.</p>
+<p><a href="https://github.com/vtjeng/monumental">View the source on GitHub</a></p>
+</div></dialog>
+<dialog id="print"><button class="close" aria-label="Close illustration"><svg><use href="#closeIcon"/></svg></button><figure></figure></dialog>
+
+</body></html>
