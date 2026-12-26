@@ -369,8 +369,10 @@ for keys,files,tol,limit in [
         # retraced across all three outlines. The plate uses millidegrees.
         paths = [LineString([(1000*x,1000*y) for x,y in r.coords]) for r in routes]
         paths.extend(LineString(q) for q in streams_drawn if len(q)>1)
-        state_edges.reconcile(group,state_edges.boundaries(root),paths)
-        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,displaced)
+        borders = state_edges.boundaries(root)
+        state_edges.reconcile(group,borders,paths)
+        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
+                                 displaced,borders)
         junctions.update(line[end] for line in streams_drawn for end in (0,-1))
         # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)

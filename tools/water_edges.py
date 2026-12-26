@@ -872,10 +872,12 @@ def bridge_opening(dry, lakes, deck, gap, bounds, observed):
     """Reconnect a tidal channel that radar closed at a bridge."""
     # Only a continuous stretch of observed water under the deck can
     # overturn the radar mask. Keep the exact shores at both ends.
-    if deck.intersection(observed).length<.7*deck.length:
+    crossing = next((p for p in spans(deck,observed) if p.length>=.7*deck.length),None)
+    if crossing is None:
         return
     mask = dry.difference(lakes)
-    for channel in get_parts(observed.intersection(mask)):
+    patches = get_parts(observed.intersection(mask))
+    for channel in patches:
         if (not bounds.contains_properly(channel)
                 or channel.intersection(deck).length<.5*deck.length
                 or channel.boundary.intersection(dry.boundary).length<.001
@@ -890,6 +892,49 @@ def bridge_opening(dry, lakes, deck, gap, bounds, observed):
         if channel.boundary.intersection(lakes.boundary).difference(land).length>.001:
             return channel,land
 
+    # Radar can also narrow an existing channel at the bridge. Widen it
+    # only along the same continuous crossing, between real survey ties.
+    if crossing.intersection(lakes).length<.001:
+        return
+    banks = [p for p in patches if p.intersection(crossing).length>0]
+    if (banks and all(bounds.contains_properly(p)
+                      and p.boundary.intersection(lakes.boundary).length>.001 for p in banks)):
+        return union_all(banks),Polygon()
+
+
+def channel_islands(channel, radar, observed):
+    # A hole in a patch of new water can also be water already mapped
+    # by radar. Require dry land in both surveys.
+    islands = []
+    for part in get_parts(channel):
+        for ring in part.interiors:
+            p = Polygon(ring)
+            if p.area>.000001 and radar.covers(p) and not p.intersection(observed).area:
+                islands.append(p)
+    return islands
+
+
+def add_islands(group, borders, islands):
+    # Outside the previous mainland outline, check state membership
+    # independently on the national survey. Work in plate millidegrees.
+    if not islands or not borders:
+        return
+    land = STRtree([Polygon(r) for r in group['coast']])
+    added = []
+    for island in islands:
+        points = [(round(x*10000)/10,round(y*10000)/10)
+                  for x,y in island.exterior.simplify(.00015).coords]
+        area = Polygon(points)
+        if (not area.is_valid or len(land.query(area,predicate='intersects'))
+                or any(area.intersects(other) for other in added)):
+            continue
+        states = [name for name,parts in borders.items() if any(p.covers(area) for p in parts)]
+        if len(states)!=1 or states[0] not in group['states']:
+            continue
+        for layer in (group['coast'],group['india'],group['states'][states[0]]):
+            layer.append(points.copy())
+        added.append(area)
+
 
 def under_bridges(folder, gaps, dry, lakes):
     mask = dry.difference(lakes)
@@ -900,24 +945,27 @@ def under_bridges(folder, gaps, dry, lakes):
     near = [gap for gap in gaps if gap.length>.009
             and len(coast.query(gap,predicate='dwithin',distance=.005))
             and len(inland.query(gap,predicate='dwithin',distance=.005))]
+    islands = []
     if not near:
-        return mask
+        return mask,islands
     paths = STRtree(near)
     for network in bridges.survey(folder,near).values():
         for deck in network.geometries:
-            if deck.length<.005:
+            if deck.length<.003:
                 continue
             match = bridges.match(deck,paths)
             if match and match[0]>=90:
                 _,gap = match
-                opening = bridge_opening(dry,lakes,deck,gap,*worldcover.along(folder,gap))
+                bounds,observed = worldcover.along(folder,gap)
+                opening = bridge_opening(dry,lakes,deck,gap,bounds,observed)
                 if opening:
                     channel,approach = opening
+                    islands.extend(channel_islands(channel,mask,observed))
                     mask = mask.difference(channel).union(approach)
-    return mask
+    return mask,islands
 
 
-def plate_shores(folder, group, routes, rivers, cached, displaced=()):
+def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=None):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
         return [(x/1000,y/1000) for x,y in ring]
@@ -936,7 +984,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
         return
     _,water = masks(folder,tuple(names))
     dry = union_all([survey.tile(folder,n,'BA040') for n in names])
-    mask = under_bridges(folder,gaps,dry,water)
+    mask,offshore = under_bridges(folder,gaps,dry,water)
     edges = survey.shore_parts(mask,names)
     # A crossing may include both a real bridge and an approach on
     # surveyed land. Measure each continuous dry stretch separately.
@@ -1020,6 +1068,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
                     edge,river,updated = change
                     if splice_plate(group,[edge],[]):
                         river[:] = updated
+    add_islands(group,borders,offshore)
 
 
 def splice_plate(group,arcs,islands):

@@ -292,6 +292,39 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(plan(channel.difference(box(-.05,.001,.05,.002))))
         self.assertIsNone(plan(channel,box(-.01,-.05,.05,.05)))
 
+    def test_recover_a_dry_island_within_a_surveyed_state(self):
+        # The plate and state boundaries are millidegrees. A new bank
+        # leaves room for an island outside the original mainland.
+        old = list(box(0,0,40,100).exterior.coords)
+        coast = {'coast':[old],'india':[old],'states':{'one':[old]}}
+        island = box(.05,.04,.06,.05)
+        channel = box(.04,.03,.08,.07).difference(island)
+        radar = box(0,0,.1,.1)
+        recovered, = water_edges.channel_islands(channel,radar,channel)
+        self.assertTrue(recovered.equals(island))
+        self.assertEqual(water_edges.channel_islands(channel,radar,radar),[])
+        self.assertEqual(water_edges.channel_islands(channel,channel,channel),[])
+        borders = {'one':[box(0,0,70,100)]}
+        water_edges.add_islands(coast,borders,[island,box(.01,.01,.02,.02),box(.08,.08,.09,.09)])
+        for layer in (coast['coast'],coast['india'],coast['states']['one']):
+            self.assertEqual(len(layer),2)
+            self.assertTrue(Polygon(layer[-1]).equals(box(50,40,60,50)))
+
+    def test_widen_a_channel_only_along_a_continuously_wet_deck(self):
+        dry = box(-.1,-.1,.1,.1)
+        radar = box(-.002,-.08,.002,.08)
+        deck = LineString([(-.005,0),(.005,0)])
+        road = LineString([(-.03,0),(.03,0)])
+        coverage = box(-.05,-.05,.05,.05)
+        observed = box(-.004,-.01,.004,.01).union(radar)
+        def plan(water):
+            return water_edges.bridge_opening(dry,radar,deck,road,coverage,water)
+        widened,land = plan(observed)
+        self.assertTrue(radar.union(widened).equals(observed))
+        self.assertTrue(land.is_empty)
+        self.assertIsNone(plan(observed.difference(box(-.0001,-.01,.0001,.01))))
+        self.assertIsNone(plan(box(-.004,-.05,.004,.05)))
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.
