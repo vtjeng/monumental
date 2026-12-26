@@ -182,7 +182,7 @@ def surveyed_ground(folder, target, island, cached):
             return
 
 
-def dry_sections(folder, home, chart, sites, roads, barriers, cached):
+def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands=None):
     """Find missing shore sections for both the plate and the archipelago."""
     # Check short gaps near land. Both ties must lie on the same
     # island, even for a road that continues across the channel.
@@ -218,6 +218,13 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached):
             continue
         if isinstance(target,Point):
             if dry.boundary.distance(target)<=.0001:
+                continue
+            # A fully surveyed island across a channel needs its own
+            # ring. Leave the assignment to a jurisdiction to the caller.
+            if (islands is not None and not dry.interiors and frame.contains_properly(dry)
+                    and not len(chart.query(dry,predicate='dwithin',distance=.0002))
+                    and not len(protected.query(dry,predicate='intersects'))):
+                islands.append((dry,target))
                 continue
             supported = target
         else:

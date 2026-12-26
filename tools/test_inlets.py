@@ -79,7 +79,7 @@ class Inlets(unittest.TestCase):
                  patch('water_edges.masks',return_value=(extent,Polygon())), \
                  patch('survey.tile',return_value=radar), \
                  patch('worldcover.coverage',return_value=(extent,Polygon())):
-                inlets.dry_headlands(None,group,[Point(.5,.504)],barriers,True)
+                inlets.dry_headlands(None,group,[Point(.5,.504)],barriers,True,{})
             self.assertEqual(group['coast'][1],group['india'][1])
             self.assertEqual(group['coast'][1],group['states']['isles'][0])
             self.assertEqual(group['india'][0],mainland)
@@ -91,6 +91,37 @@ class Inlets(unittest.TestCase):
             self.assertEqual(draw(barriers=[LineString([(.5,.49),(.5,end)])]),Polygon(island))
         islet = list(box(505,502,510,508).exterior.coords)
         self.assertEqual(draw([islet]),Polygon(island))
+
+    def test_recover_a_detached_island_only_in_its_surveyed_state(self):
+        # An occupied islet across a channel must stay detached from
+        # the mainland in the ink, national fill and state wash.
+        coast = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
+        islet = box(.49,.502,.51,.51)
+        town = Point(.5,.506)
+        state = box(0,0,1000,600)
+        frame = box(0,0,1,1)
+
+        def count(owners,water=Polygon(),blocks=(),bounds=frame):
+            group = dict(india=[coast],coast=[coast],states={'a':[coast],'b':[]})
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,Polygon())), \
+                 patch('survey.tile',return_value=islet), \
+                 patch('worldcover.coverage',return_value=(bounds,water)):
+                inlets.dry_headlands(None,group,[town,Point(.502,.506)],blocks,True,owners)
+            self.assertEqual(group['coast'],group['india'])
+            self.assertEqual(group['india'],group['states']['a'])
+            self.assertEqual(group['india'][0],coast)
+            if len(group['coast'])==2:
+                self.assertTrue(Polygon(group['coast'][1]).equals(box(490,502,510,510)))
+            return len(group['coast'])
+
+        owner = {'a':[state]}
+        self.assertEqual(count(owner),2)
+        self.assertEqual(count({}),1)
+        self.assertEqual(count({**owner,'b':[state]}),1)
+        self.assertEqual(count(owner,water=islet),1)
+        self.assertEqual(count(owner,blocks=[LineString([(.5,.5),(.5,.508)])]),1)
+        self.assertEqual(count(owner,bounds=box(0,0,1,.508)),1)
 
     def test_demand_evidence_for_both_water_and_land(self):
         old = box(0,0,.2,.1)

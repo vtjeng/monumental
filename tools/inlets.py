@@ -208,14 +208,46 @@ def coastal_places(folder, group, sites, radar, names, sources, protected):
             changed.append(gain)
 
 
-def dry_headlands(folder, group, sites, barriers, cached):
+def offshore_islands(group, candidates, borders, changes, chart, protected):
+    """Keep the channel around a detached settlement and verify state ownership."""
+    if not candidates:
+        return
+    names = [name for name,parts in borders.items() for _ in parts]
+    states = STRtree([p for parts in borders.values() for p in parts])
+    for body,site in candidates:
+        if any(body.intersects(other) for other in changes):
+            continue
+        # Preserve the same rounded survey ring in all three layers.
+        ring = [(round(x*10000)/10,round(y*10000)/10)
+                for x,y in body.exterior.simplify(.00015).coords]
+        shape = Polygon(ring)
+        if not shape.is_valid:
+            continue
+        owners = states.query(shape,predicate='intersects')
+        if len(owners)!=1 or not states.geometries[owners[0]].covers(shape):
+            continue
+        state = names[owners[0]]
+        if state not in group['states']:
+            continue
+        island = Polygon([(x/1000,y/1000) for x,y in ring])
+        if (not island.contains(site) or island.symmetric_difference(body).area>.04*body.area
+                or any(len(index.query(island,predicate='intersects')) for index in (chart,protected))
+                or any(island.intersects(other) for other in changes)):
+            continue
+        for layer in (group['coast'],group['india'],group['states'][state]):
+            layer.append(ring.copy())
+        changes.append(island)
+
+
+def dry_headlands(folder, group, sites, barriers, cached, borders):
     """Update the Indian coast, national outline and state together."""
     def outlines(key):
         return [Polygon([(x/1000,y/1000) for x,y in ring]) for ring in group[key] if len(ring)>3]
 
     home = STRtree(outlines('india'))
     chart = STRtree(outlines('coast'))
-    options = water_edges.dry_sections(folder,home,chart,sites,[],barriers,cached)
+    islands = []
+    options = water_edges.dry_sections(folder,home,chart,sites,[],barriers,cached,islands=islands)
     changed = []
     for i,arc,_,patch in options:
         # A survey can lead across a strait, or follow a land border.
@@ -228,6 +260,7 @@ def dry_headlands(folder, group, sites, barriers, cached):
             continue
         if water_edges.splice_plate(group,[arc],[]):
             changed.append(patch)
+    offshore_islands(group,islands,borders,changed,chart,STRtree(barriers))
 
 
 def restore(folder, group, routes, rivers, lakes, sites, cached):
