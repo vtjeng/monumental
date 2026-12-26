@@ -7,6 +7,8 @@ from urllib.parse import urlencode
 from shapely import LineString, Point, Polygon, STRtree, union_all
 from shapely.ops import substring
 
+import interchanges
+
 SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
 NATIONAL = 'Jalan/Road_Network_National/MapServer/0'
 TOLL = 'Tol/Jalan_Tol_Operasi/MapServer/0'
@@ -129,18 +131,25 @@ def connected_ranks(lines, ranks):
 def network(root):
     lines = [LineString(path) for path in PADANG]
     major = [True]*len(lines)
+    motorways = []
     for main,road in links(root):
         for path in road['geometry']['paths']:
             line = LineString(path)
             if line.length:  # Two parts of 63028 repeat a single coordinate.
                 lines.append(line)
                 major.append(main)
+                if 'JALUR' in road['attributes']:
+                    motorways.append(line)
 
     through_roads(lines,major)
-    return lines,major
+    candidates = list(interchanges.approaches(motorways))
+    ways = interchanges.survey(root/'roads',candidates)
+    ramps = list(interchanges.ramps(motorways,candidates,ways))
+    return lines,major,ramps
 
 
-def trace(lines, major, local):
+def trace(lines, major, ramps, local):
+    lines = [*lines,*ramps]
     # Protect junctions before simplification. An end can meet the middle
     # of a through road within the survey's generalisation error. Keep the
     # nearest point on that road without extending either line across a gap.
@@ -155,10 +164,12 @@ def trace(lines, major, local):
                         stops[j].add(distance)
     for i,line in enumerate(lines):
         cuts = [0,*sorted(stops[i]),line.length]
-        tolerance = .00035 if local.intersects(line) else .00065
+        # Keep the curve of a short slip road, even away from monuments.
+        ramp = i>=len(major)
+        tolerance = .00009 if ramp else .00035 if local.intersects(line) else .00065
         for a,b in zip(cuts,cuts[1:]):
             section = substring(line,a,b) if len(cuts)>2 else line
-            yield 3 if major[i] else 5,section,section.simplify(tolerance)
+            yield 3 if ramp or major[i] else 5,section,section.simplify(tolerance)
 
 
 def restore_bends(source, sketch, islands, water):
