@@ -239,7 +239,7 @@ def offshore_islands(group, candidates, borders, changes, chart, protected):
         changes.append(island)
 
 
-def dry_headlands(folder, group, sites, barriers, cached, borders):
+def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=()):
     """Update the Indian coast, national outline and state together."""
     def outlines(key):
         return [Polygon([(x/1000,y/1000) for x,y in ring]) for ring in group[key] if len(ring)>3]
@@ -247,8 +247,9 @@ def dry_headlands(folder, group, sites, barriers, cached, borders):
     home = STRtree(outlines('india'))
     chart = STRtree(outlines('coast'))
     islands = []
-    options = water_edges.dry_sections(folder,home,chart,sites,[],barriers,cached,islands=islands)
+    options = water_edges.dry_sections(folder,home,chart,sites,lines,barriers,cached,islands=islands)
     changed = []
+    deferred = []
     for i,arc,_,patch in options:
         # A survey can lead across a strait, or follow a land border.
         # The shore being replaced must already be on the sea mask.
@@ -260,7 +261,10 @@ def dry_headlands(folder, group, sites, barriers, cached, borders):
             continue
         if water_edges.splice_plate(group,[arc],[]):
             changed.append(patch)
+        else:
+            deferred.append(arc)
     offshore_islands(group,islands,borders,changed,chart,STRtree(barriers))
+    return deferred
 
 
 def restore(folder, group, routes, rivers, lakes, sites, cached):

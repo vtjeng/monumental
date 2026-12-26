@@ -4,10 +4,13 @@ import subprocess
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from shapely import LineString, Point, Polygon, STRtree, line_merge, set_precision, transform, union_all
+from shapely import (LineString, MultiPoint, Point, Polygon, STRtree, line_merge, set_precision,
+                     snap, transform, union_all)
+from shapely.ops import split
 
 import inlets
 import survey
+import water_edges
 
 
 def boundaries(folder):
@@ -38,6 +41,101 @@ def boundaries(folder):
             parts.append(Polygon(outer,holes))
         states[names.get(name,name)] = parts
     return states
+
+
+def pin_border(rings, tips):
+    """Insert both ends on the same ring, preserving the exact shared coordinates."""
+    for i,ring in enumerate(rings):
+        if len(ring)<3:
+            continue
+        path = LineString(ring)
+        if all(path.distance(p)<1e-7 for p in tips):
+            revised = list(snap(path,MultiPoint(tips),1e-7).coords)
+            if all(p.coords[0] in revised for p in tips):
+                rings[i] = revised
+                return True
+    return False
+
+
+def divide_shore(folder, group, pair, reference, arcs, barriers, cached):
+    """Fit a shared surveyed border to a continuous, independently verified shore."""
+    shapes = [Polygon(group['states'][name][i]) for name,i in pair]
+    if not all(p.is_valid for p in shapes) or not shapes[0].touches(shapes[1]):
+        return
+    host = shapes[0].union(shapes[1])
+    if not isinstance(host,Polygon) or host.interiors:
+        return
+    # Match each state in both directions before replacing the old dividing line.
+    surveys = []
+    for (name,_),shape in zip(pair,shapes):
+        matches = [p for p in reference[name] if p.is_valid and
+                   p.intersection(shape).area>max(p.area,shape.area)/2]
+        if len(matches)!=1:
+            return
+        surveys.extend(matches)
+    border = line_merge(surveys[0].boundary.intersection(surveys[1].boundary))
+    if not isinstance(border,LineString) or border.is_empty or border.is_closed:
+        return
+
+    # Replace the coast as a unit. Preserve intervening vertices such
+    # as river mouths, and only commit once all three layers agree.
+    trial = dict(coast=group['coast'].copy(),india=group['india'].copy(),
+                 states={'both':[list(host.exterior.coords)]})
+    if not water_edges.splice_plate(trial,arcs,[]):
+        return
+    # An inlet can separate the border from the town's patch. Look for
+    # missing ground under the surveyed border before cutting it short.
+    approach = transform(border,lambda p:p/1000)
+    inlets.dry_headlands(folder,trial,[],barriers,cached,reference,lines=[approach])
+    new = Polygon(trial['states']['both'][0])
+    if not new.is_valid:
+        return
+    inside = border.intersection(new)
+    if not isinstance(inside,LineString) or inside.is_empty:
+        return
+    # Trim a survey that runs into the sea, or close a small gap.
+    # Use the same 0.0025-degree agreement as for surveyed headlands.
+    tips = [new.exterior.interpolate(new.exterior.project(Point(inside.coords[k]))) for k in (0,-1)]
+    if any(tip.distance(Point(border.coords[k]))>2.5 for tip,k in zip(tips,(0,-1))):
+        return
+    for layer in (trial['coast'],trial['india'],trial['states']['both']):
+        if not pin_border(layer,tips):
+            return
+    seam = LineString([tips[0],*inside.simplify(.15).coords[1:-1],tips[1]])
+    whole = Polygon(trial['states']['both'][0])
+    if not whole.is_valid or not seam.is_simple or not whole.covers(seam):
+        return
+    parts = list(split(whole,seam).geoms)
+    if len(parts)!=2 or any(not p.is_valid or p.interiors for p in parts):
+        return
+    if parts[0].intersection(surveys[0]).area<parts[0].area/2:
+        parts.reverse()
+    if any(p.intersection(s).area<.9*max(p.area,s.area) for p,s in zip(parts,surveys)):
+        return
+    group['coast'],group['india'] = trial['coast'],trial['india']
+    for (name,i),part in zip(pair,parts):
+        group['states'][name][i] = list(part.exterior.coords)
+    return [p.coords[0] for p in tips]
+
+
+def shared_coast(folder, group, reference, arcs, barriers, cached):
+    """Group dry sections that cross the same pair of state outlines."""
+    if not arcs:
+        return []
+    owners = [(name,i) for name,parts in group['states'].items() for i,r in enumerate(parts) if len(r)>3]
+    edges = STRtree([LineString(group['states'][name][i]) for name,i in owners])
+    pairs = {}
+    for arc in arcs:
+        ties = [edges.query(Point(x*1000,y*1000),predicate='dwithin',distance=.2)
+                for x,y in (arc.coords[0],arc.coords[-1])]
+        if all(len(ids)==1 for ids in ties):
+            pair = tuple(sorted(owners[ids[0]] for ids in ties))
+            if pair[0][0]!=pair[1][0]:
+                pairs.setdefault(pair,[]).append(arc)
+    pins = []
+    for pair,sections in pairs.items():
+        pins.extend(divide_shore(folder,group,pair,reference,sections,barriers,cached) or [])
+    return pins
 
 
 def displaced(parts, reference):

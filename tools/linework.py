@@ -403,7 +403,10 @@ for keys,files,tol,limit in [
                                                    lines(group),STRtree(barriers)))
         barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
         marine = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind in ('reef','anchorage','bay')]
-        inlets.dry_headlands(root,group,sites,[*barriers,*marine],'--cached-alternatives' in sys.argv,borders)
+        shore_barriers = [*barriers,*marine]
+        cached = '--cached-alternatives' in sys.argv
+        deferred = inlets.dry_headlands(root,group,sites,shore_barriers,cached,borders)
+        junctions.update(state_edges.shared_coast(root,group,borders,deferred,shore_barriers,cached))
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
         protected = [*barriers,*sites]
         for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):

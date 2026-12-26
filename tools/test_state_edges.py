@@ -8,6 +8,44 @@ import state_edges
 
 
 class StateSurvey(unittest.TestCase):
+    def test_restore_both_sides_of_a_district_without_moving_its_river_mouth(self):
+        # The two dry sections straddle the same state's northern
+        # and southern borders. The point between them is a river mouth.
+        shore = [(0,0),(500,0),(500,300),(0,300),(0,150),(0,0)]
+        host = Polygon(shore)
+        district = box(0,70,100,230)
+        arcs = [LineString([(0,y-.03),(-.01,y),(0,y+.03)]) for y in (.07,.23)]
+        # The administrative survey runs past one shore and stops
+        # just short of the other. Its shared inland edge is distinct.
+        border = Polygon([(-11,70),(98,70),(98,230),(-9,230)])
+
+        def attempt(region=border,others=(),sections=arcs):
+            states = {'A':[list(host.difference(district).exterior.coords)],
+                      'B':[list(district.exterior.coords)]}
+            group = {'coast':[shore],'india':[shore],'states':states}
+            reference = {'B':[region,*others]}
+            # The survey only shares the inland boundary of the district.
+            reference['A'] = [Polygon([(-11,0),(500,0),(500,300),(-9,300),
+                                       (-9,230),(98,230),(98,70),(-11,70)])]
+            with patch('water_edges.dry_sections',return_value=[]):
+                pins = state_edges.shared_coast(None,group,reference,sections,[],True)
+            self.assertEqual(group['coast'],group['india'])
+            self.assertIn((0,150),group['coast'][0])
+            return group,pins
+
+        group,pins = attempt()
+        self.assertEqual(len(pins),2)
+        a,b = (Polygon(group['states'][key][0]) for key in ('A','B'))
+        self.assertTrue(a.touches(b))
+        self.assertTrue(a.union(b).equals(Polygon(group['coast'][0])))
+        self.assertTrue(a.boundary.intersection(b.boundary).covers(LineString([(98,70),(98,230)])))
+        for pin in pins:
+            for ring in (group['coast'][0],a.exterior.coords,b.exterior.coords):
+                self.assertIn(pin,ring)
+        for refused,_ in [attempt(others=[district]),attempt(region=box(1,70,95,230)),attempt(sections=arcs[:1])]:
+            self.assertEqual(refused['coast'],[shore])
+            self.assertTrue(Polygon(refused['states']['B'][0]).equals(district))
+
     def test_move_a_detached_district_with_its_coastal_and_inland_parts(self):
         # The atlas puts a detached district at the northern end of the
         # coast. The survey locates it farther south, in two pieces.

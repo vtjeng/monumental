@@ -45,7 +45,7 @@ const smallRegions=[
  ['Sikkim',7,-.8,[665,285,-78,21.7,7.2]],
  ['Delhi',7,-.6,[376.1,255.7,-24.8,8.8,2.9]],
  ['Chandigarh',6.6,0,[369.63,194.39,-30,2.4,.66]],
- ['Puducherry',6.6,0,[435.94,773.9,-15.82,3.4,.96]],
+ ['Puducherry',6.6,0,[435.38,745.23,52.18,5.2,.94],[436.37,773.23,-27.55,3.36,.94]],
  ['Dadra and Nagar Haveli and Daman and Diu',6.45,0,[259.31,499.86,.06,5,1.65,'DADRA & NAGAR|HAVELI &|DAMAN & DIU']]
 ];
 const faces={cap:'AtlasBold',city:'AtlasBold',town:'AtlasRoman',italic:'AtlasSloped',country:'AtlasRoman'};
