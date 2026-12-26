@@ -159,13 +159,21 @@ function decode(volume,mapData,root){
    ...[...inSheet,...detailTowns].map(([name,x,y])=>[name,x,y,'town']),
    ...detailPeaks.map(([name,x,y])=>[name,x,y,'peak']),...chartLandmarks,...localLandmarks]
  `)();
- return new Function('Path2D','places',source.join('\n')+`
+ return new Function('Path2D','places','joinRings',source.join('\n')+`
   const lines=i=>paths[i].map(({p,start})=>({points:p.points,start}));
   return {
    tolerance:1/5000,units:'px/degree',
    project:(x,y)=>[x,-y],
    places,
    routes:{roads:Object.keys(roadStarts).flatMap(i=>lines(i).map(({points})=>({points,start:roadStarts[i]})))},
+   *simplifications(){
+    for(let tier=2;tier<=128;tier*=2){
+     for(const layer of [paths[0],paths[1]]){
+      for(const {points} of joinRings(layer.map(line=>atScale(line,tier).p.points)))
+       yield {name:'land',tier,points}
+     }
+    }
+   },
    home:paths[1].map(line=>line.p.points),
    shores:[...paths[0],...paths[1]].map(line=>line.p.points),
    lakes:lines(6).flatMap((body,i)=>[body,...(paths[6][i].islands||[]).map(ring=>({
@@ -173,7 +181,7 @@ function decode(volume,mapData,root){
    }))]),rivers:[...lines(2),...lines(4)],
    lonlat:(x,y)=>[x,-y]
   }
- `)(Path,places)
+ `)(Path,places,outlines)
 }
 
 

@@ -105,6 +105,9 @@ function* readLines(data,group){
    const line=group<2?build():new DetailLine(build);
    line.brush=brush;
    line.index=lines.length;
+   // Preserve the shape of a bend even when a shortcut would cross another bank.
+   if(group<2)for(const i of shoreDetail[group][line.index]||[])
+    line.samples[3*i+2]=-Math.abs(line.samples[3*i+2]);
    if(group===6)line.islands=bankIslands[line.index];
    line.l=Math.min(l,tail.ox);line.r=Math.max(r,tail.ox);
    line.t=Math.min(t,tail.oy);line.b=Math.max(b,tail.oy);
@@ -140,6 +143,17 @@ function withIslands(line){
  return {p}
 }
 
+function lineSplit(pts,a,b,worst){
+ const x=pts[a],y=pts[a+1],dx=pts[b]-x,dy=pts[b+1]-y,len=dx*dx+dy*dy||1;
+ let split=0;
+ for(let j=a+3;j<b;j+=3){
+  const u=pts[j]-x,v=pts[j+1]-y,t=Math.min(1,Math.max(0,(u*dx+v*dy)/len));
+  const d=(u-t*dx)**2+(v-t*dy)**2;
+  if(d>worst){worst=d;split=j}
+ }
+ return split
+}
+
 // Flatten the same bends for small views. At 128 px/degree two chords
 // per quadratic cost at most .002*128/4 = .064 px. Allow another .15 px
 // for replacing almost-collinear runs. Never skip a junction.
@@ -159,13 +173,7 @@ function atScale(line,unit){
   }
  };
  function trace(a,b){
-  const x=pts[a],y=pts[a+1],dx=pts[b]-x,dy=pts[b+1]-y,len=dx*dx+dy*dy||1;
-  let worst=(.15/unit)**2,split=0;
-  for(let j=a+3;j<b;j+=3){
-   const u=pts[j]-x,v=pts[j+1]-y,t=Math.min(1,Math.max(0,(u*dx+v*dy)/len));
-   const d=(u-t*dx)**2+(v-t*dy)**2;
-   if(d>worst){worst=d;split=j}
-  }
+  const split=lineSplit(pts,a,b,(.15/unit)**2);
   if(split){trace(a,split);trace(split,b)}else keep(b)
  }
  keep(0);
