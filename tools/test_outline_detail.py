@@ -3,7 +3,7 @@ import unittest
 
 from shapely import Polygon, box
 
-from outline_detail import refine, remove_seams
+from outline_detail import refine, remove_seams, restore_bends
 
 
 class OutlineDetail(unittest.TestCase):
@@ -63,3 +63,11 @@ class OutlineDetail(unittest.TestCase):
             remove_seams(coast,countries,[Polygon(mainland)],[])
             self.assertEqual(coast,[mainland] if adjacent else [mainland,gap])
             self.assertEqual(countries[0],edge if adjacent else spur)
+
+    def test_reveal_a_bend_before_a_shortcut_cuts_across_an_inlet(self):
+        # A straight south shore intersects the narrow finger of water
+        # descending from the north. The west bank can stay simplified.
+        ring = [(0,0),(5,-3),(10,0),(10,5),(6,5),(5,-1),(4,5),(0,5),(-1,2),(0,0)]
+        flags = [1,4,0,0,0,0,0,0,4,0]
+        restore_bends(ring,flags,2)
+        self.assertEqual(flags,[1,0,0,0,0,0,0,0,4,0])

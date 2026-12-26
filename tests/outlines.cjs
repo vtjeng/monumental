@@ -8,7 +8,7 @@ function straddles({x,y,u,v},other){
  return side(other.x,other.y)*side(other.u,other.v)<0
 }
 
-function defect(points){
+function defect(points,stroke=false){
  const edges=[];
  let area=0;
  for(let i=2;i<points.length;i+=2){
@@ -24,11 +24,11 @@ function defect(points){
   const a=edges[i];
   for(let j=i+1;j<edges.length&&edges[j].left<=a.right;j++){
    const b=edges[j];
-   if(a.x===b.u&&a.y===b.v&&a.u===b.x&&a.v===b.y)return {...a,reason:'retraces an edge'};
+   if(!stroke&&a.x===b.u&&a.y===b.v&&a.u===b.x&&a.v===b.y)return {...a,reason:'retraces an edge'};
    if(straddles(a,b)&&straddles(b,a))return {...a,reason:'crosses itself'}
   }
  }
- if(!area)return {x:points[0],y:points[1],reason:'encloses no area'}
+ if(!stroke&&!area)return {x:points[0],y:points[1],reason:'encloses no area'}
 }
 
 assert.equal(defect([0,0, 4,4, 0,4, 4,0, 0,0]).reason,'crosses itself');
@@ -39,7 +39,7 @@ assert(!defect([0,0, 4,0, 4,4, 2,0, 0,4, 0,0]));
 assert(!defect([0,0, 4,0, 4,4, 2,.001, 0,4, 0,0]));
 
 for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
- const {lakes,shores,home,boundaries,lonlat}=drawing(volume,config);
+ const {lakes,shores,home,boundaries,simplifications,lonlat}=drawing(volume,config);
  const layers={water:lakes,land:outlines(shores),territory:outlines(home)};
  for(const [name,rings] of Object.entries(boundaries?.()||{}))
   layers[name]=rings.map(points=>({points}));
@@ -50,6 +50,11 @@ for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
    if(issue)assert.fail(volume+' '+name+' outline '+issue.reason+' near '+lonlat(issue.x,issue.y).join(', '));
    checked++
   }
+ }
+ // A small island may collapse at overview scale. Its ink should never cross itself.
+ for(const {name,tier,points} of simplifications?.()||[]){
+  const issue=defect(points,true);
+  if(issue)assert.fail(volume+' '+name+' tier '+tier+' crosses near '+lonlat(issue.x,issue.y).join(', '))
  }
  console.log(volume+' checked '+checked+' outlines for crossings, retraced edges and empty fills')
 }

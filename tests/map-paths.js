@@ -102,6 +102,23 @@ function decode(volume,mapData,root){
     },
     shores:lines(land),home:lines(frontier),
     boundaries:()=>Object.fromEntries([['neighbours',lines(adjacent)],...outlines.map(([name,path])=>[name,lines(path)])]),
+    *simplifications(){
+     for(const [name,path] of [['land',land],['water',lakes],['territory',frontier],['neighbours',adjacent],...outlines]){
+      for(const {points,flags} of segments.get(path)){
+       for(let tier=0;tier<geometry.scales.length;tier++){
+        let stroke=[];
+        for(let j=0;j<flags.length;j++){
+         if(flags[j]&1){
+          if(stroke.length>=8)yield {name,tier,points:stroke};
+          stroke=[]
+         }
+         if((flags[j]>>1)<=tier)stroke.push(.93*points[2*j]/1000,points[2*j+1]/1000)
+        }
+        if(stroke.length>=8)yield {name,tier,points:stroke}
+       }
+      }
+     }
+    },
     lakes:lines(lakes).map(points=>({points,start:0})),
     // A lone survey point with no line segment makes no mark.
     rivers:water.flatMap((path,rank)=>lines(path).map((points,i)=>({

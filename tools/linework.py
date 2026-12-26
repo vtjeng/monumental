@@ -186,7 +186,7 @@ def project(p):
 
 seen = set()
 junctions = set()
-def levels(line, dedup):
+def levels(line, dedup, outline):
     flags = [2*len(scales)]*len(line)
     flags[0] = 1
     projected = [project(p) for p in line]
@@ -215,14 +215,14 @@ def levels(line, dedup):
             reduce(i,split,tier)
             reduce(split,j,tier)
 
+    blocks = []
     def block(i,j):
         flags[i] &= 1
         flags[j] &= 1
         if i == j:
             return
         reduce(i,j)
-        for tier in range(len(counts)):
-            counts[tier] += sum((flag>>1)<=tier for flag in flags[i:j+1])
+        blocks.append((i,j))
     start = 0
     for j in range(1,len(line)):
         if dedup:
@@ -238,13 +238,18 @@ def levels(line, dedup):
             block(start,j)
             start = j
     block(start,len(line)-1)
+    if outline:
+        outline_detail.restore_bends(projected,flags,len(scales))
+    for i,j in blocks:
+        for tier in range(len(counts)):
+            counts[tier] += sum((flag>>1)<=tier for flag in flags[i:j+1])
     return flags
 
-def encode(d, dedup):
+def encode(d, dedup, outline):
     if isinstance(d,dict):
-        return {k:encode(v,dedup) for k,v in d.items()}
+        return {k:encode(v,dedup,outline) for k,v in d.items()}
     if not isinstance(d[0][0],tuple):
-        return [encode(v,dedup) for v in d]
+        return [encode(v,dedup,outline) for v in d]
     buf = bytearray()
     def put(n):
         while n>=128:
@@ -254,7 +259,7 @@ def encode(d, dedup):
     for line in d:
         put(len(line))
         last = [0,0]
-        flags = levels(line,dedup)
+        flags = levels(line,dedup,outline)
         if len(flags)%2:
             flags.append(0)
         buf.extend(a | b<<4 for a,b in zip(flags[::2],flags[1::2]))
@@ -381,7 +386,7 @@ for keys,files,tol,limit in [
     print(keys,old,detailed,count(),flush=True)
     result.update(group)
 
-result = {key:encode(value,key in coastal_keys) for key,value in result.items()}
+result = {key:encode(value,key in coastal_keys,key in coastal_keys or key=='lakePath') for key,value in result.items()}
 result.update(scales=scales, counts=counts)
 result.update(fineRiverStarts=starts,riverNameStarts=names)
 print(counts)

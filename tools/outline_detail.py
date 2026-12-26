@@ -117,3 +117,29 @@ def remove_seams(coast, countries, land, borders):
         elif not shared_edge(countries,corners):
             keep.append(ring)
     coast[:] = keep
+
+
+def restore_bends(points, flags, tiers):
+    """Refine shortcuts that cross another bank, from overview to close-up."""
+    for tier in range(tiers):
+        while True:
+            visible = [i for i,f in enumerate(flags) if f>>1<=tier]
+            path = [points[i] for i in visible]
+            if len(path)<4 or LineString(path).is_simple:
+                break
+            edges = linestrings(list(pairwise(path)))
+            crossed = STRtree(edges).query(edges,predicate='crosses')[0]
+            changed = False
+            for j in set(crossed):
+                a,b = visible[j],visible[j+1]
+                if b==a+1:
+                    continue
+                # Advance the next split of this chord. Its children retain
+                # their original error bounds and appear in the same order.
+                next_flag = min(flags[a+1:b])
+                for k in range(a+1,b):
+                    if flags[k]==next_flag:
+                        flags[k] = tier*2
+                changed = True
+            if not changed:
+                break
