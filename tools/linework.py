@@ -15,7 +15,8 @@ import railways
 import water_edges
 import river_gaps
 import confluences
-from shapely import LineString, STRtree
+from shapely import LineString, STRtree, transform
+from shapely.geometry import shape as geometry
 
 root = Path(sys.argv[1])
 india = Path('india')
@@ -64,6 +65,11 @@ def inlet(path):
         if distance(path[0],path[-1])>5 and any(distance(a,b)<=2 for a,b in zip(path,path[1:])):
             return True
     return False
+
+def areas(name):
+    with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
+        return [transform(geometry(s.__geo_interface__),lambda p:p*1000)
+                for s in src.iterShapes(bbox=(60,2,104,42))]
 
 def expand(d, files, tolerance):
     # Only replace a chord if both ends occur on the same original feature
@@ -339,6 +345,8 @@ for keys,files,tol,limit in [
     coastlines = expand(group,files,tol)
     detailed = count()
     smooth(group,limit)
+    if 'coast' in group:
+        outline_detail.remove_seams(group['coast'],group['countries'],areas('land'),areas('admin_0_countries'))
     if 'lakePath' in group or 'coast' in group:
         survey.plate(root, group)
     if 'lakePath' in group:

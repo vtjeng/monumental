@@ -1,7 +1,7 @@
 """Restore survey vertices without folding an outline back on itself."""
 from itertools import pairwise
 
-from shapely import LineString, STRtree, linestrings
+from shapely import LineString, MultiPoint, Polygon, STRtree, linestrings
 
 
 def conflicts(points, owners):
@@ -66,3 +66,54 @@ def refine(outlines, detail):
                 precise.add(edge)
     for ring in outlines:
         ring[:] = trace(ring)[0]
+
+
+def shared_edge(countries, corners):
+    # A spike on one side of a border can leave a triangular gap in
+    # the land fill. Require the direct edge on another country's ring.
+    if len(corners)!=3:
+        return False
+    for ring in countries:
+        if not corners.issubset(ring) or LineString(ring).is_simple:
+            continue
+        for i in range(1,len(ring)-1):
+            a,tip,b = ring[i-1:i+2]
+            if {a,tip,b}!=corners:
+                continue
+            fixed = ring[:i]+ring[i+1:]
+            if not LineString(fixed).is_simple:
+                continue
+            if any((b,a) in pairwise(r) for r in countries if r is not ring):
+                ring[:] = fixed
+                return True
+    return False
+
+
+def remove_seams(coast, countries, land, borders):
+    """Discard inland gaps from joining administrative areas into a land mask."""
+    shells = STRtree([Polygon(r) for r in coast if len(r)>=4])
+    ground = STRtree(land)
+    regions = STRtree(borders)
+
+    def containers(tree, shape):
+        return sum(tree.geometries[i].contains_properly(shape) for i in tree.query(shape))
+
+    def edges(ring):
+        return {frozenset(edge) for edge in pairwise(ring)}
+
+    keep = []
+    for ring in coast:
+        corners = set(ring)
+        # Include collapsed rings, which still leave a coastal stroke.
+        footprint = MultiPoint(ring).convex_hull
+        if containers(shells,footprint)%2==0 or not containers(ground,footprint):
+            keep.append(ring)
+            continue
+        boundary = edges(ring)
+        copies = [r for r in countries if len(r)==len(ring) and edges(r)==boundary]
+        if len(corners)<3 or (copies and containers(regions,footprint)):
+            for copy in copies:
+                countries.remove(copy)
+        elif not shared_edge(countries,corners):
+            keep.append(ring)
+    coast[:] = keep

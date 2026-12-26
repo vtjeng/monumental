@@ -1,9 +1,9 @@
 """Check shared outlines on a synthetic millidegree grid."""
 import unittest
 
-from shapely import Polygon
+from shapely import Polygon, box
 
-from outline_detail import refine
+from outline_detail import refine, remove_seams
 
 
 class OutlineDetail(unittest.TestCase):
@@ -33,3 +33,33 @@ class OutlineDetail(unittest.TestCase):
         coast = [a,b,c,a]
         refine([coast],lambda x,y:[b] if (x,y)==(a,c) else [])
         self.assertEqual(coast,[a,b,c,a])
+
+    def test_require_land_and_border_evidence_before_filling_a_hole(self):
+        mainland = list(box(0,0,100,100).exterior.coords)
+        seam = list(box(10,10,12,12).exterior.coords)
+        lake = list(box(30,30,50,50).exterior.coords)
+        island = list(box(35,35,40,40).exterior.coords)
+        enclave = list(box(70,70,80,80).exterior.coords)
+        collapsed = [(55,50),(55,51),(55,50)]
+        coasts = [mainland,seam,lake,island,enclave,collapsed]
+        countries = [seam[::-1],lake,enclave,collapsed]
+        land = box(0,0,100,100).difference(Polygon(lake)).union(Polygon(island))
+        remove_seams(coasts,countries,[land],[box(0,0,60,60)])
+        self.assertEqual(coasts,[mainland,lake,island,enclave])
+        self.assertEqual(countries,[lake,enclave])
+
+    def test_remove_a_crossed_spur_only_with_a_matching_neighbour(self):
+        # The two sides of the detour and the neighbour's edge form a
+        # triangular gap. Its tip lies across the far side of the district.
+        a,b,tip = (10,10),(12,10),(11,20)
+        edge = [a,b,(12,15),(10,15),a]
+        neighbour = [b,a,(10,5),(12,5),b]
+        spur = [a,tip,b,*edge[2:]]
+        mainland = list(box(0,0,30,30).exterior.coords)
+        gap = [b,tip,a,b]
+        for adjacent in ([],[neighbour]):
+            coast = [mainland,gap]
+            countries = [spur.copy(),*adjacent]
+            remove_seams(coast,countries,[Polygon(mainland)],[])
+            self.assertEqual(coast,[mainland] if adjacent else [mainland,gap])
+            self.assertEqual(countries[0],edge if adjacent else spur)
