@@ -9,11 +9,12 @@ const views={
  all:[135.7,35.9,20.8,21.8],
  kyoto:[135.765,34.966,.20,.203],
  nara:[135.783,34.657,.244,.147],
- nikko:[139.596,36.753,.034,.024]
+ nikko:[139.5965,36.7565,.014,.013]
 };
 let view=new URLSearchParams(location.search).get('view');
 if(!Object.hasOwn(views,view))view='kyoto';
-let camera,base,motion;
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let camera,base,motion=0,flight=null;
 const east=.82; // longitude scale at the latitude of Kyoto
 const maxScale=115000;
 function project(lon,lat){
@@ -22,30 +23,83 @@ function project(lon,lat){
 function fitted(width,height){
  return Math.min((w-32)/(width*east),(h-64)/height)
 }
-function display(next,shortcut=''){
- hideTip();
- view=shortcut;
- const scale=Math.max(base,Math.min(maxScale,next.scale));
+function bounded({scale,lon,lat}){
  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
- camera={scale,lon:clamp(next.lon,122,150),lat:clamp(next.lat,24,46)};
- for(const button of document.querySelectorAll('[data-view]')){
-  button.setAttribute('aria-pressed',String(view===button.dataset.view))
+ return {scale:clamp(scale,base,maxScale),lon:clamp(lon,122,150),lat:clamp(lat,24,46)}
+}
+function position(next,shortcut=''){
+ camera=next;
+ if(view!==shortcut||!frame.hasAttribute('data-ready')){
+  view=shortcut;
+  for(const button of document.querySelectorAll('[data-view]')){
+   button.setAttribute('aria-pressed',String(view===button.dataset.view))
+  }
  }
- zoomStatus(scale/base,maxScale/base);
+ zoomStatus(camera.scale/base,maxScale/base)
+}
+// A short zoom interpolates in projected coordinates, keeping the point
+// under the cursor still. For distant destinations, pull back far enough
+// to travel between the two views without racing across the ground.
+function travel(next,shortcut='',step=false){
+ hideTip();
+ const to=bounded(next),from=camera;
+ const distance=Math.hypot((from.lon-to.lon)*east,from.lat-to.lat);
+ const delta=Math.log(to.scale/from.scale);
+ if(reduceMotion.matches||(!delta&&!distance)){
+  flight=null;
+  position(to,shortcut)
+ }else{
+  const span=2*distance/Math.min(w,h);
+  const length=step?0:Math.acosh(Math.cosh(delta)+span*span*from.scale*to.scale/2);
+  const duration=step?285:Math.min(950,320+95*length);
+  flight={from,to,shortcut,step,length,duration,last:flight?.last??performance.now(),elapsed:0}
+ }
  draw()
 }
-function go(name){
- const [lon,lat,width,height]=views[name];
- display({lon,lat,scale:fitted(width,height)},name)
+function advance(now){
+ const f=flight,{from,to,length}=f;
+ f.elapsed+=Math.min(56,Math.max(0,now-f.last));
+ f.last=now;
+ const t=f.elapsed/f.duration;
+ if(t>=1||reduceMotion.matches){
+  flight=null;
+  position(to,f.shortcut);
+  return
+ }
+ const u=f.step?1-(1-t)**2:smooth(t);
+ let scale,mix;
+ if(f.step){
+  scale=from.scale*(to.scale/from.scale)**u;
+  // Interpolate the translation after projection, not the longitude.
+  mix=from.scale===to.scale?u:(scale-from.scale)/(to.scale-from.scale)*to.scale/scale
+ }else{
+  // Interpolate centre and inverse scale on a hyperbolic arc.
+  const a=Math.sinh((1-u)*length)*from.scale,b=Math.sinh(u*length)*to.scale;
+  scale=length?(a+b)/Math.sinh(length):from.scale;
+  mix=length?b/(a+b):u
+ }
+ position(bounded({scale,lon:from.lon+(to.lon-from.lon)*mix,lat:from.lat+(to.lat-from.lat)*mix}))
 }
+function destination(name){
+ const [lon,lat,width,height]=views[name];
+ return {lon,lat,scale:fitted(width,height)}
+}
+function go(name){travel(destination(name),name)}
 function restore(){go('all')}
 function saveCamera(){return {x:camera.lon,y:camera.lat,z:+(camera.scale/base).toFixed(10),view}}
 function stopMotion(){
+ flight=null;
  if(motion){cancelAnimationFrame(motion);motion=0;paint()}
 }
 function draw(){
- frame.removeAttribute("data-painted");
- if(!motion)motion=requestAnimationFrame(()=>{motion=0;paint()})
+ frame.removeAttribute('data-painted');
+ if(!motion)motion=requestAnimationFrame(tick)
+}
+function tick(now){
+ motion=0;
+ if(flight)advance(now);
+ paint();
+ if(flight)draw()
 }
 function measure(){
  w=frame.clientWidth;h=frame.clientHeight;
@@ -59,19 +113,30 @@ function measure(){
   const {x,y,z,view:name}=returning.view;
   camera={lon:x,lat:y,scale:z*base};view=name
  }
- if(view)go(view);
- else display(camera);
- stopMotion()
+ flight=null;
+ position(bounded(view?destination(view):camera),view);
+ draw();stopMotion()
 }
 function previewResize(){measure()}
-function move(start,x,y,u,v,ratio){
+function gestureCamera(start,x,y,u,v,ratio){
  const scale=Math.min(maxScale,Math.max(base,start.scale*ratio));
- display({scale,lon:start.lon+((x-w/2)/start.scale-(u-w/2)/scale)/east,
-  lat:start.lat-(y-h/2)/start.scale+(v-h/2)/scale})
+ return {scale,lon:start.lon+((x-w/2)/start.scale-(u-w/2)/scale)/east,
+  lat:start.lat-(y-h/2)/start.scale+(v-h/2)/scale}
+}
+function move(...args){
+ flight=null;
+ hideTip();
+ position(bounded(gestureCamera(...args)));
+ draw()
 }
 function stepZoom(factor,x=w/2,y=h/2){
- if(camera.scale*factor<=base)restore();
- else move(camera,x,y,x,y,factor)
+ // Accumulate requests, but always start the next animation at the
+ // visible scale. A new pointer position becomes the zoom anchor.
+ const start=flight?.step?flight.to:camera;
+ const scale=Math.min(maxScale,Math.max(base,start.scale*factor));
+ if(scale===start.scale)return;
+ if(scale===base){travel(destination('all'),'all',true);return}
+ travel(gestureCamera(camera,x,y,x,y,scale/camera.scale),'',true)
 }
 function panArrow(key){
  const [dx,dy]={ArrowRight:[-80,0],ArrowLeft:[80,0],ArrowUp:[0,80],ArrowDown:[0,-80]}[key];
@@ -83,7 +148,7 @@ bindMapGestures({
  pan:(a,b)=>move(a.from,a.x,a.y,b.x,b.y,a.dist&&b.dist?b.dist/a.dist:1)
 });
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>go(button.dataset.view);
-function locate({lat,lon}){display({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
+function locate({lat,lon}){travel({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
 function centreOnSite(){
  focusSite=active;
  locate(active)

@@ -72,13 +72,17 @@ function write(ctx,text,size,seed,ink='#251b13'){
  }
 }
 const washes={temple:'#e7ad3920',shrine:'#d35e4322',other:'#579a9120'};
+const cartoucheGap=8;
 function dimensions(site,size,art){
  const tall=site.jp.length*.93*size+size*.69;
  const wide=size*1.53;
- const width=Math.ceil(wide+art+10);
+ // Keep the building centred on its coordinates. The oval occupies
+ // the extra width on just one side of the drawing.
+ const offset=(wide+cartoucheGap)/2;
+ const width=Math.ceil(art+2*offset+8);
  const artHeight=art*site.drawing[3]/site.drawing[2];
  const height=Math.ceil(Math.max(tall,artHeight)+9);
- return {tall,wide,width,height,artHeight}
+ return {tall,wide,width,height,artHeight,offset}
 }
 // Reserve a strip of paper under the stamp. Trace the outside of the
 // painted rows so a road cannot show between columns or through a gate.
@@ -100,11 +104,11 @@ function stampOutline({data,width,height}){
 function stamp(site,size,art,side){
  const key=[size,art,side].join('/');
  if(site.impression?.key===key)return site.impression;
- const {tall,wide,width,height,artHeight}=dimensions(site,size,art);
+ const {tall,wide,width,height,artHeight,offset}=dimensions(site,size,art);
  const pen=surface(width*3,height*3);
  pen.scale(3,3);pen.translate(width/2,height/2);
- pen.drawImage(portraits,...site.drawing,(side*(wide+2)-art)/2,-artHeight/2,art,artHeight);
- pen.translate(-side*art/2,0);
+ pen.drawImage(portraits,...site.drawing,side*offset-art/2,-artHeight/2,art,artHeight);
+ pen.translate(-side*(art+cartoucheGap)/2,0);
  pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
  oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));
  write(pen,site.jp,size,site.num);

@@ -212,13 +212,12 @@ function edgeInk(x,y,rx,ry,controls){
 let plan;
 function markSites(controls){
  const small=w<540||h<430;
- if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite||
-    (focusSite&&(plan.w!==w||plan.h!==h))){
+ if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite){
   const order=focusSite?[focusSite,...within.filter(s=>s!==focusSite)]:within;
-  plan={within,focus:focusSite,small,w,h,...planNames(order,small,controls)}
+  plan={within,focus:focusSite,small,...planNames(order,small)}
  }
  markers=[];
- const shown=new Set(),leaders=[];
+ const shown=new Set(),points=[];
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
@@ -226,33 +225,31 @@ function markSites(controls){
   const {s,b,size,art,side}=pin;
   const [x,y]=project(s.lon,s.lat);
   if(!inside(x,y,100))continue;
-  const {alpha,full}=inscription(z,pin);
+  const {alpha,full,size:factor}=inscription(z,pin);
   if(!alpha)continue;
-  const X=x+b.dx*growth,Y=y+b.dy*growth;
-  const opacity=alpha*full*edgeInk(X,Y,b.rx*growth,b.ry*growth,controls);
+  const stampScale=growth*factor,X=x+b.dx*stampScale;
+  const opacity=alpha*full*edgeInk(X,y,b.rx*stampScale,b.ry*stampScale,controls);
   const point=alpha*(1-full)*edgeInk(x,y,11,11,controls);
   if(opacity+point<.01)continue;
   const el=s.button;
   const drawing=opacity?stamp(s,size,art,side):null;
-  if(drawing)reservePaper(drawing.outline,X,Y,growth,opacity);
+  if(drawing)reservePaper(drawing.outline,X,y,stampScale,opacity);
   if(point)reservePaper(dotOutline,x,y,1,point);
   const image=drawing?drawing.canvas:dotStamp(s);
   if(el.firstChild!==image)el.replaceChildren(image);
-  const u=opacity?X:x,v=opacity?Y:y;
-  el.style.transform='translate('+u+'px,'+v+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
+  const u=opacity?X:x;
+  el.style.transform='translate('+u+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?stampScale:1)+')';
   el.style.opacity=opacity||point;
   shown.add(s);el.hidden=false;
-  markers.push({s,X:u,Y:v});
-  if(opacity&&(point||s===active||b.dx||b.dy))leaders.push({s,x,y,X,Y,art,side,opacity,point})
+  markers.push({s,X:x,Y:y});
+  if(opacity&&point)points.push({s,x,y,point})
  }
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
- for(const {s,x,y,X,Y,art,side,opacity,point} of leaders){
-  c.save();c.globalAlpha=opacity;
-  c.beginPath();c.moveTo(x,y);c.lineTo(X-side*art*growth/2,Y);c.strokeStyle='#6a351d99';c.lineWidth=.9;c.stroke();
-  c.fillStyle='#85331b';c.beginPath();c.arc(x,y,2.7,0,7);c.fill();
-  if(point){c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)}
-  c.restore()
+ c.save();
+ for(const {s,x,y,point} of points){
+  c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)
  }
+ c.restore()
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
  c.save();c.globalCompositeOperation='multiply';

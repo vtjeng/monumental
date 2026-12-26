@@ -99,47 +99,40 @@ function planLandscape(){
  }
  return {relief,settlements}
 }
-function planNames(order,small,controls){
+const initialSize=.5;
+function planNames(order,small){
  const layout=reservations(1,maxScale),names=[],pins=[];
  const size=small?18:23;
  // Give the district views more weight than very close zooms. These
  // ranges are in projected pixels per degree at full stamp size.
- const largest=nameScale(maxScale);
  const [district,close]=small?[1700,2700]:[2850,4500];
  for(const s of order){
   // Bound both axes so narrow pagodas and broad halls share a scale.
   const [,,sw,sh]=s.drawing;
   const art=Math.round(Math.min(small?55:82,(small?64:90)*sw/sh));
-  const {width,height}=dimensions(s,size,art);
+  const {width,height,offset}=dimensions(s,size,art);
   const rx=width/2+3,ry=height/2+3;
-  // Choose one side for the entire zoom. Prefer a short leader and a
-  // clear approach at district scale, without losing sites on the overview.
-  const x=rx+10,y=ry+14;
-  const candidates=[[0,0],[width*.38,0],[-width*.38,0],[0,-height*.46],[0,height*.46],
-   [x,0],[-x,0],[0,-y],[0,y],[x,-y],[-x,-y],[x,y],[-x,y],[x*.38,-y],[-x*.38,-y],[x*.38,y],[-x*.38,y]];
+  // Only the inscription changes sides. The building has no leader
+  // and covers the same geographic point as the preceding dot.
   let choice;
-  for(const [dx,dy] of candidates){
-   // A centred site must still be selectable below the view buttons.
-   if(s===focusSite&&(dx||dy)&&edgeInk(w/2+dx*largest,h/2+dy*largest,rx*largest,ry*largest,controls)<1)continue;
-   const b=box(s.lon,s.lat,rx,ry,dx,dy);
-   const start=layout.clearFrom(b,5);
-   if(start>=maxScale)continue;
-   let score=start*(1+Math.hypot(dx,dy)/250);
-   if(choice&&score>=choice.score)continue;
-   // Keep the position fixed across a range of scales. A route next to
-   // the anchor may cross the far side of a label as the paper expands.
+  const preferred=s.num%3===0?-1:1;
+  for(const side of [preferred,-preferred]){
+   const b=box(s.lon,s.lat,rx,ry,-side*offset);
+   // At first only a miniature needs to fit. Once the full rectangle
+   // clears earlier sites it is safe to expand to its final size.
+   const miniature=box(s.lon,s.lat,rx*initialSize,ry*initialSize,b.dx*initialSize);
+   const start=layout.clearFrom(miniature,5),expand=layout.clearFrom(b,5);
+   let score=start;
+   // Penalise routes under the oval. Roads below the building will
+   // be masked on either side.
    for(let z=Math.max(start,district);z<maxScale;z*=1.2){
-    const lon=s.lon+dx/(z*east),lat=s.lat-dy/z;
-    if(clearPasses(lon,lat,rx-4,rx-4,ry-4,ry-4,z,z)>z)score+=start*(z<close ? .65 : .14);
-    if(choice&&score>=choice.score)break
+    const lon=s.lon-side*(art/2+offset)/(z*east);
+    if(clearPasses(lon,s.lat,offset,offset,ry,ry,z,z)>z)score+=start*(z<close ? .65 : .14)
    }
-   if(!choice||score<choice.score)choice={b,start,score};
-   if(score===5)break
+   if(!choice||score<choice.score)choice={s,b,size,art,side,start,expand,score}
   }
-  const {b,start}=choice||{b:box(s.lon,s.lat,rx,ry),start:maxScale};
-  const side=Math.sign(b.dx)||(s.num%3===0?-1:1);
-  if(start<maxScale)layout.reserve(b,start);
-  pins.push({s,b,size,art,side,start})
+  layout.reserve(choice.b,choice.start);
+  pins.push(choice)
  }
  // Dots may precede a full cartouche, but must not displace one.
  for(const pin of pins){
@@ -170,14 +163,16 @@ function planNames(order,small,controls){
 
 // Keep the dot through the handover. Its own arrival can still be
 // underway when the cartouche starts to appear.
-function inscription(z,{start,dot}){
+function inscription(z,{start,dot,expand}){
  const alpha=reveal(z,Math.min(start,dot));
- const full=dot<start?reveal(z,start):1;
- return {alpha,full}
+ const full=dot<start?reveal(z,start,.26):1;
+ // Growth follows the paper, so reversing a zoom retraces every size.
+ const size=initialSize+(1-initialSize)*reveal(z,expand,.52);
+ return {alpha,full,size}
 }
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
 // Beyond district scale, let the smaller buildings resolve without
-// moving the ends of long leaders too fast. Reserve 140 px for
+// overwhelming the other inscriptions. Reserve 140 px for
 // controls and clearance around the tallest cartouche (160 px).
 function nameScale(scale){
  const ratio=scale/3200;

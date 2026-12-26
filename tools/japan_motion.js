@@ -1,5 +1,24 @@
-()=>{
+async()=>{
  const original=hill,origin=camera;
+ // Exercise the actual animation, including a second step before the
+ // first has finished. The same ground point must stay under the cursor.
+ const shortcut=view;
+ const x=w*.67,y=h*.34;
+ const lon=origin.lon+(x-w/2)/(east*origin.scale),lat=origin.lat-(y-h/2)/origin.scale;
+ let intermediate=0;
+ const target=Math.min(maxScale,origin.scale*zoomStep**2);
+ stepZoom(zoomStep,x,y);
+ stepZoom(zoomStep,x,y);
+ while(motion){
+  await new Promise(requestAnimationFrame);
+  const [u,v]=project(lon,lat);
+  if(Math.hypot(x-u,y-v)>.1)throw Error('Zoom drifted from pointer');
+  if(camera.scale>origin.scale&&camera.scale<target)intermediate++
+ }
+ if(Math.abs(camera.scale-target)>.001)throw Error('Lost zoom step');
+ if(!reduceMotion.matches&&target>origin.scale&&!intermediate)throw Error('Zoom jumped');
+ position(origin,shortcut);
+ paint();
  // Compare the finished brush marks against both edges of the inked
  // routes. A gap of two CSS pixels keeps even the pine tips clear.
  function checkPasses(){
@@ -77,6 +96,13 @@
     mask.clearRect(0,0,w,h);
     for(const {s} of markers){
      const image=s.button.firstChild,r=image.getBoundingClientRect();
+     // Check the painted centre of the building, not the centre of
+     // the button, which includes the cartouche on one side.
+     const pin=plan.pins.find(p=>p.s===s);
+     const {offset,width}=dimensions(s,pin.size,pin.art);
+     const shift=image===s.dot?0:pin.side*offset*r.width/width;
+     const [x,y]=project(s.lon,s.lat);
+     if(Math.hypot(r.x-left+r.width/2+shift-x,r.y-top+r.height/2-y)>.5)throw Error('Moved building '+s.name);
      if(+s.button.style.opacity<.15)continue;
      mask.drawImage(image,r.x-left,r.y-top,r.width,r.height);
      impressions++
@@ -124,10 +150,11 @@
    mark('boat '+boat.drawing,boatInk(z,boat.start),0,0,boat.width*growth)
   }
   for(const pin of plan.pins){
-   const {alpha,full}=inscription(z,pin),id=pin.s.num,b=pin.b;
+   const {alpha,full,size}=inscription(z,pin),id=pin.s.num,b=pin.b;
    mark.symbol(id,'dot',alpha,0,0,22,1-full);
-   mark.symbol(id,'cartouche',alpha,0,0,b.rx*2*growth,full);
-   mark('leader '+id,alpha*full,b.dx*growth,b.dy*growth)
+   const offset=dimensions(pin.s,pin.size,pin.art).offset;
+   const scale=growth*size;
+   mark.symbol(id,'cartouche',alpha,(b.dx+pin.side*offset)*scale,0,b.rx*2*scale,full)
   }
   const g=reliefScale(k);
   for(const [i,r] of hills.entries()){
@@ -136,5 +163,5 @@
   }
  });
  if(!sweep.blendSamples)throw Error('No changes of form during zoom');
- return {checks,impressions,...passes,...sweep}
+ return {checks,intermediate,impressions,...passes,...sweep}
 }
