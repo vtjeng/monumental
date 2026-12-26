@@ -297,7 +297,7 @@ shown = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.complete_outlets(out[1],out[6],shown,fixed)
 anchors = survey.chart_points(sites)
 water_edges.refine_banks(root,out[6],bank_islands,road_lines+drawing,
-                         anchors[0],fixed,'--cached-alternatives' in sys.argv,reaches_drawn)
+                         anchors[0],fixed,'--cached-alternatives' in sys.argv,reaches_drawn,scales[6])
 # Independent rounding of a common mouth can leave the coastal vertex
 # one grid step away. Keep the pen from rounding off that contact.
 near_tips = {(x+dx,y+dy) for x,y in survey.endpoints(shown)

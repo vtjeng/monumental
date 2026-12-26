@@ -168,6 +168,19 @@ class WaterEdges(unittest.TestCase):
             water_edges.reconnect_banks(None,rings,rivers,pending,set())
             self.assertEqual(rivers[0][-1],rivers[1][0])
             self.assertIn(rivers[1][-1],rings[0])
+        # The last stretch may occupy a separate survey record.
+        with patch('big_rivers.windows',return_value={}), \
+             patch('big_rivers.network',return_value=[course]):
+            for fork in (False,True):
+                last = [(0,0),(-1000,0)]
+                rivers = [inlet[:2]+[last[-1]],last.copy()]
+                if fork:
+                    rivers.append([last[-1],(-900,500)])
+                rings = [earlier.copy()]
+                pending = {0:(sections.grid(revised.exterior),revised,{(0,0)})}
+                water_edges.reconnect_banks(None,rings,rivers,pending,set())
+                self.assertEqual(rivers[0][-1],rivers[1][-1])
+                self.assertEqual(rivers[1][0][0],0 if fork else 500)
         crossing = LineString([(-.015,.04),(-.015,0),(.006,-.03)])
         for sources,extra in [([],[]),([crossing],[]),([course,rival],[]),
                               ([course],[[(0,0),(0,500)]]),
@@ -237,3 +250,43 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(draw(Polygon(),banks=[moved],towns=[Point(.003,0)]),sections.polygon(original))
         split = moved.difference(box(.0022,-.006,.0038,.006))
         self.assertEqual(draw(Polygon(),banks=[split]),sections.polygon(original))
+
+    def test_side_contact_cannot_leave_the_old_tip_as_a_spur(self):
+        # The survey crosses the east bank twice, leaving the southern
+        # end of the old river intact if we take that pair of crossings.
+        old = box(-.001,.04,.001,.20)
+        side = box(0,.078,.003,.082)
+        cuts = water_edges.outer_banks(old,side,Point(0,0).buffer(.10))
+        self.assertEqual(list(cuts),[])
+
+    def test_join_fragments_only_where_one_survey_spans_both_pairs_of_banks(self):
+        # Two fragments touch at the road. Farther north a third piece
+        # resumes after a gap. The surveyed river bypasses the road.
+        south = Polygon([(0,0),(-.001,-.01),(-.001,-.2),(.001,-.2),(.001,-.01)])
+        middle = Polygon([(0,0),(-.001,.01),(-.001,.025),(.001,.025),(.001,.01)])
+        north = box(-.001,.04,.001,.2)
+        road = LineString([(0,-.02),(0,.02)])
+        # Both pairs of banks cross where the surveyed channel narrows.
+        side = [(.0005,-.11),(.0015,-.06),(.0015,-.04),(.005,-.025),
+                (.005,.03),(.0015,.05),(.0015,.06),(.0005,.11)]
+        other = [(-x,y) if x<.005 else (.003,y) for x,y in side]
+        source = Polygon(side+other[::-1])
+        def draw(banks,towns=()):
+            rings = [sections.grid(p.exterior) for p in (middle,north,south)]
+            scales = [90,40,35]
+            with patch('big_rivers.banks',return_value=STRtree(banks)), \
+                 patch.object(survey,'radar_tiles',return_value=[]), \
+                 patch.object(water_edges,'masks',return_value=(None,Polygon())):
+                water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(),False,
+                                         scales=scales)
+            return list(map(sections.polygon,rings)),scales
+
+        for survey_body in (source,source.reverse()):
+            (joined,),scales = draw([survey_body])
+            self.assertEqual(scales,[35])
+            self.assertTrue(joined.is_valid and joined.disjoint(road))
+            for y in (-.19,.19):
+                self.assertTrue(joined.contains(Point(0,y)))
+        self.assertEqual(len(draw([source],[Point(.004,0)])[0]),3)
+        self.assertEqual(len(draw([source,source])[0]),3)
+        self.assertEqual(len(draw([source.intersection(box(-1,-1,1,.035))])[0]),3)

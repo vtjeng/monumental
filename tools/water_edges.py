@@ -1,6 +1,6 @@
 """Compare route crossings with surveyed coasts, lake margins and riverbanks."""
 from functools import lru_cache
-from itertools import permutations
+from itertools import combinations, permutations, product
 from math import dist, isclose
 
 from shapely import (LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge,
@@ -134,6 +134,10 @@ def water_bodies(rings, islands):
         yield Polygon(sections.polygon(ring).exterior,holes)
 
 
+def island_paths(body):
+    return [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
+
+
 def along_river(folder, body, roads, banks, land, pins, cached):
     """Find one dry road repeatedly crossing the same misplaced river."""
     for j in roads.query(body,predicate='intersects'):
@@ -174,7 +178,121 @@ def along_river(folder, body, roads, banks, land, pins, cached):
             return ring,new
 
 
-def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=()):
+def outer_banks(body, source, zone):
+    """Keep the far end of a river where both surveys span its full width."""
+    old,new = body.exterior,source.exterior
+    if old.is_ccw!=new.is_ccw:
+        old = old.reverse()
+    points = [p for p in get_parts(old.intersection(new)) if isinstance(p,Point) and zone.contains(p)]
+    centre = zone.centroid
+    for p,q in permutations(points,2):
+        if p.distance(q)>.005:
+            continue
+        a,b = old.project(p),old.project(q)
+        if (b-a)%old.length<old.length/2:
+            continue
+        # Opposite banks. A cut across a meander can contain dry land.
+        chord = LineString([p,q])
+        if max(chord.difference(poly).length for poly in (body,source))>1e-8:
+            continue
+        arc = (substring(old,a,b) if a<b else
+               LineString([*substring(old,a,old.length).coords[:-1],*substring(old,0,b).coords]))
+        # A cut along one side can leave the entire broken end as a spur.
+        if arc.distance(centre)<=body.distance(centre):
+            continue
+        u,v = new.project(p),new.project(q)
+        yield u,v if u<v else v+new.length,arc
+
+
+def continuous_banks(pieces, source, zone, gaps, pins, land, roads):
+    # Keep the two distant ends of the old drawing. Only the intervening
+    # reach comes from the new survey, including any river islands.
+    source = source.simplify(.00006)
+    ends = [body for body in pieces if not zone.covers(body)]
+    if len(ends)!=2 or any(body.interiors for body in pieces):
+        return
+    before = union_all(pieces)
+    options = []
+    for cuts in product(*(outer_banks(body,source,zone) for body in ends)):
+        coords = sections.join(source.exterior,cuts)
+        if not coords:
+            continue
+        ring = list(map(sections.vertex,coords))
+        if not pins.issubset(ring):
+            continue
+        shell = sections.polygon(ring)
+        if not shell.is_valid:
+            continue
+        holes = [sections.polygon(sections.grid(h)).exterior for h in source.interiors
+                 if zone.contains(h) and shell.contains(Polygon(h))]
+        new = Polygon(shell.exterior,holes)
+        if not new.is_valid or any(g.intersection(new).length>.002 for g in gaps):
+            continue
+        delta = new.symmetric_difference(before)
+        if not zone.covers(delta) or new.hausdorff_distance(before)>.01:
+            continue
+        added = new.difference(before)
+        if len(land.query(added,predicate='intersects')) or dry_length(added,source,roads)>.0005:
+            continue
+        options.append((new.symmetric_difference(source).intersection(zone).area,ring,new))
+    if options:
+        return min(options,key=lambda o:o[0])[1:]
+
+
+def join_fragments(folder, rings, scales, islands, gaps, banks, roads, land, fixed, rivers):
+    """Find crossings on both sides of a break in the same channel."""
+    removed = set()
+    for i,j in combinations(gaps,2):
+        if i in removed or j in removed:
+            continue
+        shared = set(rings[i]).intersection(rings[j])
+        if len(shared)!=1:
+            continue
+        tip, = shared
+        point = Point(tip[0]/1e5,tip[1]/1e5)
+        zone = point.buffer(.10)
+        bodies = list(water_bodies(rings,islands))
+        group = [k for k,b in enumerate(bodies) if zone.intersects(b)]
+        pieces = [bodies[k] for k in group]
+        # Never absorb a nearby pond or replace a third local channel.
+        if (removed.intersection(group) or not all(p.is_valid for p in pieces)
+                or any(zone.covers(bodies[k]) for k in group if k not in (i,j))):
+            continue
+        ends = survey.endpoints(rivers)
+        pins = (fixed | ends.keys()) & set().union(*(rings[k] for k in group))
+        matches = []
+        for n in banks.query(point,predicate='dwithin',distance=.01):
+            plan = continuous_banks(pieces,banks.geometries[n],zone,gaps[i]+gaps[j],
+                                    pins-{tip},land,roads)
+            if plan:
+                matches.append(plan)
+        if len(matches)!=1:
+            continue
+        ring,new = matches[0]
+        lost = pins.difference(ring)
+        if lost and (tip in fixed or tip not in ends):
+            continue
+        added = new.difference(union_all(pieces))
+        streams = STRtree([LineString([(x/1e5,y/1e5) for x,y in q]) for q in rivers])
+        if any(tip not in (rivers[k][0],rivers[k][-1])
+               for k in streams.query(added,predicate='intersects')):
+            continue
+        if lost and not reconnect_banks(folder,rings,rivers,{i:(ring,new,lost)},fixed):
+            continue
+        rings[i] = ring
+        scales[i] = min(scales[k] for k in group)
+        islands[i] = island_paths(new)
+        removed.update(set(group)-{i})
+    if removed:
+        keep = [k for k in range(len(rings)) if k not in removed]
+        scales[:] = [scales[k] for k in keep]
+        rings[:] = [rings[k] for k in keep]
+        moved = {j:islands[k] for j,k in enumerate(keep) if k in islands}
+        islands.clear()
+        islands.update(moved)
+
+
+def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(), scales=None):
     """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
     missing = set()
@@ -241,7 +359,11 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=())
         if best:
             pending[i] = (*best,pins.difference(best[0]))
     for i,body in reconnect_banks(folder,rings,rivers,pending,fixed).items():
-        islands[i] = [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
+        islands[i] = island_paths(body)
+    if scales is not None:
+        gaps = {i:parts for i,b in enumerate(water_bodies(rings,islands))
+                if b.is_valid and (parts:=crossings(b))}
+        join_fragments(folder,rings,scales,islands,gaps,banks,roads,land,fixed,rivers)
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 
@@ -272,7 +394,16 @@ def inlet_edits(ring, body, lost, rivers, ends, lines, network, fixed, added):
             remaining.remove(other)
             stub = branch,at
 
+        # A survey can split the approach just before it reaches the
+        # bank. Trace through a degree-two join, keeping both records.
+        join = q[-1-end]
+        split = not stub and len(q)==2 and dist(*q)<2000 and len(ends[join])==2
+        if split:
+            stub = q,-1-end
+            (q,end), = [(line,k) for line,k in ends[join] if line is not q]
         old = q if end else q[::-1]
+        if split:
+            old = old+[tip]
         line = LineString([(x/1e5,y/1e5) for x,y in old])
         change = big_rivers.inland_course(line,network,body)
         if not change:
@@ -298,6 +429,8 @@ def inlet_edits(ring, body, lost, rivers, ends, lines, network, fixed, added):
             return
         tails.append(paths[1])
         if stub:
+            if len(updated)<3:
+                return
             branch,at = stub
             edits.append((branch,updated[-2:][::-1] if at else updated[-2:]))
             updated.pop()
