@@ -1,10 +1,8 @@
 """Recover terminal roads to islands from numbered, bridged highways."""
-from collections import defaultdict
-
-from shapely import (LineString, MultiLineString, Point, STRtree, get_parts,
-                     line_merge, union_all)
+from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
 from shapely.ops import substring
 
+import coastal_roads
 import openstreetmap
 import survey
 import transport
@@ -15,21 +13,9 @@ def crossings(folder, island):
     bounds = ','.join(f'{p:.2f}' for p in (y,x,v,u))
     ways = openstreetmap.fetch(folder,'highway',
                          f'way["highway"~"^(motorway|trunk|primary|secondary)$"]({bounds});')
-    roads,bridges = defaultdict(list),defaultdict(list)
-    for way in ways:
-        tags = way['tags']
-        ref = tags.get('ref')
-        if not ref:
-            continue
-        line = LineString([(p['lon'],p['lat']) for p in way['geometry']])
-        roads[ref].append(line)
-        if tags.get('bridge','no')!='no':
-            bridges[ref].append(line)
-    for ref,parts in bridges.items():
-        for road in get_parts(line_merge(MultiLineString(roads[ref]))):
-            for bridge in get_parts(line_merge(MultiLineString(parts))):
-                if bridge.length>.005 and road.covers(bridge) and island.intersects(bridge):
-                    yield road,bridge
+    for road,bridge in coastal_roads.bridged_routes(ways,'ref',.005):
+        if island.intersects(bridge):
+            yield road,bridge
 
 
 def retrace(old, island, sea, options, paths, index):

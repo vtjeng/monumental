@@ -39,3 +39,12 @@ def window(folder, x, y):
 
 def water(folder, reach):
     return window(folder,round(reach.centroid.x,2),round(reach.centroid.y,2))
+
+
+def along(folder, reach):
+    # Adjacent windows overlap, leaving room to check both approaches.
+    x,y,u,v = reach.bounds
+    tiles = [window(folder,round(i*.05,2),round(j*.05,2))
+             for i in range(round(x*20),round(u*20)+1)
+             for j in range(round(y*20),round(v*20)+1)]
+    return union_all([a for a,_ in tiles]),union_all([b for _,b in tiles])

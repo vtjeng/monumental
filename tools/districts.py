@@ -68,6 +68,7 @@ def towns(path):
 def roads(path):
     import shapefile
     from shapely import LineString, MultiLineString
+    import coastal_roads
     import island_roads
     import survey
     from roads import connected_ranks
@@ -80,13 +81,15 @@ def roads(path):
             line = LineString(feature.shape.points).simplify(.0006,preserve_topology=False)
             lines.append(LineString([(round(x,4),round(y,4)) for x,y in line.coords]))
             ranks.append(0 if kind=='Major Highway' else 1 if kind=='Road' else 2)
-    # Use the plate only to locate coastal ends. Radar determines
-    # whether the road ends beyond a separate island.
+    # Locate candidate crossings on the original plate. Use independent
+    # water surveys to distinguish bridges from displaced approaches.
     geo = json.loads((out/'geography.js').read_text().split('=',1)[1].strip().rstrip(';'))
     def edges(key):
         return MultiLineString([[(x/1000,y/1000) for x,y in path]
                                 for path in survey.plate_paths(geo[key])])
-    island_roads.restore(Path(path).parent,lines,edges('coast'),edges('india'))
+    coast,home = edges('coast'),edges('india')
+    island_roads.restore(Path(path).parent,lines,coast,home)
+    coastal_roads.restore(Path(path).parent,lines,coast,home)
     for rank,line in zip(connected_ranks(lines,ranks),lines):
         yield [rank,[v for point in line.coords for v in point]]
 

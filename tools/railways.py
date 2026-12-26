@@ -3,7 +3,6 @@ from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_p
                      line_merge, union_all)
 from shapely.ops import substring
 
-import coastal_sections as sections
 import openstreetmap
 import survey
 import transport
@@ -93,24 +92,9 @@ def restore(lines, network, sea, stations=None):
             if change:
                 edits.append(change)
 
-        # Parallel tracks can support the same drawing. If the surveyed
-        # alternatives diverge on an overlapping reach, leave it for review.
-        patches = []
-        for a,b,new in sorted(edits,key=lambda e:e[:2]):
-            if any(x<b and y>a and new.hausdorff_distance(other)>.001
-                   for x,y,other in edits):
-                continue
-            if patches and a<patches[-1][1]:
-                continue
-            before = substring(old,a,b)
-            if any(k!=i for p in (before,new)
-                   for k in paths.query(p,predicate='dwithin',distance=.001)):
-                continue
-            patches.append((a,b,new))
-        if patches:
-            revised = LineString(sections.join(old,patches))
-            if revised.is_simple:
-                result[i] = revised
+        revised = transport.revise(old,edits,paths,i)
+        if revised:
+            result[i] = revised
     return result
 
 
