@@ -16,7 +16,7 @@
     const scale=Math.max(base,Math.min(maxScale,fitted(width,height)*factor));
     camera={lon,lat,scale};
     clear();
-    c.save();drawRidges(scale);c.restore();
+    c.save();drawRidges(scale,c);drawVillages(scale,c);c.restore();
     const relief=pixels();
     for(const [name,lines,breadth] of [['roads',roads,roadWidth(scale)*1.8],['rivers',rivers,riverWidth(scale)+1.2]]){
      clear();stroke(pathOf(lines,0),'white',breadth+4);
@@ -27,10 +27,38 @@
    }
   }
   c.restore();camera=origin;hill=original;
-  if(!hills||hits.roads||hits.rivers)throw Error('Mountain clearance '+JSON.stringify({hits,hills}));
+  if(!hills||hits.roads||hits.rivers)throw Error('Ridge and village clearance '+JSON.stringify({hits,hills}));
   return {viewsChecked,hills}
  }
  const passes=checkPasses();
+ // Read actual button images and positions, including partially faded
+ // cartouches. Compare their ink to the landscape layer beneath.
+ function checkBuildings(){
+  const {x:left,y:top}=frame.getBoundingClientRect();
+  const mask=surface(canvas.width,canvas.height);
+  mask.setTransform(c.getTransform());
+  let impressions=0,overlap=0;
+  for(const [lon,lat,width,height] of Object.values(views)){
+   for(const factor of [1,1.5,3]){
+    camera={lon,lat,scale:Math.min(maxScale,fitted(width,height)*factor)};
+    paint();
+    mask.clearRect(0,0,w,h);
+    for(const {s} of markers){
+     const image=s.button.firstChild,r=image.getBoundingClientRect();
+     if(+s.button.style.opacity<.15)continue;
+     mask.drawImage(image,r.x-left,r.y-top,r.width,r.height);
+     impressions++
+    }
+    const marks=mask.getImageData(0,0,canvas.width,canvas.height).data;
+    const lines=mapInk.getImageData(0,0,canvas.width,canvas.height).data;
+    for(let i=3;i<marks.length;i+=4)if(marks[i]>16&&lines[i]>3)overlap++
+   }
+  }
+  camera=origin;
+  if(!impressions||overlap)throw Error('Buildings and cartouches '+JSON.stringify({impressions,overlap}));
+  return impressions
+ }
+ const impressions=checkBuildings();
  // Pan the actual sheet, including the viewport buckets. An interior
  // feature should move exactly as far as the paper underneath it.
  let current;
@@ -69,5 +97,5 @@
   }
  });
  if(!sweep.blendSamples)throw Error('No changes of form during zoom');
- return {checks,...passes,...sweep}
+ return {checks,impressions,...passes,...sweep}
 }

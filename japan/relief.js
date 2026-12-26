@@ -2,7 +2,7 @@
 // Tōkaidō bunken ezu, Kyoto University RB00011798, sheets 27–28.
 // Each skyline has its own shoulders. The shorter strokes stop against
 // the next spur and the dots follow the crest, leaving the foot blank.
-function hill(x,y,width,height,seed,growth){
+function hill(x,y,width,height,seed,growth,c){
  const random=brush(seed);
  // Scale the finished profile. Resampling its pen strokes on every
  // zoom would change the random sequence, even moving whole trees.

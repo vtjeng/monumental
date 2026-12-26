@@ -90,6 +90,23 @@ function dimensions(site,size,art){
  const height=Math.ceil(Math.max(tall,art*crops[site.symbol][3]/crops[site.symbol][2])+9);
  return {tall,wide,width,height}
 }
+// Reserve a strip of paper under the stamp. Trace the outside of the
+// painted rows so a road cannot show between columns or through a gate.
+function stampOutline({data,width,height}){
+ const outline=new Path2D(),right=[];
+ for(let y=0;y<height;y++){
+  let a=0,b=width-1;
+  const row=y*width;
+  while(a<width&&data[(row+a)*4+3]<8)a++;
+  if(a===width)continue;
+  while(b>a&&data[(row+b)*4+3]<8)b--;
+  outline.lineTo((a-width/2)/3,(y-height/2)/3);
+  right.push([(b+1-width/2)/3,(y-height/2)/3])
+ }
+ for(const pt of right.reverse())outline.lineTo(...pt);
+ outline.closePath();
+ return outline
+}
 function stamp(site,size,art,side){
  const key=[size,art,side].join('/');
  if(site.impression?.key===key)return site.impression;
@@ -106,7 +123,7 @@ function stamp(site,size,art,side){
  for(let i=3;i<d.length;i+=4)if(d[i])d[i]*=.78+.22*rand();
  pen.putImageData(image,0,0);
  Object.assign(pen.canvas.style,{width:width+'px',height:height+'px'});
- return site.impression={key,width,height,canvas:pen.canvas}
+ return site.impression={key,width,height,canvas:pen.canvas,outline:stampOutline(image)}
 }
 function dotStamp(site){
  if(!site.dot){
@@ -118,7 +135,7 @@ function dotStamp(site){
  return site.dot
 }
 
-function village(x,y,seed,scale){
+function village(x,y,seed,scale,c){
  const random=brush(seed);
  c.save();c.translate(x,y);c.scale(scale,scale);
  c.strokeStyle='#49352cb0';c.lineWidth=.69;

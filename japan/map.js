@@ -73,20 +73,20 @@ function pathOf(lines,minSize,closed=false){
  }
  return path
 }
-function stroke(path,colour,width){
- c.lineWidth=width;c.strokeStyle=colour;c.stroke(path)
+function stroke(path,colour,width,pen=c){
+ pen.lineWidth=width;pen.strokeStyle=colour;pen.stroke(path)
 }
 function riverWidth(k){return Math.min(11,Math.sqrt(k/320)+.3)}
 function roadWidth(k){return Math.max(.68,Math.min(6,Math.sqrt(k/285)))}
-function drawRidges(k){
+function drawRidges(k,pen){
  const growth=reliefScale(k);
  for(const {lon,lat,size,height,seed,start,clearance} of ridges()){
   const alpha=reveal(k/growth,start,.32);
   if(!alpha)continue;
   const [x,y]=project(lon,lat);
   if(!inside(x,y,100))continue;
-  c.globalAlpha=.88*alpha;
-  hill(x,y,size,height,seed,ridgeScale(k,clearance))
+  pen.globalAlpha=.88*alpha;
+  hill(x,y,size,height,seed,ridgeScale(k,clearance),pen)
  }
 }
 function landscape(){
@@ -104,44 +104,69 @@ function landscape(){
   stroke(line,'#475546a0',1.15);
   stroke(line,'#38311fc0',.52)
  }
- const streams=pathOf(rivers,0);
  const dry=new Path2D(water);
  dry.rect(0,0,w,h);
- c.save();c.clip(land,'evenodd');c.clip(dry,'evenodd');
- drawRidges(k);
- c.restore();
- const breadth=riverWidth(k);
- c.save();
- const ink=Math.min(1,k/360);
- c.globalAlpha=ink*detailInk;
- if(detailInk)stroke(streams,'#3247416b',breadth+1.2);
- c.globalAlpha=ink;
- stroke(streams,'#3c4d44a1',breadth+.69);
- stroke(streams,'#a4bec7',breadth);
- c.globalAlpha=ink*detailInk;
- if(detailInk)stroke(streams,'#dce6eb69',breadth*.65);
- if(k>1100){
-  c.globalAlpha=reveal(k,1100);
-  c.setLineDash([3,8,6,9,1,5]);
-  stroke(streams,'#32495f94',.6);c.setLineDash([])
+ const pen=mapInk;
+ if(pen.canvas.width!==canvas.width||pen.canvas.height!==canvas.height){
+  pen.canvas.width=canvas.width;pen.canvas.height=canvas.height
  }
- c.restore();
+ pen.setTransform(c.getTransform());
+ pen.clearRect(0,0,w,h);
+ pen.lineCap=pen.lineJoin='round';
+ pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
+ drawRidges(k,pen);
+ drawVillages(k,pen);
+ pen.restore();
+ drawRoutes(k,detailInk,pen)
+}
+function drawVillages(k,pen){
+ if(k<=550)return;
+ for(const {lon,lat,seed,start} of hamlets()){
+  const [x,y]=project(lon,lat);
+  if(!inside(x,y,40))continue;
+  pen.globalAlpha=reveal(k,start,.25);
+  if(pen.globalAlpha)village(x,y,seed,Math.min(1.2,.46+k/12600),pen)
+ }
+}
+// Keep the pen work separate so a stamp can lift the ink beneath it
+// without erasing the paper, coastline or colour of the sea.
+const mapInk=surface(1,1);
+function drawRoutes(k,detailInk,pen){
+ const trace=(path,colour,width)=>stroke(path,colour,width,pen);
+ const streams=pathOf(rivers,0);
+ const breadth=riverWidth(k);
+ pen.save();
+ const ink=Math.min(1,k/360);
+ pen.globalAlpha=ink*detailInk;
+ if(detailInk)trace(streams,'#3247416b',breadth+1.2);
+ pen.globalAlpha=ink;
+ trace(streams,'#3c4d44a1',breadth+.69);
+ trace(streams,'#a4bec7',breadth);
+ pen.globalAlpha=ink*detailInk;
+ if(detailInk)trace(streams,'#dce6eb69',breadth*.65);
+ if(k>1100){
+  pen.globalAlpha=reveal(k,1100);
+  pen.setLineDash([3,8,6,9,1,5]);
+  trace(streams,'#32495f94',.6);pen.setLineDash([])
+ }
+ pen.restore();
  const ways=pathOf(roads,0);
  const width=roadWidth(k);
- stroke(ways,'#c181391f',width*1.8);
- stroke(ways,'#9353279c',width+Math.min(1.4,k/700));
- stroke(ways,'#edc77e',width);
- stroke(ways,'#fff3d836',width*.46);
- if(k>550){
-  c.save();c.clip(land,'evenodd');c.clip(dry,'evenodd');
-  for(const {lon,lat,seed,start} of hamlets()){
-   const [x,y]=project(lon,lat);
-   if(!inside(x,y,40))continue;
-   c.globalAlpha=reveal(k,start,.25);
-   if(c.globalAlpha)village(x,y,seed,Math.min(1.2,.46+k/12600))
-  }
-  c.restore()
- }
+ trace(ways,'#c181391f',width*1.8);
+ trace(ways,'#9353279c',width+Math.min(1.4,k/700));
+ trace(ways,'#edc77e',width);
+ trace(ways,'#fff3d836',width*.46);
+}
+const dotOutline=new Path2D();
+dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
+function reservePaper(outline,x,y,scale,opacity){
+ const pen=mapInk;
+ pen.save();pen.translate(x,y);pen.scale(scale,scale);
+ pen.globalCompositeOperation='destination-out';
+ pen.globalAlpha=smooth(opacity/.14);
+ pen.strokeStyle='#000';pen.lineWidth=6/scale;
+ pen.fill(outline);pen.stroke(outline);
+ pen.restore()
 }
 const towns=[
  [135.75,35.012,'京師'],[135.806,34.89,'宇治'],[135.83,34.68,'奈良'],[135.51,34.68,'大坂'],
@@ -159,12 +184,13 @@ function edgeInk(x,y,rx,ry,controls){
 let plan;
 function markSites(controls){
  const small=w<540||h<430;
- if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite){
+ if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite||
+    (focusSite&&(plan.w!==w||plan.h!==h))){
   const order=focusSite?[focusSite,...within.filter(s=>s!==focusSite)]:within;
-  plan={within,focus:focusSite,small,...planNames(order,small)}
+  plan={within,focus:focusSite,small,w,h,...planNames(order,small,controls)}
  }
  markers=[];
- const shown=new Set();
+ const shown=new Set(),leaders=[];
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
@@ -179,21 +205,25 @@ function markSites(controls){
   const point=alpha*(1-full)*edgeInk(x,y,11,11,controls);
   if(opacity+point<.01)continue;
   const el=s.button;
-  const image=opacity?stamp(s,size,art,side).canvas:dotStamp(s);
+  const drawing=opacity?stamp(s,size,art,side):null;
+  if(drawing)reservePaper(drawing.outline,X,Y,growth,opacity);
+  if(point)reservePaper(dotOutline,x,y,1,point);
+  const image=drawing?drawing.canvas:dotStamp(s);
   if(el.firstChild!==image)el.replaceChildren(image);
   const u=opacity?X:x,v=opacity?Y:y;
   el.style.transform='translate('+u+'px,'+v+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
   el.style.opacity=opacity||point;
-  if(opacity&&point){
-   c.save();c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22);c.restore()
-  }
   shown.add(s);el.hidden=false;
   markers.push({s,X:u,Y:v});
-  if(opacity&&(s===active||b.dx||b.dy)){
-   c.save();c.globalAlpha=opacity;
-   c.beginPath();c.moveTo(x,y);c.lineTo(X-side*art*growth/2,Y);c.strokeStyle='#6a351d99';c.lineWidth=.9;c.stroke();
-   c.fillStyle='#85331b';c.beginPath();c.arc(x,y,2.7,0,7);c.fill();c.restore()
-  }
+  if(opacity&&(point||s===active||b.dx||b.dy))leaders.push({s,x,y,X,Y,art,side,opacity,point})
+ }
+ c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
+ for(const {s,x,y,X,Y,art,side,opacity,point} of leaders){
+  c.save();c.globalAlpha=opacity;
+  c.beginPath();c.moveTo(x,y);c.lineTo(X-side*art*growth/2,Y);c.strokeStyle='#6a351d99';c.lineWidth=.9;c.stroke();
+  c.fillStyle='#85331b';c.beginPath();c.arc(x,y,2.7,0,7);c.fill();
+  if(point){c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)}
+  c.restore()
  }
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
