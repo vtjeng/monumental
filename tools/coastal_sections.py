@@ -152,7 +152,8 @@ def harbour_edge(line, national, land, water, roads, tips):
     return cuts and join(line,cuts)
 
 
-def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None):
+def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None,
+                 *, confirm=None):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey):
         start = bisect_right(distances,a+1e-10)
@@ -224,6 +225,8 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
                          for r in drawing.geometries[drawing.query(area,predicate='intersects')]]
                 if not gains or min(gains)<0 or max(gains)<=.0005:
                     continue
+            if confirm and not confirm(patch):
+                continue
             yield a,b,simple,patch
             break
 

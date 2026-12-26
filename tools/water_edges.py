@@ -141,6 +141,70 @@ def island_paths(body):
     return [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
 
 
+def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached):
+    """Revisit missing road approaches and places after the main shores are drawn."""
+    islands = list(map(sections.polygon,rings))
+    home = STRtree(islands)
+    chart = STRtree([*islands,*neighbours])
+    # Check short gaps near land. Both ties must lie on the same
+    # island, even for a road that continues across the channel.
+    targets = []
+    for p in sites:
+        if not len(chart.query(p,predicate='covered_by')) and len(home.query(p,predicate='dwithin',distance=.01)):
+            targets.append(p)
+    for road in roads:
+        if not len(home.query(road,predicate='intersects')) or len(home.query(road,predicate='within')):
+            continue
+        gap = road
+        for i in chart.query(road,predicate='intersects'):
+            gap = gap.difference(chart.geometries[i])
+        targets.extend(part for part in get_parts(gap) if .001<part.length<.05)
+    land = STRtree([p for p in targets if isinstance(p,Point)])
+    links = STRtree([p for p in targets if isinstance(p,LineString)])
+    protected = STRtree(barriers)
+    empty = STRtree([])
+    options = {}
+    for target in targets:
+        zone = target.buffer(.015)
+        names = tuple(survey.radar_tiles(folder,[zone],cached))
+        bounds,inland = masks(folder,names)
+        ground = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(inland)
+        if not ground.intersects(target):
+            continue
+        window,wet = worldcover.coverage(folder,zone)
+        frame = bounds.intersection(window)
+        dry = ground.intersection(frame).difference(wet)
+        # A sliver along a pixel edge can disappear when the pen
+        # rounds a bend. Look for support a full WorldCover pixel
+        # inland, including on a partially submerged approach.
+        if not dry.intersects(target):
+            continue
+        supported = target.intersection(dry.buffer(-.0001))
+        if supported.is_empty:
+            continue
+        source = STRtree([p.exterior for p in get_parts(dry)
+                          if isinstance(p,Polygon) and p.intersects(target)])
+
+        def confirmed(patch):
+            # Never adopt an edge clipped by a survey window, a new
+            # river crossing or a bend that fills a surveyed inlet.
+            if patch.exterior.is_ccw or not frame.contains_properly(patch):
+                return False
+            if not patch.intersects(supported) or len(protected.query(patch,predicate='intersects')):
+                return False
+            if patch.difference(dry).area>.1*patch.area:
+                return False
+            if isinstance(target,Point):
+                return patch.contains(target)
+            return target.intersection(patch).intersection(dry).length>.0005
+
+        for i in home.query(target,predicate='dwithin',distance=.01):
+            shore = islands[i].exterior
+            for a,b,arc,_ in sections.replacements(shore,source,land,empty,links,empty,confirm=confirmed):
+                options[i,a,b] = (i,arc,b-a)
+    return sections.refine(rings,neighbours,[options[k] for k in sorted(options)],fixed,STRtree(roads))
+
+
 def site_banks(folder, rings, islands, sites, barriers, fixed, cached):
     """Retrace a bank only where both surveys put a mapped site on land."""
     land = STRtree(sites)

@@ -328,11 +328,16 @@ for (group,index),(source,road) in road_sections.items():
 visible_rivers = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
 places = list(survey.chart_places(sites))
+settlements = [point for point,kind in places if kind in ('town','monument')]
+road_paths = river_gaps.drawing(out[3]+out[5]).geometries
+streams = river_gaps.drawing(out[2]+out[4]).geometries
+water_edges.dry_shores(root,out[1],list(map(survey.polygon,out[0])),settlements,road_paths,
+                       [*anchors[1].geometries,*streams,*inland.geometries],fixed,
+                       '--cached-alternatives' in sys.argv)
+land = STRtree(list(map(survey.polygon,out[1])))
 labels = [point for point,kind in places if kind=='lake']
 obstacles = [point for point,kind in places if kind not in ('lake','marsh')]
-strokes = [LineString([(x/100000,y/100000) for x,y in line])
-           for group in out[2:6] for line in group if len(line)>1]
-settlements = [point for point,kind in places if kind in ('town','monument')]
+strokes = [*road_paths,*streams]
 water_edges.site_banks(root,out[6],bank_islands,settlements,
                        [*strokes,*labels,*(p.boundary for p in land.geometries)],
                        fixed,'--cached-alternatives' in sys.argv)

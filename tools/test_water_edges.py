@@ -42,6 +42,33 @@ class Timing(unittest.TestCase):
 
 
 class WaterEdges(unittest.TestCase):
+    def test_retrace_only_the_dry_part_of_a_headland(self):
+        shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
+        town = Point(.5,.504)
+        road = LineString([(.48,.495),(.5,.505),(.52,.495)])
+        radar = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])
+        sea = box(0,.506,1,1)
+        def draw(sites=(),routes=(),water=sea,inland=Polygon(),blocked=(),frame=box(0,0,1,1)):
+            rings = [sections.grid(shore.exterior)]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,inland)), \
+                 patch('survey.tile',return_value=radar), \
+                 patch('worldcover.coverage',return_value=(frame,water)):
+                water_edges.dry_shores(None,rings,[],sites,routes,blocked,set(),True)
+            return sections.polygon(rings[0])
+        # Radar omits the bay north of the town. Stop at the observed sea.
+        revised = draw([town])
+        self.assertTrue(revised.contains(town))
+        self.assertFalse(revised.contains(Point(.5,.508)))
+        self.assertTrue(draw(routes=[road]).covers(road))
+        self.assertEqual(draw(),shore)
+        self.assertEqual(draw([town],blocked=[LineString([(.49,.502),(.49,.51)])]),shore)
+        self.assertEqual(draw([town],water=box(0,.501,1,1)),shore)
+        # The marker is dry by only half a WorldCover pixel.
+        self.assertEqual(draw([town],water=box(0,.50405,1,1)),shore)
+        self.assertEqual(draw([town],inland=box(0,.501,1,1)),shore)
+        self.assertEqual(draw([town],frame=box(.48,0,.52,1)),shore)
+
     def test_restore_dry_village_bank_without_moving_outlets(self):
         # The plate extends this lake 200 metres beyond both surveys.
         lake = Polygon([(.1,.1),(.2,.1),(.2,.2),(.15,.2),(.1,.2)])
