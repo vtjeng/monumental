@@ -1,4 +1,5 @@
 """Check village samples and apply reviewed GeoNames positions."""
+from math import dist
 import re
 
 from shapely import Point, STRtree, get_parts, set_precision, union_all
@@ -10,37 +11,38 @@ import worldcover
 
 
 def radar_water(folder, sites):
-    lakes,sea = [],[]
+    lakes,open_water = [],[]
     for name in survey.tiles(folder,survey.radar_cells(sites),False):
         lakes.extend(get_parts(survey.tile(folder,name,'BH080')))
+        open_water.extend(get_parts(survey.tile(folder,name,'BH140')))
         # survey.tile returns the land left after subtracting the sea.
         coast = survey.tile(folder,name,'BA040')
-        sea.extend(get_parts(survey.tile_bounds(name).difference(coast)))
-    return lakes,sea
+        open_water.extend(get_parts(survey.tile_bounds(name).difference(coast)))
+    return lakes,open_water
 
 
 class WaterSurvey:
     def __init__(self, folder, sites):
         folder.mkdir(exist_ok=True)
         self.folder = folder
-        lakes,sea = radar_water(folder,sites)
+        lakes,open_water = radar_water(folder,sites)
         self.lakes = STRtree(lakes)
-        self.sea = STRtree(sea)
+        self.open_water = STRtree(open_water)
 
     def submerged(self, x, y):
         point = Point(x,y)
-        offshore = len(self.sea.query(point,predicate='covered_by'))>0
-        radar = self.sea if offshore else self.lakes
-        if not offshore and not len(radar.query(point,predicate='covered_by')):
+        in_open_water = len(self.open_water.query(point,predicate='covered_by'))>0
+        radar = self.open_water if in_open_water else self.lakes
+        if not in_open_water and not len(radar.query(point,predicate='covered_by')):
             return False
         # Require roughly five WorldCover pixels of open water all
         # around the position, joining any neighbouring survey tiles.
         area = point.buffer(.0005)
         if not union_all(radar.geometries[radar.query(area)]).covers(area):
             return False
-        if offshore:
-            # Tidal flats can look like water in both snapshots. Require
-            # persistent water throughout the Landsat neighbourhood too.
+        if in_open_water:
+            # A tidal flat or a moving channel can look wet in both
+            # snapshots. Check the entire Landsat neighbourhood too.
             pixels = occurrence(self.folder,x,y)
             if len(pixels)!=25 or not all(90<=v<=100 for v in pixels):
                 return False
@@ -49,7 +51,7 @@ class WaterSurvey:
             return False
         if set_precision(water,1e-7).covers(area):
             return True
-        if offshore:
+        if in_open_water:
             return False
         # A seasonal reservoir can look dry in a single year. Accept
         # the radar evidence if every pixel in a five-by-five Landsat
@@ -59,7 +61,7 @@ class WaterSurvey:
 
     def dry(self, x, y):
         area = Point(x,y).buffer(.0005)
-        if any(len(layer.query(area,predicate='intersects')) for layer in (self.lakes,self.sea)):
+        if any(len(layer.query(area,predicate='intersects')) for layer in (self.lakes,self.open_water)):
             return False
         bounds,water = worldcover.coverage(self.folder,area)
         return set_precision(bounds,1e-7).covers(area) and water.disjoint(area)
@@ -110,14 +112,22 @@ def replacement(town, candidates, regional):
         return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and compact_name(other)==compact_name(name)}
 
     local,official = matches(candidates),matches(regional)
-    # A cluster of survey markers can describe one village. Use the
-    # unique mapped centre only when every other source is within 1 km.
     choices = local or official
-    if len(choices)!=1:
-        return
-    (u,v), = choices
-    if (u-x)**2+(v-y)**2<.04**2 and all((u-a)**2+(v-b)**2<.009**2 for a,b in official):
-        return u,v
+    radius,agreement = .04,.009
+    if len(choices)==1:
+        point, = choices
+        if dist(point,(x,y))<radius and all(dist(point,p)<agreement for p in official):
+            return point
+    elif not local and len(official)>=3:
+        # Several surveyed seats may describe the same settlement. Allow
+        # one more cluster width only if all markers agree within 1 km.
+        # Choose the most central actual marker, never an invented mean.
+        if any(dist(p,q)>=agreement for p in official for q in official):
+            return
+        ranked = sorted((sum(dist(p,q) for q in official),p) for p in official)
+        score,point = ranked[0]
+        if score<ranked[1][0] and dist(point,(x,y))<radius+agreement:
+            return point
 
 
 def check_positions(folder, samples, national_places=None):

@@ -52,13 +52,31 @@ class VillagePositions(unittest.TestCase):
         lake = box(.95,.1,1.05,.5)
         def tile(folder,name,code):
             bounds = settlements.survey.tile_bounds(name)
-            return lake.intersection(bounds) if code=='BH080' else bounds
+            return {'BH080':lake.intersection(bounds),'BH140':Polygon(),'BA040':bounds}[code]
         with patch('survey.tiles',return_value=['e000n00e','e001n00e']), \
              patch('survey.tile',tile), patch('openstreetmap.fetch',return_value=[]), \
              patch('worldcover.coverage',return_value=(box(0,0,2,1),lake)):
             sample = [(['Inland',1,.2],0),(['Dry',.2,.3],0)]
             self.assertEqual(settlements.check_positions(Path('.'),sample),[['Dry',.2,.3]])
             self.history.assert_not_called()
+
+    def test_river_replacement_requires_persistent_water_and_a_dry_destination(self):
+        bounds = box(0,0,1,1)
+        # An older river course can now be dry. Conversely, a point in
+        # a second channel is unsafe even when WorldCover sees sand.
+        river = box(.19,.1,.21,.9)
+        channels = river.union(box(.22,.1,.23,.9))
+        def tile(folder,name,code):
+            return {'BH080':Polygon(),'BH140':channels,'BA040':bounds}[code]
+        with patch('survey.tiles',return_value=['e000n00e']), \
+             patch('survey.tile',tile), patch('worldcover.coverage',return_value=(bounds,river)):
+            water = settlements.WaterSurvey(Path('.'),[Point(.2,.2)])
+            self.history.return_value = [99]*25
+            self.assertTrue(water.submerged(.2,.2))
+            self.assertFalse(water.dry(.225,.2))
+            self.assertFalse(water.submerged(.225,.2))
+            self.history.return_value = [99]*24+[25]
+            self.assertFalse(water.submerged(.2,.2))
 
     def test_seasonal_reservoir_needs_consistent_long_term_water(self):
         lake = box(.2,.1,.5,.5)
@@ -151,6 +169,17 @@ class VillagePositions(unittest.TestCase):
             for uncertain in (55,255):
                 self.history.return_value = [99]*24+[uncertain]
                 self.assertFalse(survey.submerged(.3,.3))
+
+    def test_prefer_a_surveyed_centre_to_an_average_or_an_isolated_namesake(self):
+        # Just beyond the single-marker tolerance, three distinct points
+        # agree on one village. A repeated record adds no new evidence.
+        source = ['Crossing',.2,.2]
+        def find(*xs):
+            return settlements.replacement(source,[],[('Crossing',x,.2) for x in xs])
+        self.assertEqual(find(.242,.241,.244),(.242,.2))
+        self.assertIsNone(find(.242,.242,.244))
+        self.assertIsNone(find(.242,.241,.244,.23))
+        self.assertIsNone(find(.27,.271,.272))
 
     def test_check_national_survey_against_nearby_namesakes(self):
         source = ['North Bay',.2,.2]
