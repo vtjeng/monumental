@@ -16,6 +16,22 @@ def rings(*polygons):
 
 
 class Geography(unittest.TestCase):
+    def test_river_outside_land_even_when_it_has_an_outlet(self):
+        # The first stroke reaches an island after crossing open sea.
+        # A second ends offshore. Ignore a rounding nick and a lake.
+        land = [list(p.exterior.coords) for p in (box(0,0,1,1),box(1.01,0,2,1))]
+        data = dict(land=land,home=land,lakes=[list(box(.1,.2,.3,.7).exterior.coords)],
+                    rivers=[[(.2,.5),(1.5,.5)],[(.2,.3),(-.01,.3)],
+                            [(.2,.8),(-.0001,.8)],[(.2,.4),(.6,.4)]],
+                    routes={},issues=[])
+        geo.analyse(data)
+        span,end = data['issues']
+        self.assertEqual((span['kind'],end['kind']),('offshore span','offshore end'))
+        self.assertEqual(span['path'],[(1,.5),(1.01,.5)])
+        self.assertAlmostEqual(end['xy'][0],-.005)
+        self.assertNotIn('crossing',end)  # Never request bridge data for rivers.
+        self.assertIn('w001n00',geo.missing_tiles(data['issues'],{}))
+
     def test_clip_a_diagonal_at_the_actual_shore(self):
         # Subtracting the rounded land portion from the original line
         # can spuriously report the entire oblique segment as offshore.

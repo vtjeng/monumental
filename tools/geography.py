@@ -15,6 +15,7 @@ import shore
 import shapefile
 import survey
 
+WATER_SPANS = ('open water','inland water','offshore span','offshore end')
 RESULTS = Path('test-results')
 HERE = Path(__file__).parent
 
@@ -60,12 +61,12 @@ def mask(line,tree):
     return result
 
 
-def crossings(line,land,lakes):
+def crossings(line,land,lakes=None):
     # Clip against polygons directly. Subtracting a clipped copy of the
     # same line can leave long false gaps at floating-point intersections.
     ground = mask(line,land)
     sea = line.difference(ground) if not ground.covers(line) else LineString()
-    inland = line.intersection(mask(line,lakes))
+    inland = line.intersection(mask(line,lakes)) if lakes is not None else LineString()
     if not inland.is_empty:
         inland = inland.intersection(ground)
     for kind,wet in [('open water',sea),('inland water',inland)]:
@@ -124,6 +125,19 @@ def analyse(data):
     layers = {k:shapes(data[k]) for k in ('land','lakes','home')}
     layers['rivers'] = STRtree(list(map(LineString,data['rivers'])))
     water = STRtree([p.boundary for k in ('land','lakes') for p in layers[k].geometries])
+    # A river can pass the connectivity check while crossing open sea.
+    # Review the actual offshore part at full detail, including reaches
+    # that return to land before the final outlet.
+    for line in layers['rivers'].geometries:
+        if not len(layers['home'].query(line,predicate='intersects')):
+            continue
+        ends = line.coords[0],line.coords[-1]
+        for _,path in crossings(line,layers['land']):
+            size = round(length(path))
+            if size<50 or not len(layers['home'].query(LineString(path),predicate='dwithin',distance=.001)):
+                continue
+            kind = 'offshore end' if path[0] in ends or path[-1] in ends else 'offshore span'
+            data['issues'].append(dict(mode='rivers',kind=kind,metres=size,path=path,region='home'))
     for mode,paths in data['routes'].items():
         layers[mode] = STRtree(list(map(LineString,paths)))
         if mode not in ('roads','railways'):
@@ -146,7 +160,7 @@ def analyse(data):
         if 'metres' not in issue:
             issue['metres'] = round(length(issue['path']))
         path = issue['path']
-        if issue['kind'] in ('open water','inland water'):
+        if issue['kind'] in WATER_SPANS:
             issue['xy'] = LineString(path).interpolate(.5,normalized=True).coords[0]
         else:
             issue['xy'] = path[0]
@@ -159,7 +173,7 @@ def priority(issue):
         return 4
     if issue['mode']=='places' or kind in ('early','late'):
         return 3
-    if kind in ('open water','inland water') and issue['metres']>=1000:
+    if kind in WATER_SPANS and issue['metres']>=1000:
         return 2
     return 1
 
@@ -221,7 +235,7 @@ def water_tiles(folder):
 def missing_tiles(issues, tiles):
     shapes = [Point(r['xy']) if r['mode']=='places' else LineString(r['path'])
               for r in issues if r['mode']=='places' or
-              (r['region']=='home' and r['kind'] in ('open water','inland water'))]
+              (r['region']=='home' and r['kind'] in WATER_SPANS)]
     return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
@@ -230,7 +244,7 @@ def compare(issue,tiles,folder):
     # is authority to move a village, close a channel or invent a bridge.
     kind = issue['kind']
     anchor = issue['mode']=='places'
-    if not anchor and kind not in ('open water','inland water'):
+    if not anchor and kind not in WATER_SPANS:
         return
     shape = Point(issue['xy']) if anchor else LineString(issue['path'])
     names = [n for n,tile in tiles.items() if tile.intersects(shape)]
@@ -316,7 +330,7 @@ def panel(group,data,layers,refs,tiles,folder,towns):
                 issue['visible'][key] = trace(paths)
         if 'group' in issue:
             issue['focus'] = trace(layers['rivers'].geometries[issue['group']])
-        elif issue['kind'] in ('open water','inland water'):
+        elif issue['kind'] in WATER_SPANS:
             issue['focus'] = trace([LineString(issue['path'])])
         elif len(issue['path'])==2:
             issue['other'] = xy(*issue['path'][1])

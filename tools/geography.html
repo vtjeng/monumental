@@ -60,7 +60,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 <p>Compare the atlas paths at full detail with the locally cached surveys at the same scale. North is up. Red marks identify a question for review. Use the scale buttons to change the flagged layer while keeping the surrounding geography in view. The paths are redrawn for comparison, without the atlas lettering or decorative pen strokes.</p>
 <p>On the right, cream and blue show land and water from USGS/NGA SRTM Water Body Data (SWBD, 2000). Grey means no water tile is available. Other traces are labelled below each panel. These sources may also have supplied the map. Agreement alone cannot verify a location.</p>
 <p>Each area groups findings within 3 km of its first mark. Larger discrepancies, monument locations and changes during zoom get priority. The local view includes place anchors across the sheet, since a displaced place may fall beyond the drawn coast.</p>
-<p>Distances are approximate. A river length covers the highlighted group, which can extend beyond this view. Its marker indicates an end near other water, without assuming flow direction. For routes, a late connection shows the distance between its ends. The two marks indicate the ends of a possible or delayed connection. A crossing measures the path over drawn water. Only continuous spans of at least 100 m on a single road or railway stroke are listed. Separate strokes can describe the same crossing.</p>
+<p>Distances are approximate. For rivers without an outlet, the length covers the whole group and the marker indicates an end near other water. Offshore lengths cover only the highlighted portion beyond the coast. The review includes stretches of at least 50 m along the home coastline. For routes, a late connection shows the distance between its ends. The two marks indicate the ends of a possible or delayed connection. A crossing measures the path over drawn water. Only continuous spans of at least 100 m on a single road or railway stroke are listed. Separate strokes can describe the same crossing.</p>
 <p>In the CSV, metres refer to the same measurements. Zoom levels are relative to the opening view or in pixels per degree, as indicated. Source paths include Natural Earth, BIG Rupabumi Indonesia, Ditjen Bina Marga and the World Bank / ESMAP Indonesia Small Hydro GIS Database (CC BY 4.0), where available.</p>
 </details></header>
 <form id="filters">
@@ -79,6 +79,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 const cases=/*CASES*/;
 const $=id=>document.getElementById(id);
 const labels={
+ 'offshore span':'River crosses open sea','offshore end':'River end at sea',
  'open water':'Route over open water','inland water':'Route over inland water',
  'outside drawn land':'Place outside land','inside inland water':'Place in inland water',
  'marine feature on land':'Marine feature on land',early:'River appears before outlet',
@@ -101,6 +102,7 @@ function note(r,units){
     r.survey===expected?'Compare the surveyed boundary before changing the anchor.':'Check the name, coordinates and survey dates before redrawing the shore.';
   return m+' from the drawn edge. '+advice
  }
+ if(r.kind==='offshore end'||r.kind==='offshore span')return m+' of river beyond the coast. Compare the surveyed banks and river course before moving the shore or shortening the river.';
  if(r.kind==='early')return m+' of river visible at '+at+' without a visible outlet. Check when the receiving channel appears.';
  if(r.kind==='isolated')return m+' of river with no mapped outlet. Check for a missing reach, a true inland ending or clipping at the sheet edge.';
  if(r.kind==='late')return m+' between ends. Visible at '+at+', connected at '+Number(r.until.toFixed(2))+(units==='zoom'?'×':' '+units)+'. Check the connecting stroke’s reveal scale.';
