@@ -23,13 +23,13 @@ def polygon(ring):
     return Polygon([(x/100000,y/100000) for x,y in ring])
 
 
-def crossings(shore, survey):
+def crossings(shore, survey, *, attached=False):
     # Split in survey order. A path can be open at a river mouth or a
     # national border. Both ends of a candidate must meet this same coast.
     for j in sorted(survey.query(shore,predicate='intersects')):
         line = survey.geometries[j]
         # Avoid following a small offshore island back to the mainland.
-        if line.length<min(.4*shore.length,.25):
+        if not attached and line.length<min(.4*shore.length,.25):
             continue
         parts = list(get_parts(line.difference(shore)))
         if len(parts)<2:
@@ -55,10 +55,11 @@ def deep_inlet(arc, opening):
     return arc.length>=4*opening
 
 
-def stretches(shore, survey):
-    # Reject detours into another arm of a bay.
-    for a,b,arc in crossings(shore,survey):
-        if .0001<b-a<3*arc.length and not deep_inlet(arc,b-a):
+def stretches(shore, survey, *, attached=False):
+    # A trip around a spit can resemble a detour into a different bay.
+    # Accept the long way round only with evidence of a dry connection.
+    for a,b,arc in crossings(shore,survey,attached=attached):
+        if .0001<b-a<3*arc.length and (attached or not deep_inlet(arc,b-a)):
             yield a,b,arc
 
 
@@ -157,9 +158,9 @@ def harbour_edge(line, national, land, water, roads, tips):
 
 
 def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None,
-                 *, confirm=None):
+                 *, confirm=None, attached=False):
     coords,distances = vertices(shore)
-    for a,b,arc in stretches(shore,survey):
+    for a,b,arc in stretches(shore,survey,attached=attached):
         start = bisect_right(distances,a+1e-10)
         end = bisect_left(distances,b-1e-10)
         if b>shore.length:

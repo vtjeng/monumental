@@ -86,6 +86,31 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(draw([town],inland=box(0,.501,1,1)),shore)
         self.assertEqual(draw([town],frame=box(.48,0,.52,1)),shore)
 
+    def test_trace_both_sides_of_a_narrow_spit(self):
+        # The coast turns back almost to its starting point. The
+        # surveyed line is much longer than the neck it replaces.
+        old = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
+        site = Point(.5,.512)
+        promontory = box(.499,.49,.501,.514)
+        frame = box(.45,.45,.55,.55)
+
+        def draw(water=Polygon(),barriers=()):
+            rings = [sections.grid(old.exterior)]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,Polygon())), \
+                 patch('survey.tile',return_value=promontory), \
+                 patch('worldcover.coverage',return_value=(frame,water)):
+                water_edges.dry_shores(None,rings,[],[site],[],barriers,set(),True)
+            return sections.polygon(rings[0])
+
+        self.assertTrue(draw().equals(old.union(promontory)))
+        self.assertTrue(draw(barriers=[LineString([(.49,.51),(.51,.51)])]).equals(old))
+        # The same silhouette can be an island across a narrow inlet.
+        self.assertTrue(draw(box(.49,.504,.51,.506)).equals(old))
+        # One pixel joining a detached bank is not evidence of a neck.
+        water = box(.49,.504,.51,.506).difference(box(.5,.50,.50008,.51))
+        self.assertTrue(draw(water).equals(old))
+
     def test_follow_a_headland_to_its_second_tie(self):
         site = Point(.49,.506)
         radar = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])

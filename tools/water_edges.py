@@ -242,8 +242,15 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached):
             return target.intersection(patch).intersection(dry).length>.0005
 
         for i in nearby:
-            shore = home.geometries[i].exterior
-            for a,b,arc,patch in sections.replacements(shore,source,land,empty,links,empty,confirm=confirmed):
+            island = home.geometries[i]
+            # Require a connected strip of land from the town to the
+            # existing coast in both surveys, even after removing a
+            # WorldCover pixel on each side of the neck.
+            attached = isinstance(target,Point) and any(
+                part.contains(target) and part.intersects(island)
+                for part in get_parts(dry.buffer(-.0001)))
+            for a,b,arc,patch in sections.replacements(island.exterior,source,land,empty,links,empty,
+                                                      confirm=confirmed,attached=attached):
                 options[i,a,b] = (i,arc,b-a,patch)
     return [options[k] for k in sorted(options)]
 
