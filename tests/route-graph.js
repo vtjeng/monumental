@@ -20,17 +20,44 @@ function checkRoutes(lines,tolerance){
   ends.set(line,pair);
   for(const u of pair)u.ends.push(line)
  }
+ for(const u of nodes.values()){
+  nearby(u.x,u.y,(line,gap)=>{
+   if(gap<=tolerance)u.incident.add(line)
+  })
+ }
+
+ // A short spur can point back to its own junction. Follow any
+ // intervening drawing chunks up to the first fork. Only discard
+ // contacts at the join itself, never a nearby parallel alignment.
+ function joins(u){
+  const result=new Map();
+  let here=u,line=u.ends[0];
+  while(line){
+   const [a,b]=ends.get(line);
+   here=here===a?b:a;
+   if(Math.hypot(here.x-u.x,here.y-u.y)>.01+tolerance)break;
+   for(const next of here.incident)if(next!==line)result.set(next,here);
+   if(here.ends.length!==2||here.incident.size!==2)break;
+   line=here.ends.find(next=>next!==line);
+  }
+  return result
+ }
+
  const pairs=new Set();
  for(const u of nodes.values()){
-  const {x,y}=u;
-  let nearest=Infinity,target,other;
+  if(u.ends.length!==1||u.incident.size!==1)continue;
+  const {x,y}=u,connected=joins(u),candidates=new Map();
   nearby(x,y,(line,gap,a,b)=>{
-   if(gap<=tolerance)u.incident.add(line);
-   else if(!u.ends.includes(line)&&gap<nearest){
-    nearest=gap;target=[a,b];other=line
-   }
+   if(line!==u.ends[0]&&gap<(candidates.get(line)?.gap??Infinity))
+    candidates.set(line,{gap,a,b})
   });
-  if(u.ends.length!==1||u.incident.size!==1||!target)continue;
+  let nearest=Infinity,target,other;
+  for(const [line,{gap,a,b}] of candidates){
+   const join=connected.get(line);
+   if(join&&Math.hypot(a-join.x,b-join.y)<=tolerance)continue;
+   if(gap<nearest){nearest=gap;target=[a,b];other=line}
+  }
+  if(!target)continue;
   // Both ends may report the same break. Keep the pair only once.
   const key=[[x,y],target].map(p=>p.map(v=>v.toFixed(5)).join(',')).sort().join(' ');
   if(pairs.has(key))continue;
@@ -45,7 +72,11 @@ function checkRoutes(lines,tolerance){
    const cross=dx*sy-dy*sx;
    if(!cross)continue;
    const t=(ax*sy-ay*sx)/cross,f=(ax*dy-ay*dx)/cross;
-   if(t>=0&&t<=1&&f>=0&&f<=1){kind='past';break}
+   if(t>=0&&t<=1&&f>=0&&f<=1){
+    const join=connected.get(other);
+    if(join&&Math.hypot(x+t*dx-join.x,y+t*dy-join.y)<=tolerance)continue;
+    kind='past';break
+   }
   }
   issues.push({kind,a:[x,y],b:target})
  }

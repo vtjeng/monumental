@@ -20,6 +20,18 @@ assert.equal(check(west,line(1,1.006,-1,1.006,1))[0].kind,'near');
 assert.deepEqual(check(west,line(1,1,-1,1,1)),[]);
 assert.equal(check(west,line(1,.994,-1,.994,1))[0].kind,'past');
 assert.equal(check(west,line(1,1.009,0,2,0)).length,1);
+// The foot of a short spur is already a junction. It can be closer
+// than an unrelated line across the gap beyond the free end.
+const trunk=line(1,-1,0,0,0,1,0),spur=line(1,0,0,0,.003);
+const beyond=line(1,-1,.011,1,.011);
+for(const branch of [spur,line(1,0,.003,0,0)]){
+ assert.deepEqual(check(trunk,branch),[]);
+ const [gap]=check(trunk,branch,beyond);
+ assert.deepEqual(gap,{kind:'near',a:[0,.003],b:[0,.011]})
+}
+assert.deepEqual(check(trunk,line(1,0,0,0,.0015),line(1,0,.0015,0,.003)),[]);
+// Returning near a different part of the same road still merits review.
+assert.equal(check(spur,line(1,0,0,1,0,1,.005,-1,.005))[0].kind,'near');
 assert.throws(()=>check(),/No routes/);
 console.log('Route termini, crossings, nearby lines and delayed links passed');
 
