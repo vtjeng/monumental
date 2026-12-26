@@ -268,7 +268,10 @@ function markSites(controls){
   for(const [lon,lat] of [[135,39.6],[141.1,32],[131,28.8],[144.5,37.8]]){
    const [x,y]=project(lon,lat);
    c.globalAlpha=reveal(scale,0,.18,125)*edgeInk(x,y,32,24,controls);
-   if(c.globalAlpha)vignette(c,11,x,y,small?32:56)
+   if(c.globalAlpha){
+    const width=small?32:56,height=width*boat.height/boat.width;
+    c.drawImage(boat,x-width/2,y-height/2,width,height)
+   }
   }
  }
  c.restore()
@@ -292,7 +295,7 @@ function paint(){
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }
-Promise.all([document.fonts.load('24px Brush'),symbols.decode()]).then(()=>{
+Promise.all([document.fonts.load('24px Brush'),portraits.decode(),boat.decode()]).then(()=>{
  measure();
  frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');

@@ -93,12 +93,10 @@ function planNames(order,small,controls){
  // Give the district views more weight than very close zooms. These
  // ranges are in projected pixels per degree at full stamp size.
  const [district,close]=small?[1700,2700]:[2850,4500];
- const illustrated=[];
  for(const s of order){
-  // Do not repeat the same building drawing at neighbouring sites.
-  const draw=s.symbol<10&&!illustrated.some(t=>s.symbol===t.symbol&&Math.hypot(t.lon-s.lon,t.lat-s.lat)<.12);
-  if(draw)illustrated.push(s);
-  const art=draw?Math.round((small?55:82)*(s.symbol===1?.55:1)):0;
+  // Bound both axes so narrow pagodas and broad halls share a scale.
+  const [,,sw,sh]=s.drawing;
+  const art=Math.round(Math.min(small?55:82,(small?64:90)*sw/sh));
   const {width,height}=dimensions(s,size,art);
   const rx=width/2+3,ry=height/2+3;
   // Choose one side for the entire zoom. Prefer a short leader and a

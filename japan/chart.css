@@ -4,7 +4,7 @@
 [data-f=shrine]{--color:#a13723}
 [data-f=other]{--color:#326459}
 body .folio{letter-spacing:.035em;font-size:6.45cqw}
-.frontispiece{height:100%;aspect-ratio:380/230;background:url(symbols.png) left 64.8% / 283% auto no-repeat}
+.frontispiece{height:100%;aspect-ratio:380/230;background:url(phoenix.webp) center / contain no-repeat}
 .engraving{margin:6px auto}
 .filters button:not(:first-child):before{content:"";width:7px;height:11px;display:block;border-radius:48% 54%;background:var(--color)}
 #map h1{position:absolute;clip-path:inset(100%);width:1px;height:1px}

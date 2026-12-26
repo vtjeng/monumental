@@ -34,7 +34,9 @@
  window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement||e.error)loadingDelay()},true);
  setTimeout(loadingDelay,12000);
 </script>
+<link rel="preload" href="monuments.webp" as="image">
 <script defer src="monuments.js"></script>
+<script defer src="photographs.js"></script>
 <script defer src="illustrations.js"></script>
 <script defer src="zoom.js"></script>
 <script defer src="gestures.js"></script>
@@ -104,7 +106,7 @@
 <dialog id="info"><div class="inside">
 <button class="close" aria-label="Close"><svg><use href="#closeIcon"/></svg></button>
 <div class="kicker"><i></i>About this atlas<i></i></div>
-<p class="atlas-note">The <a href="https://japan-architecture-100-k7n.grey-otter-8644.chatgpt.site/">Japan before 1800 atlas</a> supplied the locations of a hundred structures. This volume groups them into 87 sites. The English notes and illustrations were generated with AI. The drawings stand for types of buildings.</p>
+<p class="atlas-note">The <a href="https://japan-architecture-100-k7n.grey-otter-8644.chatgpt.site/">Japan before 1800 atlas</a> supplied the locations of a hundred structures. This volume groups them into 87 sites. The English notes and drawings were generated with AI. Each drawing adapts the photograph credited in its entry and follows the same licence. The views are approximate and may show features added after the Edo period.</p>
 <h3>Reading the map</h3>
 <p>The four views show Japan, Kyoto, Nara and Nikkō. Use the wheel or pinch to zoom. With the map focused, use the arrow keys to pan, + and − to zoom and 0 to fit Japan. More names appear as you move closer. Select a name or an index entry, then choose <em>Centre on map</em> to find it.</p>
 <p>Ochre marks temples, coral marks shrines and blue-green marks secular sites. The colour key is ours. In the <a href="https://www.digital.archives.go.jp/pickup-en/41">Genroku surveys</a>, coloured ovals identified villages by district. The stippled ridges follow <a href="https://rmda.kulib.kyoto-u.ac.jp/item/rb00011798">sheets 27 and 28 of Kyoto University’s copy</a>. The illustrated roads draw on the <a href="https://blogs.loc.gov/maps/2022/07/the-road-to-kyoto/">Tōkaidō map of 1690</a>. The lettering uses <a href="https://opentype.jp/kouzangyousho.htm">Kōzan Gyōsho by Aoyagi Kōzan</a>.</p>

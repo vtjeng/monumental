@@ -71,24 +71,14 @@ function write(ctx,text,size,seed,ink='#251b13'){
   ctx.restore();y+=size*(.88+.10*rand())
  }
 }
-const crops=[
- [6,166,355,203],[444,50,244,329],[726,96,354,270],
- [14,475,322,202],[364,477,354,194],[748,494,336,179],
- [5,809,386,203],[393,764,330,277],[727,778,316,246],
- [8,1132,332,225],[362,1159,365,195],[753,1135,308,225]
-];
-function vignette(ctx,id,x,y,width){
- const [sx,sy,sw,sh]=crops[id];
- const height=width*sh/sw;
- ctx.drawImage(symbols,sx,sy,sw,sh,x-width/2,y-height/2,width,height)
-}
 const washes={temple:'#e7ad3920',shrine:'#d35e4322',other:'#579a9120'};
 function dimensions(site,size,art){
  const tall=site.jp.length*.93*size+size*.69;
  const wide=size*1.53;
  const width=Math.ceil(wide+art+10);
- const height=Math.ceil(Math.max(tall,art*crops[site.symbol][3]/crops[site.symbol][2])+9);
- return {tall,wide,width,height}
+ const artHeight=art*site.drawing[3]/site.drawing[2];
+ const height=Math.ceil(Math.max(tall,artHeight)+9);
+ return {tall,wide,width,height,artHeight}
 }
 // Reserve a strip of paper under the stamp. Trace the outside of the
 // painted rows so a road cannot show between columns or through a gate.
@@ -110,10 +100,10 @@ function stampOutline({data,width,height}){
 function stamp(site,size,art,side){
  const key=[size,art,side].join('/');
  if(site.impression?.key===key)return site.impression;
- const {tall,wide,width,height}=dimensions(site,size,art);
+ const {tall,wide,width,height,artHeight}=dimensions(site,size,art);
  const pen=surface(width*3,height*3);
  pen.scale(3,3);pen.translate(width/2,height/2);
- if(art)vignette(pen,site.symbol,side*(wide+2)/2,0,art);
+ pen.drawImage(portraits,...site.drawing,(side*(wide+2)-art)/2,-artHeight/2,art,artHeight);
  pen.translate(-side*art/2,0);
  pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
  oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));

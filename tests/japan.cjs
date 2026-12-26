@@ -5,7 +5,20 @@ assert.equal(new Set(sites.map(site=>site.slug)).size,87);
 assert.equal(sites.flatMap(site=>site.buildings).length,100);
 assert.equal(sites.find(site=>site.jp==='法隆寺').buildings.length,3);
 assert.equal(sites.find(site=>site.jp==='東大寺').buildings.length,4);
+const photos=new Function(read('photographs.js')+'\nreturn photographs')();
+assert.equal(Object.keys(photos).length,sites.length);
+assert.equal(new Set(sites.map(site=>site.drawing.slice(0,2).join())).size,sites.length);
 for(const site of sites){
+ const [x,y,w,h]=site.drawing;
+ assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=2304&&y+h<=2560,site.name);
+ const photo=photos[site.num];
+ assert(photo.caption&&photo.author&&photo.license&&photo.width>0&&photo.height>0,site.name);
+ assert.equal(new URL(photo.url).hostname,'commons.wikimedia.org');
+ assert.equal(new URL(photo.licenseUrl).hostname,'creativecommons.org');
+ for(const dir of ['plates/','plates/small/']){
+  const path='japan/'+dir+'photo-'+site.num+'.webp';
+  assert.equal(fs.readFileSync(path).toString('ascii',8,12),'WEBP',path)
+ }
  assert.match(site.slug,/^[a-z0-9-]+$/);
  assert.match(site.jp,/^[ぁ-ヿ一-龯]+$/);
  for(const [name,jp,lat,lon] of site.buildings){
@@ -31,4 +44,4 @@ for(const key of ['river','road']){
  }
  assert.equal(visible,starts.length)
 }
-console.log('Japan sites, structures, geography and progressive river and road detail passed');
+console.log('Japan sites, drawings, photographs, structures, geography and progressive river and road detail passed');

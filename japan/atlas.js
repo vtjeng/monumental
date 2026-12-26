@@ -2,8 +2,9 @@
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=40;
-const symbols=new Image();
-symbols.src='symbols.png';
+const portraits=new Image(),boat=new Image();
+portraits.src='monuments.webp';
+boat.src='boat.webp';
 const views={
  all:[135.7,35.9,20.8,21.8],
  kyoto:[135.765,34.966,.20,.203],
