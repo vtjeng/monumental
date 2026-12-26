@@ -16,10 +16,11 @@ function checkPhoto(photo,file){
   assert.equal(fs.readFileSync(path).toString('ascii',8,12),'WEBP',path)
  }
 }
-for(const [id,photo] of Object.entries(buildingPhotos)){
- checkPhoto(photo,'building-'+id);
- const [x,y,w,h]=photo.drawing;
- assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=1280&&y+h<=768,id)
+for(const [id,photo] of Object.entries(buildingPhotos))checkPhoto(photo,'building-'+id);
+const drawings=Object.values(complexes).flat().map(item=>item.drawing);
+assert.equal(new Set(drawings.map(rect=>rect.slice(0,2).join())).size,drawings.length);
+for(const [x,y,w,h] of drawings){
+ assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=1280&&y+h<=1280)
 }
 assert.equal(Object.keys(photos).length,sites.length);
 assert.equal(new Set(sites.map(site=>site.drawing.slice(0,2).join())).size,sites.length);

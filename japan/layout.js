@@ -104,6 +104,7 @@ function planNames(order,small,controls){
  const size=small?18:23;
  // Give the district views more weight than very close zooms. These
  // ranges are in projected pixels per degree at full stamp size.
+ const largest=nameScale(maxScale);
  const [district,close]=small?[1700,2700]:[2850,4500];
  for(const s of order){
   // Bound both axes so narrow pagodas and broad halls share a scale.
@@ -119,7 +120,7 @@ function planNames(order,small,controls){
   let choice;
   for(const [dx,dy] of candidates){
    // A centred site must still be selectable below the view buttons.
-   if(s===focusSite&&(dx||dy)&&edgeInk(w/2+dx,h/2+dy,rx,ry,controls)<1)continue;
+   if(s===focusSite&&(dx||dy)&&edgeInk(w/2+dx*largest,h/2+dy*largest,rx*largest,ry*largest,controls)<1)continue;
    const b=box(s.lon,s.lat,rx,ry,dx,dy);
    const start=layout.clearFrom(b,5);
    if(start>=maxScale)continue;
@@ -175,7 +176,15 @@ function inscription(z,{start,dot}){
  return {alpha,full}
 }
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
-function nameScale(scale){return Math.min(1,.62+.38*Math.sqrt(scale/3200))}
+// Beyond district scale, let the smaller buildings resolve without
+// moving the ends of long leaders too fast. Reserve 140 px for
+// controls and clearance around the tallest cartouche (160 px).
+function nameScale(scale){
+ const ratio=scale/3200;
+ if(ratio<=1)return .62+.38*Math.sqrt(ratio);
+ const limit=Math.max(1,Math.min(1.55,(h-140)/160));
+ return Math.min(limit,1+.26*Math.log(ratio))
+}
 function reliefScale(scale){return Math.min(1,.44+.56*Math.sqrt(scale/3200))}
 
 // A narrow pass can admit a smaller silhouette first. Let it grow

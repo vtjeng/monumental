@@ -107,28 +107,25 @@ function openGuide(site,index){
  guide.showModal();
  $('.complex-body').scrollTop=0;
  // The reader works while the atlas is loading. Keep its key operable
- // even if one of the illustration sheets has not arrived yet.
+ // even if the building drawings have not arrived yet.
  function illustrate(){
   if(!controls[0][0].isConnected)return;
   const paper=planBox.querySelector('canvas');
   paper.width=1050;paper.height=750;
   const bg=paper.getContext('2d');
   bg.fillStyle=grain;bg.fillRect(0,0,1050,750);
-  items.forEach(({photo,label},i)=>{
-   const extra=buildingPhotos[photo];
-   const sheet=extra?buildingSheet:portraits;
-   const drawing=extra?extra.drawing:site.drawing;
+  items.forEach(({photo,label,drawing},i)=>{
    const canvas=controls[i][0].querySelector('canvas');
    canvas.width=360;canvas.height=240;
    const pen=canvas.getContext('2d');
    const scale=Math.min(264/drawing[2],228/drawing[3]);
    const width=drawing[2]*scale,height=drawing[3]*scale;
-   if(sheet.naturalWidth)pen.drawImage(sheet,...drawing,138-width/2,120-height/2,width,height);
+   if(buildingSheet.naturalWidth)pen.drawImage(buildingSheet,...drawing,138-width/2,120-height/2,width,height);
    pen.translate(312,120);
    oval(pen,39,104,washes[site.faith],brush(photo));
    write(pen,label,Math.min(58,186/label.length),photo)
   })
  }
  if(!buildingSheet.src)buildingSheet.src='buildings.webp';
- Promise.allSettled([document.fonts.load('24px Brush'),portraits.decode(),buildingSheet.decode()]).then(illustrate)
+ Promise.allSettled([document.fonts.load('24px Brush'),buildingSheet.decode()]).then(illustrate)
 }
