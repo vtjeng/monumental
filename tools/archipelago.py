@@ -15,9 +15,10 @@ from shore import shorelines
 import survey
 import roads
 import water_edges
+import named_lakes
 import big_rivers
 import river_gaps
-from river_order import reaches, main_stems, river_links, zoom, final_reveals
+from river_order import reaches, main_stems, river_links, zoom, bank_zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
 
@@ -326,6 +327,17 @@ for (group,index),(source,road) in road_sections.items():
 # never needed a survey replacement. Leave land borders open.
 visible_rivers = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
+places = list(survey.chart_places(sites))
+labels = [point for point,kind in places if kind=='lake']
+obstacles = [point for point,kind in places if kind not in ('lake','marsh')]
+obstacles.extend(inland.geometries)
+obstacles.extend(LineString([(x/100000,y/100000) for x,y in line])
+                 for group in out[2:6] for line in group if len(line)>1)
+for lake in named_lakes.discover(root,labels,land.geometries,obstacles,'--cached-alternatives' in sys.argv):
+    if lake.interiors:
+        bank_islands[len(out[6])] = water_edges.island_paths(lake)
+    out[6].append(survey.grid(lake.exterior))
+    scales[6].append(bank_zoom(lake))
 contacts = river_gaps.bank_contacts(out[1],out[6])
 fixed.update(contacts)
 final_reveals(out,scales)

@@ -187,6 +187,10 @@ def zoom(length, major):
     return round(15 + 24/(length + .06) if major else 85 + 32/(length + .022))
 
 
+def bank_zoom(body):
+    return zoom(body.length/2,body.length>.5)
+
+
 def branch_scales(ordered, downstream, distance, lengths, shown, major, gap):
     starts = {}
     # Longest source first. Keep the same scale down to the next
@@ -298,7 +302,7 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
     for j, (_, pins) in enumerate(bodies):
         for p in pins:
             at_bank[p].append(j)
-    surface_zoom = [zoom(body.length/2, body.length > .5) for body, _ in bodies]
+    surface_zoom = [bank_zoom(body) for body, _ in bodies]
     surface_gap = [body.distance(coast.geometries[coast.nearest(body)]) for body, _ in bodies]
     major = trunks.copy()
     shown_banks = set()

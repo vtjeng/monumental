@@ -154,18 +154,23 @@ def chart(folder, rings, volume='indonesia', connections=()):
     return protected
 
 
-def chart_points(sites):
-    """Index the anchors before any offsets for type or symbols."""
-    land = [Point(s['lon'],s['lat']) for s in sites]
-    water = []
+def chart_places(sites):
+    for site in sites:
+        yield Point(site['lon'],site['lat']),'monument'
     for file,keys in [('monuments',['cities']),('detail',['detailTowns','detailPeaks']),
                       ('landmarks',['chartLandmarks','localLandmarks'])]:
         text = Path('indonesia',file+'.js').read_text()
         for key in keys:
             rows,_ = json.JSONDecoder().raw_decode(text.split('const '+key+'=')[1])
             for _,x,y,*meta in rows:
-                marine = file=='landmarks' and meta[0] in ('anchorage','bay','reef')
-                (water if marine else land).append(Point(x,y))
+                yield Point(x,y),meta[0] if file=='landmarks' else 'town'
+
+
+def chart_points(sites):
+    """Index the anchors before any offsets for type or symbols."""
+    land,water = [],[]
+    for point,kind in chart_places(sites):
+        (water if kind in ('anchorage','bay','reef') else land).append(point)
     return STRtree(land),STRtree(water)
 
 

@@ -13,10 +13,11 @@ import outline_detail
 import roads
 import railways
 import water_edges
+import named_lakes
 import inlets
 import river_gaps
 import confluences
-from shapely import LineString, Point, STRtree, transform
+from shapely import LineString, Point, Polygon, STRtree, transform
 from shapely.geometry import shape as geometry
 
 root = Path(sys.argv[1])
@@ -380,6 +381,15 @@ for keys,files,tol,limit in [
         sites = [Point(x,y) for _,x,y,kind,*_ in data['places']
                  if kind not in ('lake','marsh','reef','anchorage','bay')]
         inlets.restore(root,group,routes,streams_drawn,result['lakePath'],sites,'--cached-alternatives' in sys.argv)
+        labels = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind=='lake']
+        def degrees(ring):
+            return [(x/1000,y/1000) for x,y in ring]
+        land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
+        protected = [*routes,*sites,*(Polygon(degrees(r)) for r in result['lakePath']),
+                     *(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
+        for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):
+            for ring in (lake.exterior,*lake.interiors):
+                result['lakePath'].append([(round(x*10000)/10,round(y*10000)/10) for x,y in ring.coords])
         junctions.update(line[end] for line in streams_drawn for end in (0,-1))
         # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)
