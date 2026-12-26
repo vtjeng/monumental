@@ -23,6 +23,37 @@ function measure(){
   }
  }
 }
+// A border and a late tributary share the same centreline. Use a
+// stronger red stroke underneath the plate's fine river pen.
+function borderRiver(){
+ const all=penPaths();
+ const red=new Uint32Array(Uint8Array.of(145,60,30,0).buffer)[0];
+ const border={colour:red,width:1,alpha:230,startZoom:0,network:''};
+ const channel=all.find(layer=>layer.network==='river'&&layer.startZoom>0);
+ const path=new Float32Array([-20,0,20,0]);
+ const stroke={left:-20,right:20,top:0,bottom:0,offsets:penScales.map(()=>0),limit:penScales.map(()=>4)};
+ const edge={...border,...stroke},water={...channel,...stroke,startZoom:2};
+ function print(layers,detail){
+  strokes=layers;
+  strokes.pathsAt=penScales.map(()=>path);
+  // Hold the geometry still while the tributary fades into view.
+  rasterInk(9,9,1,4.5,4.5,180,detail);
+  const centre=4*(4*9+4);
+  return [...inkImage.data.slice(centre,centre+4)]
+ }
+ const dry=print([edge],1);
+ const wet=print([edge,water],10);
+ assert(wet[2]>wet[0],'border conceals the river');
+ assert.equal(wet[3],dry[3],'overlap adds an extra dark stroke');
+ assert.deepEqual(print([edge,water,water],10),wet,'repeated samples darken the join');
+ const weak={...water,alpha:water.alpha/2};
+ assert.deepEqual(print([edge,weak,water],10),wet);
+ assert.deepEqual(print([edge,water,weak],10),wet);
+ const middle=print([edge,water],3);
+ assert(middle[2]>dry[2]&&middle[2]<wet[2],'abrupt river reveal on a border');
+ assert.deepEqual(print([edge,water],1),dry);
+ strokes=all
+}
 const canvas={getContext:()=>({createImageData:(w,h)=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)}),putImageData(){}})};
-new Function('document','Path2D','assert',fs.readFileSync('tests/clutter.js','utf8')+src+'\n('+measure+')()')(
+new Function('document','Path2D','assert',fs.readFileSync('tests/clutter.js','utf8')+src+'\n('+borderRiver+')();('+measure+')()')(
  {querySelector:()=>canvas,createElement:()=>canvas},class {moveTo(){}lineTo(){}closePath(){}},assert);

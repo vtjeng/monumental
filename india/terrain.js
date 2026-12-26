@@ -129,6 +129,8 @@ let strokes,inkPaper,inkImage,inkPixels;
 // The full projected path is kept intact for fills and close zooms.
 const penScales=[...geometry.scales,Infinity];
 const littleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+const colourMask=littleEndian?0xffffff:0xffffff00;
+const riverInk=[12,96,154];
 // Open each tier over a doubling of scale. Smaller maps need more zoom
 // to reach the same spacing on paper. Keep this independent of pan and DPR.
 const detailScale=(z,k)=>Math.min(z,k/18);
@@ -197,13 +199,13 @@ function* preparePenPaths(){
  yield* pen([frontier],146,41,21,255,1.15);
  yield* pen(outlines.map(o=>o[1]),128,59,38,227,.85);
  yield* pen([adjacent],54,56,52,255,.78);
- for(const [i,p] of water.entries())yield* pen([p],12,96,154,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
+ for(const [i,p] of water.entries())yield* pen([p],...riverInk,[235,228,180,161][i],[1.15,.95,.73,.58][i],i===3?geometry.fineRiverStarts:0,'river');
  yield* pen([lakes],34,79,105,225,.61);
  for(const [i,p] of rails.entries())yield* pen([p],23,25,29,[180,154,130,112][i],[1.04,.86,.72,.63][i],railStarts[i],'rail');
  result.pathsAt=pathsAt;
  return result
 }
-function ruleLines(data,W,H,ox,oy,sx,sy,px,layer,p,tier,alpha){
+function ruleLines(data,W,H,ox,oy,sx,sy,px,layer,p,tier,alpha,overlaps){
  const {colour,width}=layer,R=.5+.5*px*width;
  const xCap=W-1,yCap=H-1;
  for(let i=layer.offsets[tier],stop=layer.limit[tier]-2;i<stop;i+=2){
@@ -226,7 +228,8 @@ function ruleLines(data,W,H,ox,oy,sx,sy,px,layer,p,tier,alpha){
    for(let v=lo;v<=hi;v++){
     const j=flip?u*W+v:v*W+u;
     const old=littleEndian?data[j]>>>24:data[j]&255;
-    if(old>=alpha)continue;
+    const shared=overlaps&&old&&(data[j]&colourMask)!==colour;
+    if(old>=alpha&&!shared)continue;
     // Only pixels near a segment end need the round-cap distance.
     let dist=Math.abs(v-centre)*inv;
     if(u<a+R||u>c-R){
@@ -235,10 +238,22 @@ function ruleLines(data,W,H,ox,oy,sx,sy,px,layer,p,tier,alpha){
      else if(pos>end)dist=Math.sqrt((u-c)**2+(v-e)**2)
     }
     const A=Math.min(1,R-dist)*alpha;
-    if(A>old)data[j]=colour|((A+.5)<<(littleEndian?24:0))
+    if(A>old)data[j]=colour|((A+.5)<<(littleEndian?24:0));
+    else if(shared&&A>0)overlaps.set(j,Math.max(A,overlaps.get(j)||0))
    }
   }
  }
+}
+// A river often defines a border. Keep the stronger stroke's opacity
+// but let the river colour show through. Use the greatest coverage
+// only once, even at bends where several segment ends meet.
+function riverBorders(pixels,overlaps){
+ for(const [j,amount] of overlaps){
+  // Favour blue at the centre while leaving the border at the margins.
+  const i=4*j,t=1-(1-amount/pixels[i+3])**2;
+  for(let k=0;k<3;k++)pixels[i+k]+=(riverInk[k]-pixels[i+k])*t
+ }
+ overlaps.clear()
 }
 function rasterInk(W,H,px,x,y,k,z){
  if(!strokes)strokes=penPaths();
@@ -258,11 +273,15 @@ function rasterInk(W,H,px,x,y,k,z){
  // Ease the extra blue ink in over a wider interval than rail ink.
  // The opening and close-up impressions keep their original weights.
  const weights={'':1,rail:.55+.45*detailOpacity(z,1.32),river:.55+.45*detailOpacity(z,1.05,2.5)};
+ const overlaps=new Map();
  for(const layer of strokes){
   if(layer.left>right||layer.right<left||layer.bottom>top||layer.top<bottom)continue;
+  const river=layer.network==='river';
+  if(!river&&overlaps.size)riverBorders(inkImage.data,overlaps);
   const alpha=layer.alpha*detailOpacity(detail,layer.startZoom)*weights[layer.network];
-  if(alpha)ruleLines(inkPixels,W,H,x*px-.5,y*px-.5,sx*px,-sy*px,px,layer,p,tier,alpha)
+  if(alpha)ruleLines(inkPixels,W,H,x*px-.5,y*px-.5,sx*px,-sy*px,px,layer,p,tier,alpha,river&&overlaps)
  }
+ if(overlaps.size)riverBorders(inkImage.data,overlaps);
  if(penOnly)return inkImage;
  inkPaper.getContext('2d').putImageData(inkImage,0,0);
  return inkPaper
