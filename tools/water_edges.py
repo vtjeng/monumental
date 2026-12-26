@@ -6,6 +6,7 @@ from math import dist
 from shapely import LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge, node, union_all
 from shapely.ops import substring
 
+import big_rivers
 import coastal_sections as sections
 import survey
 
@@ -69,10 +70,24 @@ def transition(before,after):
     return LineString([*pts,end])
 
 
+def surveyed_banks(index, gap):
+    # Both sides of an existing channel must match. Keep the full water
+    # polygons for comparison, but trace only the outer banks of the river.
+    zone = gap.buffer(.04)
+    nearby = [index.geometries[j] for j in index.query(gap,predicate='dwithin',distance=.01)]
+    water = union_all([p.intersection(zone) for p in nearby])
+    parts = [p for p in get_parts(water) if isinstance(p,Polygon)]
+    banks = union_all([Polygon(p.exterior) for p in parts])
+    # Do not flood a river island large enough for the plate to depict.
+    islands = [p for body in parts for ring in body.interiors if (p:=Polygon(ring)).area>.000004]
+    return zone,water,banks,islands
+
+
 def refine_banks(folder, rings, islands, routes, land, protected, cached):
-    """Compare each long overwater route with a second survey of the water."""
+    """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
     missing = set()
+    targets = []
     for i,ring in enumerate(rings):
         holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
         body = Polygon(sections.polygon(ring).exterior,holes)
@@ -80,56 +95,72 @@ def refine_banks(folder, rings, islands, routes, land, protected, cached):
             continue
         links = roads.geometries[roads.query(body,predicate='intersects')]
         gaps = [p for road in links for p in get_parts(road.intersection(body)) if p.length>.009]
-        pins = protected.intersection(ring)
-        for gap in sorted(gaps,key=lambda p:-p.length):
-            if gap.intersection(body).length<.009:
-                continue
-            names = tuple(survey.radar_tiles(folder,[gap],False))
-            if cached and any(not (folder/(name+'.zip')).exists() for name in names):
-                missing.update(name for name in names if not (folder/(name+'.zip')).exists())
-                continue
-            bounds,water = masks(folder,names)
-            if water.is_empty or water.intersects(gap):
-                continue
-            # Compare different lengths of approach. A good match at
-            # the road can still displace a bend farther downstream.
-            best = None
-            gain = 0
-            for margin in range(4,21):
-                zone = gap.buffer(margin/1000)
-                if not bounds.contains(zone):
+        if gaps:
+            targets.append((i,body,sorted(gaps,key=lambda p:-p.length)))
+    banks = big_rivers.banks(folder,[p for _,_,gaps in targets for p in gaps])
+    for i,body,gaps in targets:
+        pins = protected.intersection(rings[i])
+        for national in (False,True):
+            for gap in gaps:
+                if gap.intersection(body).length<.009:
                     continue
-                coords = bank_patch(body,water,zone)
-                if not coords:
-                    continue
-                revised = list(map(sections.vertex,coords))
-                if not pins.issubset(revised):
-                    continue
-                candidate = Polygon(sections.polygon(revised).exterior,holes)
-                if not candidate.is_valid or candidate.intersection(gap).length>.0005:
-                    continue
-                added = candidate.difference(body)
-                if len(land.query(added,predicate='intersects')):
-                    continue
-                removed = body.difference(candidate)
-                if any(r.intersection(added).length-r.intersection(removed).length>.0005 for r in
-                       roads.geometries[roads.query(added,predicate='intersects')]):
-                    continue
-                # The new water must agree more closely with actual mapped
-                # water, including the opposite bank of a displaced channel.
-                if candidate.intersection(zone).symmetric_difference(water.intersection(zone)).area >= \
-                        body.intersection(zone).symmetric_difference(water.intersection(zone)).area:
-                    continue
-                # Count the improvement along the whole route, excluding
-                # lengths which the survey also places in water.
-                saved = dry_length(removed,water,roads)-dry_length(added,water,roads)
-                if saved>gain:
-                    best = revised,candidate
-                    gain = saved
-            if best:
-                rings[i],body = best
+                if national:
+                    bounds,water,channel,shoals = surveyed_banks(banks,gap)
+                    if channel.is_empty or water.intersection(gap).length>.0005:
+                        continue
+                else:
+                    names = tuple(survey.radar_tiles(folder,[gap],False))
+                    if cached and any(not (folder/(name+'.zip')).exists() for name in names):
+                        missing.update(name for name in names if not (folder/(name+'.zip')).exists())
+                        continue
+                    bounds,water = masks(folder,names)
+                    if water.is_empty or water.intersects(gap):
+                        continue
+                    channel,shoals = water,[]
+                best = better_banks(body,gap,water,bounds,channel,shoals,pins,land,roads)
+                if best:
+                    rings[i],body = best
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
+
+
+def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):
+    # Compare different lengths of approach. A good match at
+    # the road can still displace a bend farther downstream.
+    best = None
+    gain = 0
+    for margin in range(4,21):
+        zone = gap.buffer(margin/1000)
+        if not bounds.contains(zone):
+            continue
+        coords = bank_patch(body,channel,zone)
+        if not coords:
+            continue
+        revised = list(map(sections.vertex,coords))
+        if not pins.issubset(revised):
+            continue
+        candidate = Polygon(sections.polygon(revised).exterior,body.interiors)
+        if not candidate.is_valid or candidate.intersection(gap).length>.0005:
+            continue
+        added = candidate.difference(body)
+        if len(land.query(added,predicate='intersects')) or any(p.intersects(added) for p in islands):
+            continue
+        removed = body.difference(candidate)
+        if any(r.intersection(added).length-r.intersection(removed).length>.0005 for r in
+               roads.geometries[roads.query(added,predicate='intersects')]):
+            continue
+        # The new water must agree more closely with actual mapped
+        # water, including the opposite bank of a displaced channel.
+        if candidate.intersection(zone).symmetric_difference(water.intersection(zone)).area >= \
+                body.intersection(zone).symmetric_difference(water.intersection(zone)).area:
+            continue
+        # Count the improvement along the whole route, excluding
+        # lengths which the survey also places in water.
+        saved = dry_length(removed,water,roads)-dry_length(added,water,roads)
+        if saved>gain:
+            best = revised,candidate
+            gain = saved
+    return best
 
 
 def dry_length(change, water, roads):

@@ -176,9 +176,23 @@ class RiverSurvey(unittest.TestCase):
                 return {'exceededTransferLimit':True}
             return {'features':[{'attributes':{'OBJECTID':1}}]}
 
-        tips = [(None,0,0,Point(x,0)) for x in (0,1)]
+        points = [(0,0),(1,0)]
         with TemporaryDirectory() as folder, patch('big_coast.request',side_effect=query):
-            result = big_rivers.windows(Path(folder),tips)
+            result = big_rivers.windows(Path(folder),points,(566,673))
             self.assertEqual(len(result),2)
-            self.assertEqual(result,big_rivers.windows(Path(folder),tips[::-1]))
+            self.assertEqual(result,big_rivers.windows(Path(folder),points[::-1],(566,673)))
             self.assertEqual(len(calls),6)
+
+    def test_bank_surveys_preserve_islands_and_share_search_windows(self):
+        gaps = [LineString([(x,-.01),(x,.01)]) for x in (.001,.002)]
+        ring = box(-.005,-.02,.005,.02)
+        island = box(-.002,-.003,.002,.003)
+        def query(layer,**params):
+            self.assertIn(layer,(598,707))
+            rings = [list(p.exterior.coords) for p in (ring,island)]
+            return {'features':[{'attributes':{'OBJECTID':1},'geometry':{'rings':rings}}]}
+        with TemporaryDirectory() as folder, patch('big_coast.request',side_effect=query) as request:
+            banks = big_rivers.banks(Path(folder),gaps)
+            self.assertEqual(request.call_count,2)
+            self.assertEqual(len(banks.query(Point(0,0),predicate='within')),0)
+            self.assertTrue(len(banks.query(Point(0,.01),predicate='within')))

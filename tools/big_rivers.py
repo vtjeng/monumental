@@ -4,8 +4,8 @@ from hashlib import sha256
 from itertools import groupby
 import json
 
-from shapely import (LineString, MultiLineString, Point, STRtree, box, clip_by_rect, distance, get_parts,
-                     line_interpolate_point, line_locate_point, line_merge, union_all)
+from shapely import (LineString, MultiLineString, Point, STRtree, box, build_area, clip_by_rect, distance, get_parts,
+                     line_interpolate_point, line_locate_point, line_merge, node, union_all)
 from shapely.ops import substring
 
 import big_coast
@@ -27,7 +27,7 @@ def targets(islands, lines, groups):
                     yield None,j,end,p
 
 
-def windows(folder, tips):
+def windows(folder, locations, layers):
     """Query both scales in small batches. The survey extents differ."""
     cache = folder/'big-rivers'
     cache.mkdir(exist_ok=True)
@@ -54,11 +54,25 @@ def windows(folder, tips):
             return fetch(layer,points[:half])+fetch(layer,points[half:])
         return data['features']
 
-    points = sorted({p.coords[0] for _,_,_,p in tips})
+    points = sorted(set(locations))
     with ThreadPoolExecutor(3) as pool:
         tasks = [(k,pool.submit(fetch,k,points[i:i+7])) for i in range(0,len(points),7)
-                 for k in (566,673)]
+                 for k in layers]
         return {(k,row['attributes']['OBJECTID']):row for k,task in tasks for row in task.result()}
+
+
+def banks(folder, gaps):
+    """Fetch BIG river areas at both survey scales near long crossings."""
+    # Centre the search on a coarse grid so the full and simplified
+    # versions of the same road share a query.
+    locations = [tuple(round(v,2) for v in gap.interpolate(.5,normalized=True).coords[0])
+                 for gap in gaps]
+    bodies = []
+    for row in windows(folder,locations,(598,707)).values():
+        rings = [r for r in (row.get('geometry') or {}).get('rings',[]) if len(r)>=4]
+        if rings:
+            bodies.extend(get_parts(build_area(node(MultiLineString(rings)))))
+    return STRtree(bodies)
 
 
 def network(rows):
@@ -390,7 +404,8 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only):
     banks = STRtree(list(map(coast.polygon,groups[6])))
     isolated = list(survey.isolated(islands,banks,lines))
     tips = list(targets(islands,lines,isolated))
-    network_lines = STRtree(list(network(windows(folder,tips))))
+    locations = [p.coords[0] for _,_,_,p in tips]
+    network_lines = STRtree(list(network(windows(folder,locations,(566,673)))))
     sea = STRtree(big_coast.coastlines(folder))
     neighbours = list(map(coast.polygon,groups[0]))
     added = []

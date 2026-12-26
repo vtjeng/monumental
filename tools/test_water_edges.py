@@ -105,11 +105,12 @@ class WaterEdges(unittest.TestCase):
         road = LineString([(0,-.01),(0,.01)])
         original = sections.grid(box(-.001,-.08,.001,.08).exterior)
         moved = box(.002,-.08,.004,.08)
-        def draw(water,towns=()):
+        def draw(water,towns=(),banks=(),pins=()):
             rings = [original]
-            with patch.object(survey,'radar_tiles',return_value=[]), \
+            with patch('big_rivers.banks',return_value=STRtree(banks)), \
+                 patch.object(survey,'radar_tiles',return_value=[]), \
                  patch.object(water_edges,'masks',return_value=(box(-1,-1,1,1),water)):
-                water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(),False)
+                water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(pins),False)
             return sections.polygon(rings[0])
         revised = draw(moved)
         self.assertTrue(revised.disjoint(road))
@@ -117,3 +118,9 @@ class WaterEdges(unittest.TestCase):
         for other in [Polygon(),sections.polygon(original),moved.union(box(-.004,-.08,-.003,.08))]:
             self.assertEqual(draw(other),sections.polygon(original))
         self.assertEqual(draw(moved,[Point(.003,0)]),sections.polygon(original))
+        # An absent radar channel does not prove the road is on dry land.
+        # A complete bank survey can establish the river's actual course.
+        self.assertEqual(draw(Polygon(),banks=[moved]),revised)
+        self.assertEqual(draw(Polygon(),banks=[moved],towns=[Point(.003,0)]),sections.polygon(original))
+        split = moved.difference(box(.0022,-.006,.0038,.006))
+        self.assertEqual(draw(Polygon(),banks=[split]),sections.polygon(original))
