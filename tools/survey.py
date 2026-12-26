@@ -701,6 +701,7 @@ def trim_outlets(islands, rivers, fixed, sections=None, neighbours=(), banks=())
     other_land = STRtree([Polygon(ring) for ring in neighbours])
     water = STRtree([Polygon(ring) for ring in banks])
     index = STRtree([Polygon(ring) for ring in islands])
+    changed = set()
     for point,contacts in endpoints(rivers).items():
         if len(contacts)!=1:
             continue
@@ -715,10 +716,15 @@ def trim_outlets(islands, rivers, fixed, sections=None, neighbours=(), banks=())
             continue
         other = line[1 if end==0 else -2]
         crossing = outlet(index.geometries[i],other,tip)
+        # A rounded mouth may already have split this edge slightly
+        # off the indexed line. Intersect the river with the new bank.
+        if crossing is not None and i in changed:
+            crossing = outlet(Polygon(islands[i]),other,tip)
         if crossing is None or len(other_land.query(crossing,predicate='dwithin',distance=20)):
             continue
         if (round(crossing.x),round(crossing.y))!=other:
             line[end] = pin(islands[i],crossing,fixed)
+            changed.add(i)
 
 
 def pin(ring, crossing, fixed, tolerance=1e-6):

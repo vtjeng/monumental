@@ -452,6 +452,17 @@ class CoastalSections(unittest.TestCase):
         survey.trim_outlets([island],[river],set())
         self.assertEqual(river[-1],(21000,100100))
 
+    def test_two_outlets_on_one_sloping_edge(self):
+        # The first rounded mouth shifts the edge under the second.
+        island = [(0,0),(1000,0),(1000,1001),(0,1000),(0,0)]
+        rivers = [[(x,500),(x,1100)] for x in (200,800)]
+        fixed = set()
+        survey.trim_outlets([island],rivers,fixed)
+        self.assertEqual(fixed,{(200,1000),(800,1001)})
+        for line in rivers:
+            self.assertIn(line[-1],island)
+            self.assertIn(line[-1],fixed)
+
     def test_cut_only_at_revised_shore(self):
         # Chart coordinates are in units of 1e-5 degrees. Only the
         # western river ends beside a revised part of this shore.
