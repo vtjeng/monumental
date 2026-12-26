@@ -16,14 +16,18 @@ import water_edges
 import inlets
 import river_gaps
 import confluences
-from shapely import LineString, STRtree, transform
+from shapely import LineString, Point, STRtree, transform
 from shapely.geometry import shape as geometry
 
 root = Path(sys.argv[1])
 india = Path('india')
-source = '\n'.join((india/name).read_text() for name in ('geography.js','network.js','waterways.js'))
+source = '\n'.join((india/name).read_text() for name in ('geography.js','network.js','waterways.js','districts.js'))
 data = json.loads(subprocess.check_output(['node'], input=(source +
-    '\nconsole.log(JSON.stringify({...geo,railPaths,lakePath,waterways}))').encode()))
+    """
+    const read=file=>require('node:fs').readFileSync('india/'+file,'utf8');
+    const places=require('./tools/india-places.cjs')(read,localTowns);
+    console.log(JSON.stringify({...geo,railPaths,lakePath,waterways,places,roadLines}))
+    """).encode()))
 
 def vertex(x,y):
     return round(x*1000),round(y*1000)
@@ -363,8 +367,7 @@ for keys,files,tol,limit in [
     if 'coast' in group:
         displaced = railways.coastal_tracks(root,group,tracks,'--cached-alternatives' in sys.argv)
         routes = [LineString([(x/1000,y/1000) for x,y in line]) for line in tracks]
-        road_data = (india/'districts.js').read_text().split('const roadLines=')[1]
-        for _,p in json.JSONDecoder().raw_decode(road_data)[0]:
+        for _,p in data['roadLines']:
             routes.append(LineString(list(zip(p[::2],p[1::2]))))
         # State and national fills must agree before estuaries can be
         # retraced across all three outlines. The plate uses millidegrees.
@@ -374,7 +377,9 @@ for keys,files,tol,limit in [
         state_edges.reconcile(group,borders,paths)
         water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
                                  displaced,borders)
-        inlets.restore(root,group,routes,streams_drawn,result['lakePath'],'--cached-alternatives' in sys.argv)
+        sites = [Point(x,y) for _,x,y,kind,*_ in data['places']
+                 if kind not in ('lake','marsh','reef','anchorage','bay')]
+        inlets.restore(root,group,routes,streams_drawn,result['lakePath'],sites,'--cached-alternatives' in sys.argv)
         junctions.update(line[end] for line in streams_drawn for end in (0,-1))
         # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)

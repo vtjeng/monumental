@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, Polygon, box
+from shapely import LineString, Point, Polygon, STRtree, box
 
 import inlets
 
@@ -38,6 +38,33 @@ class Inlets(unittest.TestCase):
         land = [(20,20),(20,0),(0,0),(-20,0),(-20,40),(20,40),(20,20)]
         coast, = inlets.mainland_coasts(country,land)
         self.assertEqual(list(coast.coords),[(0,0),(.02,0),(.02,.02)])
+
+    def test_follow_a_promontory_until_the_two_coasts_converge(self):
+        shore = LineString([(-.2,0),(.2,0)])
+        source = LineString([(-.2,0),(-.02,0),(0,.008),(.02,0),(.2,0)])
+        site = Point(0,.004)
+        for line in (source,source.reverse()):
+            before,gain = inlets.headland(shore,line,site)
+            self.assertTrue(gain.contains(site))
+            self.assertTrue(shore.covers(before))
+        # A survey that stops offshore supplies no second join.
+        self.assertIsNone(inlets.headland(shore,LineString(list(source.coords)[:3]),site))
+
+    def test_keep_the_observed_rim_and_reject_a_detached_island(self):
+        old = LineString([(-.01,0),(.01,0)])
+        gain = box(-.01,0,.01,.01)
+        point = Point(0,.005)
+        # A rounding gap between adjacent water masks must not turn
+        # into a needle of dry land when the outline is encoded.
+        water = box(-.02,.007,0,.02).union(box(1e-14,.007,.02,.02))
+        def trace(sea,protected=()):
+            return inlets.dry_rim(old,gain,point,sea,STRtree(protected))
+        arc = trace(water)
+        self.assertAlmostEqual(arc.bounds[3],.007)
+        self.assertTrue(arc.is_simple)
+        self.assertIsNone(trace(box(-.02,.002,.02,.003)))
+        self.assertIsNone(trace(box(-.02,.004,.02,.006)))
+        self.assertIsNone(trace(water,[LineString([(-.02,.003),(.02,.003)])]))
 
     def test_demand_evidence_for_both_water_and_land(self):
         old = box(0,0,.2,.1)

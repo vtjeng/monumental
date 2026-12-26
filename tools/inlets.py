@@ -1,8 +1,8 @@
-"""Detect displaced banks where two shorelines cross in different orders."""
+"""Restore displaced inlet banks and headlands from independent shore surveys."""
 from itertools import accumulate, pairwise
 
 import numpy as np
-from shapely import (LineString, Polygon, STRtree, get_parts, line_locate_point,
+from shapely import (LineString, Point, Polygon, STRtree, get_parts, line_locate_point, line_merge,
                      make_valid, union_all)
 from shapely.ops import substring
 
@@ -112,7 +112,103 @@ def mainland_coasts(mainland, land):
     return [LineString([(x/1000,y/1000) for x,y in part]) for part in parts]
 
 
-def restore(folder, group, routes, rivers, lakes, cached):
+def headland(shore, source, site):
+    """Find the survey excursion that returns to the same drawn shore."""
+    zone = site.buffer(.35)
+    old = min(water_edges.spans(shore,zone),key=site.distance,default=None)
+    new = min(water_edges.spans(source,zone),key=site.distance,default=None)
+    if old is None or new is None or new.is_closed:
+        return
+    # Prefer joins within one drawing unit. On parallel beaches the
+    # nearest convergence can be slightly farther from the old line.
+    for gap in (.001,.0025):
+        parts = water_edges.spans(new,zone.difference(old.buffer(gap)))
+        part = min(parts,key=site.distance,default=None)
+        if part is None:
+            continue
+        ends = [Point(part.coords[i]) for i in (0,-1)]
+        if any(old.distance(p)>gap+1e-6 or zone.boundary.distance(p)<1e-7 for p in ends):
+            continue
+        a,b = map(old.project,ends)
+        if not .004<abs(b-a)<.6 or part.length>3*abs(b-a):
+            continue
+        before = substring(old,a,b)
+        if before.hausdorff_distance(part)>.022:
+            continue
+        trace = part.simplify(.00028)
+        if len(trace.coords)<3:
+            continue
+        gain = Polygon([*before.coords,*list(trace.coords)[-2:0:-1]])
+        if gain.is_valid and gain.contains(site):
+            return before,gain
+
+
+def dry_rim(old, gain, site, water, protected):
+    # Snap numerical seams between adjacent satellite windows before
+    # tracing the part still attached to the mainland. A channel can
+    # separate the site from land even when the radar marks both dry.
+    dry = next((p for p in get_parts(gain.difference(water,grid_size=1e-7))
+                if p.contains(site)),None)
+    # Reject edits that would lose over a third of the surveyed land.
+    if dry is None or dry.area<2*gain.area/3:
+        return
+    parts = get_parts(line_merge(dry.exterior.difference(old.buffer(.00008))))
+    if len(parts)!=1 or parts[0].is_closed:
+        return
+    line = parts[0].simplify(.00022)
+    a,b = (old.project(Point(line.coords[i])) for i in (0,-1))
+    if a==b or len(line.coords)<3:
+        return
+    before = substring(old,a,b)
+    arc = LineString([before.coords[0],*list(line.coords)[1:-1],before.coords[-1]])
+    land = Polygon([*before.coords,*list(arc.coords)[-2:0:-1]])
+    # Leave room for plate rounding and reject a simplified outline
+    # that would fill appreciable amounts of observed water.
+    if (land.is_valid and land.contains(site) and arc.distance(site)>.00025
+            and land.intersection(water).area<.04*land.area
+            and not len(protected.query(land,predicate='intersects'))):
+        return arc
+
+
+def coastal_places(folder, group, sites, radar, names, sources, protected):
+    plate = max(group['india'],key=lambda ring: Polygon(ring).area)
+    sea = max(group['coast'],key=lambda ring: Polygon(ring).area)
+    mainland = Polygon([(x/1000,y/1000) for x,y in plate])
+    shores = mainland_coasts(plate,sea)
+    points = STRtree(sites)
+    # Only inspect places outside the drawing and within the original
+    # generalisation distance. No coordinates are moved to meet a bank.
+    nearby = set()
+    for shore in shores:
+        nearby.update(points.query(shore,predicate='dwithin',distance=.014))
+    changed = []
+    for i in sorted(nearby):
+        site = sites[i]
+        if (mainland.covers(site) or len(protected.query(site,predicate='intersects'))
+                or not radar.contains(site)
+                or any(region.intersects(site) for region in changed)):
+            continue
+        if any(survey.tile(folder,n,code).covers(site)
+               for n in names if survey.tile_bounds(n).covers(site) for code in ('BH080','BH140')):
+            continue
+        source = sources.geometries[sources.nearest(site)]
+        shore = min(shores,key=site.distance)
+        proposal = headland(shore,source,site)
+        if not proposal:
+            continue
+        old,gain = proposal
+        if (gain.intersection(mainland).area>1e-10
+                or any(gain.intersects(region) for region in changed)):
+            continue
+        bounds,water = worldcover.coverage(folder,gain)
+        if gain.difference(bounds).area>1e-10:
+            continue
+        arc = dry_rim(old,gain,site,water,protected)
+        if arc and water_edges.splice_plate(group,[arc],[]):
+            changed.append(gain)
+
+
+def restore(folder, group, routes, rivers, lakes, sites, cached):
     def degrees(ring):
         return [(x/1000,y/1000) for x,y in ring]
 
@@ -146,3 +242,5 @@ def restore(folder, group, routes, rivers, lakes, cached):
                         or not confirmed(folder,mainland,change)):
                     continue
                 water_edges.splice_plate(group,[arc],[])
+    if len(sources.geometries):
+        coastal_places(folder,group,sites,radar,names,sources,protected)

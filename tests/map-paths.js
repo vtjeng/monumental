@@ -76,11 +76,7 @@ function decode(volume,mapData,root){
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
   // compression as the pen. One pixel at 24× with a 42 px/degree base.
-  const places=localTowns=>new Function('localTowns',read('monuments.js')+'\n'+read('towns.js')+'\n'+read('landmarks.js')+`
-   return [...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
-    ...summits.map(([name,x,y])=>[name,x,y,'peak']),
-    ...[...cities,...extraTowns,...localTowns].map(([name,x,y])=>[name,x,y,'town']),...landmarks]
-  `)(localTowns);
+  const places=localTowns=>require('../tools/india-places.cjs')(read,localTowns);
   return new Function('Path2D','document','places',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
    function lines(path){
     return segments.get(path).map(({points})=>Array.from(points,(v,i)=>(i%2?v:v*.93)/1000))
