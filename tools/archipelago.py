@@ -350,7 +350,10 @@ def compact(value):
 
 # Split the long bank stream across the two assets. Rejoin before
 # decoding, so no extra path or bend is introduced at the file edge.
-bank_data = encode(out[6],pins | contacts)
+bank_pins = pins | contacts
+for ring in out[6]:
+    bank_pins.update(water_edges.bank_bends(ring))
+bank_data = encode(out[6],bank_pins)
 split = max(0,len(bank_data)-140000)
 credit = '// Generated alongside coasts.js by tools/archipelago.py. BIG Rupabumi Indonesia, SRTM Water Body Data, ESA WorldCover 2021, World Bank / ESMAP (2017, CC BY 4.0).\n'
 Path('indonesia/river-links.js').write_text(credit +

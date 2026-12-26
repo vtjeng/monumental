@@ -3,7 +3,7 @@ from functools import lru_cache
 from itertools import permutations
 from math import dist
 
-from shapely import LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge, node, union_all
+from shapely import LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge, linestrings, node, union_all
 from shapely.ops import substring
 
 import big_rivers
@@ -20,6 +20,27 @@ def masks(folder, names):
 
 def spans(line, zone):
     return list(get_parts(line_merge(line.intersection(zone))))
+
+
+def bank_bends(ring):
+    """Keep the pen from rounding a bend through the opposite bank."""
+    # The pen cuts at most half the shorter segment on either side
+    # of the vertex. Chords of that outermost quadratic bound the
+    # area swept out by every smaller cut, including at sharp bends.
+    edges = STRtree(linestrings(list(zip(ring,ring[1:]))))
+    for i,b in enumerate(ring[:-1]):
+        prev = (i-1) % (len(ring)-1)
+        u = complex(*ring[prev])-complex(*b)
+        v = complex(*ring[i+1])-complex(*b)
+        cut = min(abs(u),abs(v))/2
+        if not cut:
+            continue
+        def point(t):
+            z = complex(*b)+cut*((1-t)**2*u/abs(u)+t*t*v/abs(v))
+            return z.real,z.imag
+        swept = Polygon([b,*(point(j/4) for j in range(5))])
+        if swept.area and any(j not in (prev,i) for j in edges.query(swept,predicate='intersects')):
+            yield b
 
 
 def bank_patch(body, source, zone):

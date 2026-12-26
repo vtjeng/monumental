@@ -118,6 +118,15 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(group['coast'],[old])
         self.assertEqual(group['india'],[old])
 
+    def test_pin_the_bend_that_would_cut_a_channel_in_two(self):
+        # The inside bank passes close to the outer corner. A rounded
+        # stroke at (0,0) would cut across both arms of the channel.
+        ring = [(0,0),(100,0),(100,8),(8,8),(8,100),(0,100),(0,0)]
+        self.assertEqual(set(water_edges.bank_bends(ring)),{(0,0)})
+        self.assertEqual(set(water_edges.bank_bends(ring[::-1])),{(0,0)})
+        wide = [(0,0),(100,0),(100,32),(32,32),(32,100),(0,100),(0,0)]
+        self.assertFalse(list(water_edges.bank_bends(wide)))
+
     def test_move_both_banks_and_keep_true_crossings(self):
         # A road follows the old channel for 2 km. The second survey
         # places the channel just east of the road.
