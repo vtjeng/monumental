@@ -1,4 +1,87 @@
-"""Reviewed settlement anchors, keyed by GeoNames ID in the source extracts."""
+"""Check village samples and apply reviewed GeoNames positions."""
+from shapely import Point, STRtree, get_parts, set_precision, union_all
+
+import named_lakes
+import openstreetmap
+import worldcover
+
+
+class LakeSurvey:
+    def __init__(self, folder, labels):
+        # Use every named basin in the source, independent of which
+        # labels or outlines the finished map has room to show.
+        folder.mkdir(exist_ok=True)
+        self.folder = folder
+        self.lakes = STRtree(list(named_lakes.sources(folder,labels,False)))
+
+    def submerged(self, x, y):
+        point = Point(x,y)
+        if not len(self.lakes.query(point,predicate='within')):
+            return False
+        # Require roughly five WorldCover pixels of open water all
+        # around the printed position. Leave the banks for review.
+        area = point.buffer(.0005)
+        if not len(self.lakes.query(area,predicate='within')):
+            return False
+        bounds,water = worldcover.coverage(self.folder,area)
+        return (set_precision(bounds,1e-7).covers(area)
+                and set_precision(water,1e-7).covers(area))
+
+    def dry(self, x, y):
+        area = Point(x,y).buffer(.0005)
+        if len(self.lakes.query(area,predicate='intersects')):
+            return False
+        bounds,water = worldcover.coverage(self.folder,area)
+        return set_precision(bounds,1e-7).covers(area) and water.disjoint(area)
+
+
+def village_population(row):
+    # None protects administrative seats and reviewed positions.
+    # Zero in GeoNames means that no population was supplied.
+    if row[7]=='PPL' and int(row[0]) not in anchors:
+        return int(row[14])
+
+
+def nearby(folder, conflicts):
+    # Batch the searches and look beyond the acceptance radius so a
+    # second nearby village of the same name can veto a match.
+    areas = union_all([Point(x,y).buffer(.08) for _,x,y in conflicts])
+    queries = []
+    for part in sorted(get_parts(areas),key=lambda p:p.bounds):
+        x,y,u,v = part.bounds
+        queries.append(f'node["place"~"^(town|village|hamlet)$"]({y:.4f},{x:.4f},{v:.4f},{u:.4f});')
+    nodes = openstreetmap.fetch(folder,'villages','('+''.join(queries)+');')
+    for node in nodes:
+        tags = node['tags']
+        if tags.get('place') not in ('town','village','hamlet') or 'abandoned:place' in tags:
+            continue
+        yield tags.get('name'),round(node['lon'],4),round(node['lat'],4)
+
+
+def check_positions(folder, labels, samples):
+    # Check after sampling so a rejected point cannot promote another
+    # uncertain name in the same stretch of water.
+    water = LakeSurvey(folder,labels)
+    conflicts = {i:town for i,(town,pop) in enumerate(samples)
+                 if pop is not None and water.submerged(*town[1:])}
+    candidates = list(nearby(folder,conflicts.values())) if conflicts else []
+    result = []
+    for i,(town,pop) in enumerate(samples):
+        if i in conflicts:
+            name,x,y = town
+            matches = [(u,v) for other,u,v in candidates if other==name
+                       and max(abs(u-x),abs(v-y))<.08]
+            if len(matches)==1:
+                u,v = matches[0]
+                if (u-x)**2+(v-y)**2<.04**2 and water.dry(u,v):
+                    result.append([name,u,v])
+                    continue
+            if not pop:
+                continue
+            print('Review populated place in lake:',town)
+        result.append(town)
+    return result
+
 
 # Check the original longitude and latitude before applying a correction.
 # A future extract may already have moved the place. Apply corrections

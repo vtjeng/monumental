@@ -1,9 +1,10 @@
-"""Build close-scale detail with pyshp and Shapely from the GeoNames IN.zip and Natural
+"""Build close-scale detail with pyshp, rasterio and Shapely from the GeoNames IN.zip and Natural
 Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
-from settlements import reviewed_place
+from shapely import Point
+from settlements import check_positions, village_population, reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
 spellings = {
@@ -30,7 +31,7 @@ out=Path('india')
 def known():
     code=(out/'monuments.js').read_text()+'\n'+(out/'towns.js').read_text()
     return json.loads(subprocess.check_output(['node'],input=(code+'\nconsole.log(JSON.stringify([...cities,...extraTowns]))').encode()))
-def towns(path):
+def towns(path,folder):
     # Prefer populated places with recorded populations. Fill gaps from
     # named settlements without population figures in stable ID order.
     names=collections.defaultdict(list)
@@ -38,9 +39,12 @@ def towns(path):
     existing=known()
     for name,x,y,*_ in existing: names[norm(name)].append((x,y))
     ranked=[]
+    lakes=[]
     with zipfile.ZipFile(path).open('IN.txt') as f:
         for row in f:
             cols=row.decode().split('\t')
+            if cols[7] in ('LK','RSV'):
+                lakes.append(Point(float(cols[5]),float(cols[4])))
             if cols[7] not in ('PPL','PPLA2','PPLA3','PPLA4'):continue
             if int(cols[0]) in excluded:continue
             # Use the ASCII key only for selection and matching, never for lettering.
@@ -49,22 +53,23 @@ def towns(path):
             name=unicodedata.normalize('NFC',spellings.get(cols[0],cols[1]))
             x,y=positions.get(cols[0],(float(cols[5]),float(cols[4])))
             if not (67<x<98 and 6<y<37):continue
-            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y))
+            population=None if cols[0] in positions else village_population(cols)
+            ranked.append((-int(cols[14]),int(cols[0]),norm(key),name,x,y,population))
     grid=collections.defaultdict(list)
     for n,x,y,*_ in existing:grid[int(x*10),int(y*10)].append((x,y))
     selected=[]
     ranked.sort()
     # Preserve the lower zoom hierarchy when admitting closer neighbours.
     for spacing in (.09,.052):
-        for _,geoname_id,key,name,x,y in ranked:
+        for _,geoname_id,key,name,x,y,population in ranked:
             i,j=int(x*10),int(y*10)
             if any((x-u)**2+(y-v)**2<spacing**2 for a in (i-1,i,i+1)
                    for b in (j-1,j,j+1) for u,v in grid.get((a,b),())):continue
             if any((x-u)**2+(y-v)**2<.45**2 for u,v in names[key]):continue
             grid[i,j].append((x,y));names[key].append((x,y))
             town = [name[:1].upper()+name[1:],round(x,4),round(y,4)]
-            selected.append(reviewed_place(geoname_id,town))
-    return selected
+            selected.append((reviewed_place(geoname_id,town),population))
+    return check_positions(folder,lakes,selected)
 def roads(path):
     import shapefile
     from shapely import LineString, MultiLineString
@@ -97,7 +102,8 @@ if __name__ == '__main__':
     target=out/'districts.tmp'
     with target.open('w') as dest:
         dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n')
-        for name,items in [('localTowns',towns(sys.argv[1])),('roadLines',list(roads(sys.argv[2])))]:
+        dest.write('// Village positions checked against USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.\n')
+        for name,items in [('localTowns',towns(sys.argv[1],Path(sys.argv[2]).parent)),('roadLines',list(roads(sys.argv[2])))]:
             print(name,len(items))
             dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,ensure_ascii=False,separators=(',',':')) for i in items)+'];\n')
     target.replace(out/'districts.js')
