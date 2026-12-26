@@ -51,10 +51,14 @@ def crossings(shore, survey):
             yield a,b,arc
 
 
+def deep_inlet(arc, opening):
+    return arc.length>=4*opening
+
+
 def stretches(shore, survey):
     # Reject detours into another arm of a bay.
     for a,b,arc in crossings(shore,survey):
-        if .0001<b-a<3*arc.length and arc.length<4*(b-a):
+        if .0001<b-a<3*arc.length and not deep_inlet(arc,b-a):
             yield a,b,arc
 
 

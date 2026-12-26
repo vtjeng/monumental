@@ -3,7 +3,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from math import dist
 
-from shapely import LineString, Point, Polygon, STRtree, linestrings, set_precision, union_all
+from shapely import LineString, Point, Polygon, STRtree, get_parts, linestrings, set_precision, union_all
 from shapely.ops import substring
 
 import big_coast
@@ -117,6 +117,46 @@ def split_edges(outlines, inserts):
         outline[:] = expanded
 
 
+def trim_seams(groups, scales, fixed):
+    """Trim a short overhang when a survey seam splits it into two strokes."""
+    land = STRtree([Polygon(r) for r in groups[1]])
+    obstacles = STRtree([Polygon(r) for r in groups[0]+groups[6]])
+    ids = [(k,j) for k in (2,4) for j,z in enumerate(scales[k]) if z]
+    rivers = [groups[k][j] for k,j in ids]
+    lines = STRtree([LineString(r) for r in rivers])
+    ends = survey.endpoints(rivers)
+    for n,tail in enumerate(lines.geometries):
+        if len(tail.coords)!=2 or tail.length>=300:
+            continue
+        start,finish = rivers[n]
+        if len(ends[start])==1:
+            start,finish = finish,start
+        if len(ends[start])!=2 or len(ends[finish])!=1:
+            continue
+        if len(land.query(tail,predicate='intersects')) or len(obstacles.query(
+                tail,predicate='dwithin',distance=20)):
+            continue
+        line,end = next(pair for pair in ends[start] if pair[0] is not rivers[n])
+        tip = Point(start)
+        hits = land.query(tip,predicate='dwithin',distance=300-tail.length)
+        if len(hits)!=1:
+            continue
+        i, = hits
+        other = line[1 if end==0 else -2]
+        ring = groups[1][i]
+        mouth = survey.outlet(Polygon(ring),other,tip)
+        if mouth is None or tip.distance(mouth)+tail.length>300 or (round(mouth.x),round(mouth.y))==other:
+            continue
+        removed = LineString([mouth,start,finish])
+        if (len(lines.query(removed,predicate='dwithin',distance=20))!=2 or
+                len(obstacles.query(removed,predicate='dwithin',distance=20))):
+            continue
+        line[end] = survey.pin(ring,mouth,fixed)
+        # Keep stroke indices stable for captions and other references.
+        k,j = ids[n]
+        scales[k][j] = 0
+
+
 def coastal_gaps(islands, lines, groups):
     """Search from the seaward end of each isolated group, never a fork."""
     for group in groups:
@@ -136,14 +176,14 @@ def coastal_gaps(islands, lines, groups):
             yield i,j,end,p
 
 
-def shore_options(shore, targets, sources, lines):
+def shore_options(folder, shore, targets, sources, lines):
     """Only a surveyed cut between two coastal ties can reveal a missing inlet."""
     tips = STRtree([p for _,_,p in targets])
     for source in sources:
         indices = source.query(tips.geometries,predicate='dwithin',distance=.001)[1]
         near = STRtree(source.geometries[sorted(set(indices))])
-        for a,b,arc in coast.stretches(shore,near):
-            if b>shore.length:
+        for a,b,arc in coast.crossings(shore,near):
+            if b>shore.length or not .0001<b-a<3*arc.length:
                 continue
             hits = tips.query(arc,predicate='dwithin',distance=.001)
             if not len(hits):
@@ -155,6 +195,19 @@ def shore_options(shore, targets, sources, lines):
             cut = Polygon(boundary)
             if not cut.is_valid or not cut.exterior.is_ccw:
                 continue
+            if coast.deep_inlet(arc,b-a):
+                # Long detours around a bay need an exact survey tie plus
+                # one continuous body of water reaching the old coast.
+                hits = tips.query(arc,predicate='dwithin',distance=.00002)
+                if not len(hits):
+                    continue
+                bounds,water = worldcover.coverage(folder,cut)
+                if cut.difference(bounds).area>1e-10:
+                    continue
+                pool = max(get_parts(cut.intersection(water)),key=lambda p:p.area,default=None)
+                if pool is None or pool.area<.75*cut.area or pool.distance(before)>1e-7:
+                    continue
+                hits = [k for k in hits if pool.distance(tips.geometries[k])<=.001]
             edge = arc.simplify(.00015)
             for k in hits:
                 j,end,tip = targets[k]
@@ -218,7 +271,7 @@ def recover_shores(folder, rings, neighbours, rivers, fixed, islands, lines, gro
     sources = STRtree(big_coast.coastlines(folder)),survey.radar_shores(folder,windows,cached)
     for i,group in targets.items():
         current = islands.geometries[i]
-        options = shore_options(current.exterior,group,sources,lines)
+        options = shore_options(folder,current.exterior,group,sources,lines)
         others = STRtree([*neighbours,*(p for j,p in enumerate(islands.geometries) if j!=i)])
         done = set()
         for _,j,end,tip,edge,length in rank_shores(folder,options):

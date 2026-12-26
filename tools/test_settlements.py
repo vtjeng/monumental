@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from shapely import Point, box
+from shapely import Point, Polygon, box
 
 import settlements
 
@@ -18,7 +18,8 @@ class VillagePositions(unittest.TestCase):
         # No lake gazetteer entry. The position falls exactly on the seam.
         lake = box(.95,.1,1.05,.5)
         def tile(folder,name,code):
-            return lake.intersection(settlements.survey.tile_bounds(name))
+            bounds = settlements.survey.tile_bounds(name)
+            return lake.intersection(bounds) if code=='BH080' else bounds
         with patch('survey.tiles',return_value=['e000n00e','e001n00e']), \
              patch('survey.tile',tile), patch('openstreetmap.fetch',return_value=[]), \
              patch('worldcover.coverage',return_value=(box(0,0,2,1),lake)):
@@ -28,9 +29,9 @@ class VillagePositions(unittest.TestCase):
 
     def test_seasonal_reservoir_needs_consistent_long_term_water(self):
         lake = box(.2,.1,.5,.5)
-        with patch('settlements.lake_tiles',return_value=[lake]), \
+        with patch('settlements.radar_water',return_value=([lake],[])), \
              patch('worldcover.coverage',return_value=(box(0,0,1,1),box(.4,.1,.5,.5))):
-            submerged = settlements.LakeSurvey(Path('.'),[Point(.3,.2)]).submerged
+            submerged = settlements.WaterSurvey(Path('.'),[Point(.3,.2)]).submerged
             # An isolated dry year cannot establish dry ground. Every
             # neighbouring pixel must usually be wet, with valid data.
             self.history.return_value = [70]*25
@@ -55,9 +56,9 @@ class VillagePositions(unittest.TestCase):
     def test_require_open_water_in_both_surveys(self):
         lake = box(.1,.1,.5,.5)
         land = box(0,0,1,1)
-        with patch('settlements.lake_tiles',return_value=[lake]), \
+        with patch('settlements.radar_water',return_value=([lake],[])), \
              patch('worldcover.coverage') as satellite:
-            submerged = settlements.LakeSurvey(Path('.'),[Point(.2,.3)]).submerged
+            submerged = settlements.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
             self.assertFalse(submerged(.9,.9))
             self.assertFalse(submerged(.1001,.3))  # One pixel from the older shore.
             satellite.assert_not_called()
@@ -72,9 +73,9 @@ class VillagePositions(unittest.TestCase):
     def test_preserve_islands_and_ignore_window_seams(self):
         lake = box(.1,.1,.5,.5)
         water = lake.difference(box(.35,.2,.4,.3)).difference(box(.3,.1,.3+1e-12,.5))
-        with patch('settlements.lake_tiles',return_value=[lake]), \
+        with patch('settlements.radar_water',return_value=([lake],[])), \
              patch('worldcover.coverage',return_value=(lake,water)):
-            submerged = settlements.LakeSurvey(Path('.'),[Point(.2,.3)]).submerged
+            submerged = settlements.WaterSurvey(Path('.'),[Point(.2,.3)]).submerged
             self.assertFalse(submerged(.37,.25))
             self.assertTrue(submerged(.30,.25))
 
@@ -84,7 +85,7 @@ class VillagePositions(unittest.TestCase):
         def node(x, name='East Bank', kind='village'):
             return dict(tags={'name':name,'place':kind},lon=x,lat=.2)
         def check(nodes,population=0,wet=lake):
-            with patch('settlements.lake_tiles',return_value=[lake]), \
+            with patch('settlements.radar_water',return_value=([lake],[])), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),wet)), \
                  patch('openstreetmap.fetch',return_value=nodes):
                 return settlements.check_positions(Path('.'),[(source,population)])
@@ -93,7 +94,46 @@ class VillagePositions(unittest.TestCase):
         self.assertEqual(check([],300),[source])  # Keep a recorded town for review.
         self.assertFalse(check([node(.23),node(.24)]))
         self.assertFalse(check([node(.23,'West Bank')]))
+        self.assertEqual(check([node(.23,kind='suburb')]),[['East Bank',.23,.2]])
         self.assertFalse(check([node(.23,kind='locality')]))
         self.assertFalse(check([node(.205)]))
         self.assertFalse(check([node(.23)],wet=box(.1,.1,.3,.3)))
         self.assertFalse(check([node(.4)]))
+
+    def test_confirm_offshore_positions_and_keep_small_islands(self):
+        bounds = box(0,0,1,1)
+        island = box(.1999,.1999,.2001,.2001)
+        # Radar sees open sea. At 10 metres a small island is visible.
+        def tile(folder,name,code):
+            return Polygon()
+        with patch('survey.tiles',return_value=['e000n00e']), \
+             patch('survey.tile',tile), \
+             patch('worldcover.coverage',return_value=(bounds,bounds.difference(island))):
+            self.history.return_value = [99]*25
+            survey = settlements.WaterSurvey(Path('.'),[Point(.2,.2)])
+            self.assertTrue(survey.submerged(.3,.3))
+            self.assertFalse(survey.submerged(.2,.2))
+            self.assertFalse(survey.dry(.2,.2))
+            # Tidal flats or missing observations cannot establish open sea.
+            for uncertain in (55,255):
+                self.history.return_value = [99]*24+[uncertain]
+                self.assertFalse(survey.submerged(.3,.3))
+
+    def test_check_national_survey_against_nearby_namesakes(self):
+        source = ['North Bay',.2,.2]
+        point = dict(tags={'name':'North Bay','place':'village'},lon=.22,lat=.2)
+        water = box(.19,.19,.21,.21)
+        def check(regional, nodes=()):
+            with patch('settlements.radar_water',return_value=([],[water])), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),water)), \
+                 patch('openstreetmap.fetch',return_value=nodes):
+                return settlements.check_positions(Path('.'),[(source,0)],
+                                                   lambda folder,locations:regional)
+        self.history.return_value = [99]*25
+        # A second scale repeats the same position with different spacing.
+        match = ('Northbay',.221,.2)
+        self.assertEqual(check([match,match]),[['North Bay',.221,.2]])
+        self.assertEqual(check([match],[point]),[['North Bay',.22,.2]])
+        self.assertFalse(check([match,('North Bay',.26,.2)]))
+        self.assertFalse(check([('North Bay',.17,.2)],[point]))
+        self.assertFalse(check([('Northbay',.201,.2)]))

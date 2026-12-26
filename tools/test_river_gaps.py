@@ -10,6 +10,38 @@ import survey
 
 
 class OutletDiscovery(unittest.TestCase):
+    def test_trim_a_mouth_split_at_an_offshore_tile_seam(self):
+        # On this grid 100 units are about 110 metres. Only the short
+        # final stroke lies wholly beyond the bank.
+        def draw(extra=()):
+            stem = [(500,500),(500,1100)]
+            tail = [(500,1150),(500,1100)]
+            groups = [[],[list(box(0,0,1000,1000).exterior.coords)],[stem],[],[tail,*extra],[],[]]
+            scales = {2:[1],4:[2]*len(groups[4])}
+            fixed = set()
+            river_gaps.trim_seams(groups,scales,fixed)
+            return stem[-1],scales[4][0],fixed
+        self.assertEqual(draw(),((500,1000),0,{(500,1000)}))
+        # Another reach meeting the seam or crossing the tail vetoes the cut.
+        for branch in [[(500,1100),(900,700)],[(300,1120),(710,1120)]]:
+            self.assertEqual(draw([branch]),((500,1100),2,set()))
+
+    def test_deep_inlet_requires_water_and_a_surveyed_mouth(self):
+        # The two banks are much longer than the line across the opening.
+        # Both cross the old coast, with the river at the head of the bay.
+        shore = box(0,0,.1,.1).exterior.reverse()
+        arc = LineString([(.045,.2),(.045,.06),(.055,.06),(.055,.2)])
+        wet = box(.045,.06,.055,.1)
+        def find(water, y=.06):
+            tip = Point(.05,y)
+            river = LineString([(.05,.02),tip])
+            with patch('worldcover.coverage',return_value=(box(0,0,.1,.1),water)):
+                return list(river_gaps.shore_options(None,shore,[(0,-1,tip)],
+                                                      [STRtree([arc])],STRtree([river])))
+        self.assertEqual(len(find(wet)),1)
+        self.assertFalse(find(box(.045,.06,.055,.07)))  # A pool beside the tip.
+        self.assertFalse(find(wet,.0595))  # A nearby end on dry land.
+
     def test_share_both_ends_of_a_broad_mouth(self):
         shore = [(0,0),(100,1),(100,80),(0,80),(0,0)]
         bank = [(120,1),(30,0),(60,20),(120,1)]

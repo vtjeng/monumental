@@ -327,6 +327,7 @@ for (group,index),(source,road) in road_sections.items():
 # never needed a survey replacement. Leave land borders open.
 visible_rivers = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
+river_gaps.trim_seams(out,scales,fixed)
 places = list(survey.chart_places(sites))
 settlements = [point for point,kind in places if kind in ('town','monument')]
 road_paths = river_gaps.drawing(out[3]+out[5]).geometries

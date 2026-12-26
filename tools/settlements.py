@@ -7,33 +7,48 @@ import survey
 import worldcover
 
 
-def lake_tiles(folder, sites):
-    # A settlement can fall in a reservoir with no name in GeoNames.
+def radar_water(folder, sites):
+    lakes,sea = [],[]
     for name in survey.tiles(folder,survey.radar_cells(sites),False):
-        yield from get_parts(survey.tile(folder,name,'BH080'))
+        lakes.extend(get_parts(survey.tile(folder,name,'BH080')))
+        # survey.tile returns the land left after subtracting the sea.
+        coast = survey.tile(folder,name,'BA040')
+        sea.extend(get_parts(survey.tile_bounds(name).difference(coast)))
+    return lakes,sea
 
 
-class LakeSurvey:
+class WaterSurvey:
     def __init__(self, folder, sites):
         folder.mkdir(exist_ok=True)
         self.folder = folder
-        self.lakes = STRtree(list(lake_tiles(folder,sites)))
+        lakes,sea = radar_water(folder,sites)
+        self.lakes = STRtree(lakes)
+        self.sea = STRtree(sea)
 
     def submerged(self, x, y):
         point = Point(x,y)
-        if not len(self.lakes.query(point,predicate='covered_by')):
+        offshore = len(self.sea.query(point,predicate='covered_by'))>0
+        radar = self.sea if offshore else self.lakes
+        if not offshore and not len(radar.query(point,predicate='covered_by')):
             return False
         # Require roughly five WorldCover pixels of open water all
         # around the position, joining any neighbouring survey tiles.
         area = point.buffer(.0005)
-        nearby = self.lakes.geometries[self.lakes.query(area)]
-        if not union_all(nearby).covers(area):
+        if not union_all(radar.geometries[radar.query(area)]).covers(area):
             return False
+        if offshore:
+            # Tidal flats can look like water in both snapshots. Require
+            # persistent water throughout the Landsat neighbourhood too.
+            pixels = occurrence(self.folder,x,y)
+            if len(pixels)!=25 or not all(90<=v<=100 for v in pixels):
+                return False
         bounds,water = worldcover.coverage(self.folder,area)
         if not set_precision(bounds,1e-7).covers(area):
             return False
         if set_precision(water,1e-7).covers(area):
             return True
+        if offshore:
+            return False
         # A seasonal reservoir can look dry in a single year. Accept
         # the radar evidence if every pixel in a five-by-five Landsat
         # neighbourhood was water in most observations. Exclude no-data.
@@ -42,7 +57,7 @@ class LakeSurvey:
 
     def dry(self, x, y):
         area = Point(x,y).buffer(.0005)
-        if len(self.lakes.query(area,predicate='intersects')):
+        if any(len(layer.query(area,predicate='intersects')) for layer in (self.lakes,self.sea)):
             return False
         bounds,water = worldcover.coverage(self.folder,area)
         return set_precision(bounds,1e-7).covers(area) and water.disjoint(area)
@@ -58,40 +73,62 @@ def village_population(row):
 def nearby(folder, conflicts):
     # Batch the searches and look beyond the acceptance radius so a
     # second nearby village of the same name can veto a match.
+    kinds = ('town','village','hamlet','suburb')
+    pattern = '|'.join(kinds)
     areas = union_all([Point(x,y).buffer(.08) for _,x,y in conflicts])
     queries = []
     for part in sorted(get_parts(areas),key=lambda p:p.bounds):
         x,y,u,v = part.bounds
-        queries.append(f'node["place"~"^(town|village|hamlet)$"]({y:.4f},{x:.4f},{v:.4f},{u:.4f});')
-    nodes = openstreetmap.fetch(folder,'villages','('+''.join(queries)+');')
+        queries.append(f'node["place"~"^({pattern})$"]({y:.4f},{x:.4f},{v:.4f},{u:.4f});')
+    # Bound the encoded query length on long coastlines.
+    nodes = []
+    for i in range(0,len(queries),32):
+        nodes.extend(openstreetmap.fetch(folder,'villages','('+''.join(queries[i:i+32])+');'))
     for node in nodes:
         tags = node['tags']
-        if tags.get('place') not in ('town','village','hamlet') or 'abandoned:place' in tags:
+        if tags.get('place') not in kinds or 'abandoned:place' in tags:
             continue
         yield tags.get('name'),round(node['lon'],4),round(node['lat'],4)
 
 
-def check_positions(folder, samples):
+def replacement(town, candidates, regional):
+    name,x,y = town
+    def key(label):
+        return ''.join((label or '').casefold().split())
+    def matches(rows):
+        return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and key(other)==key(name)}
+
+    local,official = matches(candidates),matches(regional)
+    # A cluster of survey markers can describe one village. Use the
+    # unique mapped centre only when every other source is within 1 km.
+    choices = local or official
+    if len(choices)!=1:
+        return
+    (u,v), = choices
+    if (u-x)**2+(v-y)**2<.04**2 and all((u-a)**2+(v-b)**2<.009**2 for a,b in official):
+        return u,v
+
+
+def check_positions(folder, samples, national_places=None):
     # Check after sampling so a rejected point cannot promote another
     # uncertain name in the same stretch of water.
-    water = LakeSurvey(folder,[Point(x,y) for (_,x,y),pop in samples if pop is not None])
+    water = WaterSurvey(folder,[Point(x,y) for (_,x,y),pop in samples if pop is not None])
     conflicts = {i:town for i,(town,pop) in enumerate(samples)
                  if pop is not None and water.submerged(*town[1:])}
     candidates = list(nearby(folder,conflicts.values())) if conflicts else []
+    regional = []
+    if conflicts and national_places:
+        regional = list(national_places(folder,[(x,y) for name,x,y in conflicts.values()]))
     result = []
     for i,(town,pop) in enumerate(samples):
         if i in conflicts:
-            name,x,y = town
-            matches = [(u,v) for other,u,v in candidates if other==name
-                       and max(abs(u-x),abs(v-y))<.08]
-            if len(matches)==1:
-                u,v = matches[0]
-                if (u-x)**2+(v-y)**2<.04**2 and water.dry(u,v):
-                    result.append([name,u,v])
-                    continue
+            point = replacement(town,candidates,regional)
+            if point and water.dry(*point):
+                result.append([town[0],*point])
+                continue
             if not pop:
                 continue
-            print('Review populated place in lake:',town)
+            print('Review populated place in water:',town)
         result.append(town)
     return result
 
