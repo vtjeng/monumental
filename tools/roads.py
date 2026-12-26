@@ -161,9 +161,15 @@ def trace(lines, major, local):
             yield 3 if major[i] else 5,section,section.simplify(tolerance)
 
 
-def coastal_bends(source, sketch, islands):
+def restore_bends(source, sketch, islands, water):
     """Restore bends where a shortcut crosses water but the road stays inland."""
-    if not len(islands.query(sketch,predicate='crosses')):
+    def crosses(line):
+        return len(water.query(line,predicate='crosses')) or len(islands.query(line,predicate='crosses'))
+
+    def dry(line):
+        return not len(water.query(line,predicate='intersects')) and len(islands.query(line,predicate='within'))
+
+    if not crosses(sketch):
         return sketch
     points = list(source.coords)
     result = []
@@ -171,12 +177,12 @@ def coastal_bends(source, sketch, islands):
     for a,b in zip(sketch.coords,sketch.coords[1:]):
         # Douglas-Peucker keeps an ordered subset of the source vertices.
         end = points.index(b,start+1)
-        if end>start+1 and len(islands.query(LineString([a,b]),predicate='crosses')):
+        if end>start+1 and crosses(LineString([a,b])):
             section = LineString(points[start:end+1])
-            if len(islands.query(section,predicate='within')):
+            if dry(section):
                 # About nine metres, below one pixel at most scales.
                 bend = section.simplify(.00008)
-                if not len(islands.query(bend,predicate='within')):
+                if not dry(bend):
                     bend = section
                 result.extend(bend.coords[:-1])
                 start = end

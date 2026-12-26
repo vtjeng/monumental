@@ -314,8 +314,11 @@ class CoastalSections(unittest.TestCase):
         sketch = LineString([(.2,.8),(.8,.8)])
         inland = LineString([(.2,.8),(.5,.4),(.8,.8)])
         bridge = LineString([(.2,.8),(.5,.7),(.8,.8)])
-        self.assertEqual(roads.coastal_bends(inland,sketch,islands),inland)
-        self.assertEqual(roads.coastal_bends(bridge,sketch,islands),sketch)
+        lake = STRtree([box(.4,.6,.6,.9)])
+        # Apply the same rule at an inland shore and at the sea.
+        for land,water in [(islands,STRtree([])),(STRtree([self.base]),lake)]:
+            self.assertEqual(roads.restore_bends(inland,sketch,land,water),inland)
+            self.assertEqual(roads.restore_bends(bridge,sketch,land,water),sketch)
 
     def test_open_end_is_not_a_crossing(self):
         fragment = LineString([(.03,.85),(.2,1.1),(.4,1.02)])

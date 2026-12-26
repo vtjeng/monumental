@@ -313,8 +313,9 @@ recovered,changes = big_rivers.recover(root,out,scales,fixed,anchors,routes,
 print('Outlets traced along BIG rivers:',recovered)
 # A surveyed bend may be needed only after restoring a river mouth.
 land = STRtree(list(map(survey.polygon,out[1])))
+inland = STRtree(list(water_edges.water_bodies(out[6],bank_islands)))
 for (group,index),(source,road) in road_sections.items():
-    refined = roads.coastal_bends(source,road,land)
+    refined = roads.restore_bends(source,road,land,inland)
     if refined is not road:
         points = survey.grid(refined)
         out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]

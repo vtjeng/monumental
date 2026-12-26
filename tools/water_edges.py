@@ -124,6 +124,12 @@ def surveyed_banks(index, gap):
     return zone,water,banks,islands
 
 
+def water_bodies(rings, islands):
+    for i,ring in enumerate(rings):
+        holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
+        yield Polygon(sections.polygon(ring).exterior,holes)
+
+
 def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=()):
     """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
@@ -137,9 +143,7 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=())
                        if p.length>.009),key=lambda p:-p.length)
 
     targets = []
-    for i,ring in enumerate(rings):
-        holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
-        body = Polygon(sections.polygon(ring).exterior,holes)
+    for i,body in enumerate(water_bodies(rings,islands)):
         if body.is_valid and (gaps:=crossings(body)):
             targets.append((i,body,gaps))
     banks = big_rivers.banks(folder,[p for _,_,gaps in targets for p in gaps])
