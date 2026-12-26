@@ -4,7 +4,7 @@ import json
 import subprocess
 from urllib.parse import urlencode
 
-from shapely import LineString, Point, Polygon, STRtree
+from shapely import LineString, Point, Polygon, STRtree, union_all
 from shapely.ops import substring
 
 SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
@@ -162,12 +162,20 @@ def trace(lines, major, local):
 
 
 def restore_bends(source, sketch, islands, water):
-    """Restore bends where a shortcut crosses water but the road stays inland."""
+    """Keep shortcuts from inventing a crossing or lengthening an existing one."""
     def crosses(line):
         return len(water.query(line,predicate='crosses')) or len(islands.query(line,predicate='crosses'))
 
     def dry(line):
         return not len(water.query(line,predicate='intersects')) and len(islands.query(line,predicate='within'))
+
+    def over_water(line):
+        parts = islands.geometries[islands.query(line,predicate='intersects')]
+        ground = parts[0] if len(parts)==1 else union_all(parts)
+        inland = line.intersection(ground)
+        for j in water.query(inland,predicate='intersects'):
+            inland = inland.difference(water.geometries[j])
+        return line.length-inland.length
 
     if not crosses(sketch):
         return sketch
@@ -177,7 +185,7 @@ def restore_bends(source, sketch, islands, water):
     for a,b in zip(sketch.coords,sketch.coords[1:]):
         # Douglas-Peucker keeps an ordered subset of the source vertices.
         end = points.index(b,start+1)
-        if end>start+1 and crosses(LineString([a,b])):
+        if end>start+1 and crosses(chord:=LineString([a,b])):
             section = LineString(points[start:end+1])
             if dry(section):
                 # About nine metres, below one pixel at most scales.
@@ -185,6 +193,14 @@ def restore_bends(source, sketch, islands, water):
                 if not dry(bend):
                     bend = section
                 result.extend(bend.coords[:-1])
+                start = end
+                continue
+            # Keep actual bridges. Only undo a shortcut if it adds
+            # appreciably more water than the surveyed route (at least
+            # the 55 m allowance used when fitting the shore).
+            wet = over_water(chord)
+            if wet>.0005 and over_water(section)<min(wet-.0005,.8*wet):
+                result.extend(section.coords[:-1])
                 start = end
                 continue
         result.append(a)

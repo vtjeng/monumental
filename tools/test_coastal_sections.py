@@ -320,6 +320,18 @@ class CoastalSections(unittest.TestCase):
             self.assertEqual(roads.restore_bends(inland,sketch,land,water),inland)
             self.assertEqual(roads.restore_bends(bridge,sketch,land,water),sketch)
 
+    def test_restore_the_approach_with_a_real_crossing(self):
+        # The shortcut crosses much more of the inlet than the surveyed
+        # road, which turns inland before crossing the narrow end.
+        inlet = box(.4,.6,.6,1.1)
+        source = LineString([(.2,.8),(.38,.59),(.6,.61),(.8,.8)])
+        sketch = LineString([source.coords[0],source.coords[-1]])
+        for land,water in [(STRtree([self.base.difference(inlet)]),STRtree([])),
+                           (STRtree([self.base]),STRtree([inlet]))]:
+            result = roads.restore_bends(source,sketch,land,water)
+            self.assertEqual(result,source)
+            self.assertGreater(result.intersection(inlet).length,0)
+
     def test_open_end_is_not_a_crossing(self):
         fragment = LineString([(.03,.85),(.2,1.1),(.4,1.02)])
         self.assertTrue(self.draw(trace=fragment,towns=[self.town]).equals(self.base))
