@@ -13,6 +13,7 @@ import outline_detail
 import roads
 import railways
 import water_edges
+import inlets
 import river_gaps
 import confluences
 from shapely import LineString, STRtree, transform
@@ -373,6 +374,7 @@ for keys,files,tol,limit in [
         state_edges.reconcile(group,borders,paths)
         water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
                                  displaced,borders)
+        inlets.restore(root,group,routes,streams_drawn,result['lakePath'],'--cached-alternatives' in sys.argv)
         junctions.update(line[end] for line in streams_drawn for end in (0,-1))
         # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)

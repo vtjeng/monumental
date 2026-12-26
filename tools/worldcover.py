@@ -48,3 +48,13 @@ def along(folder, reach):
              for i in range(round(x*20),round(u*20)+1)
              for j in range(round(y*20),round(v*20)+1)]
     return union_all([a for a,_ in tiles]),union_all([b for _,b in tiles])
+
+
+def coverage(folder, region):
+    """Cover a coastal revision with adjacent windows, omitting empty cells."""
+    west,south,east,north = region.bounds
+    tiles = [window(folder,(i+.5)/10,(j+.5)/10)
+             for i in range(floor(west*10),floor(east*10)+1)
+             for j in range(floor(south*10),floor(north*10)+1)
+             if region.intersects(box(i/10,j/10,(i+1)/10,(j+1)/10))]
+    return union_all([b for b,_ in tiles]),union_all([w for _,w in tiles])
