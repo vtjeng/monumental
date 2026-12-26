@@ -1,5 +1,5 @@
 """Recover named lake outlines where radar and satellite water agree."""
-from shapely import Polygon, STRtree, get_parts, set_precision, union_all
+from shapely import Point, Polygon, STRtree, get_parts, set_precision, union_all
 
 import shore
 import survey
@@ -54,6 +54,23 @@ def sources(folder, anchors, cached):
         pending -= tried
 
 
+def satellite_shore(observed, bounds, anchor, radar):
+    # Use this survey as a shoreline only if it closes inside the window.
+    if not set_precision(bounds,1e-7).contains_properly(observed):
+        return
+    # The raster contains single dry pixels. Keep islands large enough
+    # to span the simplification tolerance on both sides.
+    tolerance = .0003
+    islands = [r for r in observed.interiors if Polygon(r).area>=(2*tolerance)**2]
+    outline = Polygon(observed.exterior,islands).simplify(tolerance)
+    # Rounding can cut off narrow inlets. Keep only the named component
+    # and reject any substantial loss of water or surveyed islands.
+    for lake in get_parts(set_precision(outline,.0001)):
+        if lake.contains(anchor) and lake.intersection(observed).area>=.99*observed.area:
+            if not any(lake.covers(Polygon(r).representative_point()) for r in radar.interiors):
+                return lake
+
+
 def discover(folder, anchors, land, protected, cached):
     """Yield isolated lakes in degrees. Leave network connections for review."""
     ground = STRtree(land)
@@ -69,8 +86,10 @@ def discover(folder, anchors, land, protected, cached):
         lake = set_precision(body.simplify(.0003),.0001)
         if not isinstance(lake,Polygon) or lake.is_empty or len(lake.interiors)!=len(body.interiors):
             continue
-        if (len(ground.query(Polygon(lake.exterior),predicate='within'))!=1
-                or len(occupied.query(lake,predicate='intersects'))):
+        if len(ground.query(Polygon(lake.exterior),predicate='within'))!=1:
+            continue
+        conflicts = occupied.geometries[occupied.query(lake,predicate='intersects')]
+        if any(not isinstance(g,Point) for g in conflicts):
             continue
         # A seasonal reservoir may be much larger in either survey.
         # Check a single connected water body containing the same point.
@@ -83,6 +102,15 @@ def discover(folder, anchors, land, protected, cached):
             if observed is None:
                 continue
             overlap = observed.intersection(lake).area
-            if overlap>=.85*lake.area and overlap>=.75*observed.area:
+            if overlap<.85*lake.area or overlap<.75*observed.area:
+                continue
+            if not len(conflicts):
                 yield lake
+                break
+            if any(water.intersects(p.buffer(.0005)) for p in conflicts):
+                continue
+            newer = satellite_shore(observed,bounds,sites[i],body)
+            if (newer is not None and len(ground.query(Polygon(newer.exterior),predicate='within'))==1
+                    and not len(occupied.query(newer,predicate='intersects'))):
+                yield newer
                 break

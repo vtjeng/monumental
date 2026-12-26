@@ -84,3 +84,23 @@ class NamedLakes(unittest.TestCase):
         # A thin causeway splits almost all the same water into two basins.
         self.assertFalse(draw(body.difference(box(.249,.19,.251,.31))))
         self.assertFalse(draw(body.difference(anchor.buffer(.005))))
+
+    def test_trace_a_complete_newer_shore_around_dry_settlements(self):
+        land = box(0,0,1,1)
+        island = box(.24,.24,.26,.26)
+        radar = box(.2,.2,.3,.3).difference(island)
+        water = radar.intersection(box(.21,.2,.3,.3))
+        village = Point(.205,.22)
+        def draw(wet,bounds=land,sites=(village,)):
+            with patch('named_lakes.sources',return_value=[radar]), \
+                 patch('worldcover.coverage',return_value=(bounds,wet)):
+                return list(named_lakes.discover(None,[Point(.22,.22)],[land],sites,True))
+        lake, = draw(water)
+        self.assertTrue(lake.equals(water))
+        # Keep the vector shore when it does not conflict with a site.
+        original, = draw(water,sites=())
+        self.assertTrue(original.equals(radar))
+        self.assertFalse(draw(water.union(island)))
+        self.assertFalse(draw(water,box(.2,.2,.3,.3)))  # Basin hits the survey edge.
+        self.assertFalse(draw(water,sites=(village,Point(.22,.23))))
+        self.assertFalse(draw(water,sites=(village,LineString([(.15,.225),(.25,.225)]))))
