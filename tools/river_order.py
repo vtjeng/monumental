@@ -1,7 +1,7 @@
 """Choose river stroke weights and reveal scales from connected reaches."""
 from collections import defaultdict
 from heapq import heappop, heappush
-from math import inf
+from math import hypot, inf
 
 from shapely import LineString, Point, Polygon, STRtree, get_parts, set_precision
 
@@ -20,6 +20,34 @@ def reaches(course, ends):
             if part.length:
                 yield part
             start = i
+
+
+def simplify_course(course, tolerance):
+    """Keep surveyed curves where simplification would draw a sharp point."""
+    draft = course.simplify(tolerance,preserve_topology=False)
+    points = list(draft.coords)
+    refine = set()
+    for i,(a,b,c) in enumerate(zip(points,points[1:],points[2:])):
+        # The pen leaves turns sharper than about 26 degrees unrounded
+        # to protect narrow features. Recover both sides from the source.
+        ux,uy = a[0]-b[0],a[1]-b[1]
+        vx,vy = c[0]-b[0],c[1]-b[1]
+        if ux*vx+uy*vy>.9*hypot(ux,uy)*hypot(vx,vy):
+            refine.update((i,i+1))
+    if not refine:
+        return draft
+    source = list(course.coords)
+    path = [points[0]]
+    start = 0
+    for i,point in enumerate(points[1:]):
+        stop = source.index(point,start+1)
+        if i in refine and stop>start+1:
+            # Less than one pixel of error at the closest view.
+            section = LineString(source[start:stop+1])
+            path.extend(section.simplify(.00015,preserve_topology=False).coords[1:-1])
+        path.append(point)
+        start = stop
+    return LineString(path)
 
 
 def drainage(mouth, graph, lengths):

@@ -18,7 +18,7 @@ import water_edges
 import named_lakes
 import big_rivers
 import river_gaps
-from river_order import reaches, main_stems, river_links, zoom, bank_zoom, final_reveals
+from river_order import reaches, simplify_course, main_stems, river_links, zoom, bank_zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
 
@@ -202,11 +202,14 @@ for name, lines in rivers.items():
 
 shores = [LineString([(x/100000,y/100000) for x,y in line]) for line in out[1]]
 trunks = main_stems(channels,shores,java)
+def add_river(group, line):
+    tolerance = .00035 if local.intersects(line) else .0007 if java.intersects(line) else .001
+    add(group,simplify_course(line,tolerance))
+
 # Keep the short connectors too, all the way to the mouth.
 for i in sorted(visible | trunks):
     _,part = channels[i]
-    tolerance = .00035 if local.intersects(part) else .0007 if java.intersects(part) else .001
-    add(2 if i in trunks else 4,part,tolerance)
+    add_river(2 if i in trunks else 4,part)
 
 # At a junction the end of one stroke must meet the others exactly.
 # A vertex with the same two neighbours on either side of a border can
@@ -275,7 +278,7 @@ for group, ids in [(2, sorted(trunks)), (4, sorted(selected-trunks))]:
 for i in sorted(starts.keys()-selected):
     line = channels[i][1]
     group = 2 if i in major else 4
-    add(group,line,.00035 if local.intersects(line) else .0007 if java.intersects(line) else .001)
+    add_river(group,line)
     scales[group].append(starts[i])
 out.append([])
 for border, scale in bodies:

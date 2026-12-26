@@ -11,6 +11,23 @@ import survey
 import water_edges
 
 
+class RiverDrawing(unittest.TestCase):
+    def test_keep_a_rounded_meander(self):
+        # The coarse tolerance collapses a rounded meander into a point.
+        # The shallow bend farther downstream can still be simplified.
+        line = LineString([(0,0),(.004,0),(.0046,.0003),(.005,.001),
+                           (.0046,.0017),(.004,.002),(0,.002),(0,.006),(.0004,.010),(0,.014)])
+        coarse = line.simplify(.001,preserve_topology=False)
+        refined = river_order.simplify_course(line,.001)
+        self.assertGreater(len(refined.coords),len(coarse.coords))
+        self.assertEqual(refined.coords[0],line.coords[0])
+        self.assertEqual(refined.coords[-1],line.coords[-1])
+        self.assertNotIn((.0004,.010),refined.coords)
+        self.assertLess(refined.hausdorff_distance(line),.0005)
+        self.assertEqual(list(river_order.simplify_course(line.reverse(),.001).coords),
+                         list(refined.coords)[::-1])
+
+
 class Timing(unittest.TestCase):
     def test_unbranched_link_and_spur(self):
         lines = [LineString([(x,0),(x+1,0)]) for x in range(4)]
