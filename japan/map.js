@@ -76,6 +76,19 @@ function pathOf(lines,minSize,closed=false){
 function stroke(path,colour,width){
  c.lineWidth=width;c.strokeStyle=colour;c.stroke(path)
 }
+function riverWidth(k){return Math.min(11,Math.sqrt(k/320)+.3)}
+function roadWidth(k){return Math.max(.68,Math.min(6,Math.sqrt(k/285)))}
+function drawRidges(k){
+ const growth=reliefScale(k);
+ for(const {lon,lat,size,height,seed,start,clearance} of ridges()){
+  const alpha=reveal(k/growth,start,.32);
+  if(!alpha)continue;
+  const [x,y]=project(lon,lat);
+  if(!inside(x,y,100))continue;
+  c.globalAlpha=.88*alpha;
+  hill(x,y,size,height,seed,ridgeScale(k,clearance))
+ }
+}
 function landscape(){
  const k=camera.scale;
  const land=pathOf(shores,1,true),water=pathOf(lakes,1,true);
@@ -95,17 +108,9 @@ function landscape(){
  const dry=new Path2D(water);
  dry.rect(0,0,w,h);
  c.save();c.clip(land,'evenodd');c.clip(dry,'evenodd');
- const growth=reliefScale(k);
- for(const {lon,lat,size,height,seed,start} of ridges()){
-  const alpha=reveal(k/growth,start,.32);
-  if(!alpha)continue;
-  const [x,y]=project(lon,lat);
-  if(!inside(x,y,100))continue;
-  c.globalAlpha=.88*alpha;
-  hill(x,y,size,height,seed,growth)
- }
+ drawRidges(k);
  c.restore();
- const breadth=Math.min(11,Math.sqrt(k/320)+.3);
+ const breadth=riverWidth(k);
  c.save();
  const ink=Math.min(1,k/360);
  c.globalAlpha=ink*detailInk;
@@ -122,7 +127,7 @@ function landscape(){
  }
  c.restore();
  const ways=pathOf(roads,0);
- const width=Math.max(.68,Math.min(6,Math.sqrt(k/285)));
+ const width=roadWidth(k);
  stroke(ways,'#c181391f',width*1.8);
  stroke(ways,'#9353279c',width+Math.min(1.4,k/700));
  stroke(ways,'#edc77e',width);

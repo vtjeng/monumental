@@ -1,7 +1,38 @@
 ()=>{
+ const original=hill,origin=camera;
+ // Compare the finished brush marks against both edges of the inked
+ // routes. A gap of two CSS pixels keeps even the pine tips clear.
+ function checkPasses(){
+  let hills=0,viewsChecked=0;
+  const hits={roads:0,rivers:0};
+  const pixels=()=>c.getImageData(0,0,canvas.width,canvas.height).data;
+  function clear(){
+   c.fillStyle='black';c.fillRect(0,0,w,h)
+  }
+  hill=(...args)=>{hills++;original(...args)};
+  c.save();c.lineCap=c.lineJoin='round';
+  for(const [lon,lat,width,height] of Object.values(views)){
+   for(const factor of [.75,1,1.6,3,6]){
+    const scale=Math.max(base,Math.min(maxScale,fitted(width,height)*factor));
+    camera={lon,lat,scale};
+    clear();
+    c.save();drawRidges(scale);c.restore();
+    const relief=pixels();
+    for(const [name,lines,breadth] of [['roads',roads,roadWidth(scale)*1.8],['rivers',rivers,riverWidth(scale)+1.2]]){
+     clear();stroke(pathOf(lines,0),'white',breadth+4);
+     const routes=pixels();
+     for(let i=0;i<relief.length;i+=4)if(relief[i]>3&&routes[i]>3)hits[name]++
+    }
+    viewsChecked++
+   }
+  }
+  c.restore();camera=origin;hill=original;
+  if(!hills||hits.roads||hits.rivers)throw Error('Mountain clearance '+JSON.stringify({hits,hills}));
+  return {viewsChecked,hills}
+ }
+ const passes=checkPasses();
  // Pan the actual sheet, including the viewport buckets. An interior
  // feature should move exactly as far as the paper underneath it.
- const original=hill,origin=camera;
  let current;
  hill=(x,y,width,height,seed)=>current.set('hill '+seed,[x,y]);
  let checks=0,previous;
@@ -32,8 +63,11 @@
    mark('leader '+id,alpha*full,b.dx*growth,b.dy*growth)
   }
   const g=reliefScale(k);
-  for(const [i,r] of hills.entries())mark('hill '+i,reveal(k/g,r.start,.32),0,0,r.size*g,r.height*g)
+  for(const [i,r] of hills.entries()){
+   const size=ridgeScale(k,r.clearance);
+   mark('hill '+i,reveal(k/g,r.start,.32),0,0,r.size*size,r.height*size)
+  }
  });
  if(!sweep.blendSamples)throw Error('No changes of form during zoom');
- return {checks,...sweep}
+ return {checks,...passes,...sweep}
 }
