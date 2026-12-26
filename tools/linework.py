@@ -17,7 +17,8 @@ import named_lakes
 import inlets
 import river_gaps
 import confluences
-from shapely import LineString, Point, Polygon, STRtree, transform
+import tributaries
+from shapely import LineString, Point, Polygon, STRtree, transform, union_all
 from shapely.geometry import shape as geometry
 
 root = Path(sys.argv[1])
@@ -419,6 +420,15 @@ for keys,files,tol,limit in [
     print(keys,old,detailed,count(),flush=True)
     result.update(group)
 
+# Discover inland additions against the finished outline. Append them
+# so existing river captions keep their indices into the drawing.
+home = union_all([Polygon(r).buffer(0) for r in result['india'] if len(r)>3])
+branches = tributaries.discover(root,home,streams_drawn,reveal,lambda line:smooth([line],2))
+for branch,start in branches:
+    result['rivers'][-1].append(branch)
+    starts.append(start)
+    junctions.add(branch[0])
+print('Additional HydroRIVERS tributaries:',len(branches))
 result = {key:encode(value,key in coastal_keys,key in coastal_keys or key=='lakePath') for key,value in result.items()}
 result.update(scales=scales, counts=counts)
 result.update(fineRiverStarts=starts,riverNameStarts=names,riverCaptions=captions)

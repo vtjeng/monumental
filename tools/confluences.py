@@ -58,14 +58,17 @@ def candidates(lines, starts):
             yield i,end,j,tip
 
 
-def network(folder, tips):
-    """Read the HydroRIVERS v1.0 Asia reaches near prospective junctions."""
+def asia(folder):
     path = folder/'HydroRIVERS_v10_as_shp.zip'
     if not path.exists():
         partial = path.with_suffix('.part')
         urlretrieve('https://data.hydrosheds.org/file/HydroRIVERS/'+path.name,partial)
         partial.replace(path)
+    return path
 
+
+def network(folder, tips):
+    """Read the HydroRIVERS v1.0 Asia reaches near prospective junctions."""
     # Restrict the large survey to cells within reach of the sampled arms.
     def cells(x,y,u,v):
         for i in range(floor(5*x),floor(5*u)+1):
@@ -77,7 +80,7 @@ def network(folder, tips):
         x,y = p.x/1000,p.y/1000
         search.update(cells(x-.35,y-.35,x+.35,y+.35))
     reaches = {}
-    with shapefile.Reader(str(path)) as src:
+    with shapefile.Reader(str(asia(folder))) as src:
         for shape in src.iterShapes():
             if search.isdisjoint(cells(*shape.bbox)):
                 continue
