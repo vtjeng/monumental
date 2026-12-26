@@ -13,6 +13,20 @@ import worldcover
 
 
 class WaterMask(unittest.TestCase):
+    def test_enclosed_water_is_not_the_sea(self):
+        bounds = box(-1,-1,2,2)
+        land = box(0,0,1,1)
+        gain = box(0,0,1,.4)
+        # The pond covers 30% of the gain. A narrow channel to the sea or
+        # the edge of the observation window makes that evidence ambiguous.
+        pond = box(.2,.1,.8,.3)
+        creek = box(.48,-.1,.52,.2)
+        self.assertTrue(worldcover.supports_land(gain,land,bounds,pond))
+        self.assertFalse(worldcover.supports_land(gain,land,bounds,pond.union(creek)))
+        self.assertFalse(worldcover.supports_land(gain,land,box(0,0,1,.5),box(.3,.1,.7,.5)))
+        self.assertFalse(worldcover.supports_land(gain,land,bounds,box(.05,.02,.95,.38)))
+        self.assertFalse(worldcover.supports_land(gain,land,box(0,.1,1,1),pond))
+
     def test_clip_at_tile_edge_and_keep_dry_islands(self):
         # The requested window straddles the equator. The north tile
         # covers just the northern part, with a small island in the river.

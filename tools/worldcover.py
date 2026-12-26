@@ -2,7 +2,7 @@
 from functools import lru_cache
 from math import floor
 
-from shapely import box, from_wkb, union_all
+from shapely import box, from_wkb, get_parts, union_all
 from shapely.geometry import shape
 
 
@@ -58,3 +58,21 @@ def coverage(folder, region):
              for j in range(floor(south*10),floor(north*10)+1)
              if region.intersects(box(i/10,j/10,(i+1)/10,(j+1)/10))]
     return union_all([b for b,_ in tiles]),union_all([w for _,w in tiles])
+
+
+def supports_land(gain, land, bounds, water):
+    """Check a surveyed coast against the permanent water mask."""
+    if gain.difference(bounds).area>1e-10:
+        return False
+    wet = gain.intersection(water).area
+    if wet<=.25*gain.area:
+        return True
+    # Require a majority of dry ground even on a coast dotted with
+    # ponds. Exclude only whole bodies clear of both the surveyed
+    # shoreline and the window edge, where a channel could continue.
+    if wet>=.5*gain.area:
+        return False
+    interior = bounds.buffer(-.00001)
+    enclosed = sum(pool.intersection(gain).area for pool in get_parts(water)
+                   if pool.intersects(gain) and interior.contains(pool) and land.contains_properly(pool))
+    return wet-enclosed<=.25*(gain.area-enclosed)

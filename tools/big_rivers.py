@@ -574,8 +574,9 @@ def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed,
                     or any(k!=j for k in rivers.query(change,predicate='intersects'))):
                 continue
             bounds,water = worldcover.coverage(folder,change)
-            if (change.difference(bounds).area>1e-10 or extra.intersection(water).area>.25*extra.area
-                    or cut and lost.intersection(water).area<.9*lost.area):
+            if not worldcover.supports_land(extra,candidate,bounds,water):
+                continue
+            if cut and (lost.difference(bounds).area>1e-10 or lost.intersection(water).area<.9*lost.area):
                 continue
             rings[i] = ring
             fixed.add(coast.vertex(tip.coords[0]))
