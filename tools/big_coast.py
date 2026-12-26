@@ -25,8 +25,8 @@ def windows(cache, locations, layers, radius, *, extra_fields=()):
     """Read named BIG features around a set of points at each requested scale."""
     cache.mkdir(exist_ok=True)
 
-    def fetch(layer, points):
-        squares = [box(x-radius,y-radius,x+radius,y+radius) for x,y in points]
+    def fetch(layer, points, span=radius):
+        squares = [box(x-span,y-span,x+span,y+span) for x,y in points]
         rings = [list(p.exterior.coords) for p in get_parts(union_all(squares))]
         geometry = json.dumps({'rings':[[[round(x,6),round(y,6)] for x,y in ring]
                               for ring in rings]},separators=(',',':'))
@@ -42,9 +42,17 @@ def windows(cache, locations, layers, radius, *, extra_fields=()):
             path.write_text(json.dumps(data,separators=(',',':')))
         if data.get('exceededTransferLimit'):
             half = len(points)//2
-            if not half:
+            if half:
+                return fetch(layer,points[:half],span)+fetch(layer,points[half:],span)
+            # Even one search window can exceed the server limit. Split
+            # the area until complete or at the survey's coordinate grid.
+            # The layer and object ID below deduplicate shared edges.
+            if span<=.000001:
                 raise ValueError('Incomplete BIG survey '+key)
-            return fetch(layer,points[:half])+fetch(layer,points[half:])
+            x,y = points[0]
+            d = span/2
+            return [row for u in (x-d,x+d) for v in (y-d,y+d)
+                    for row in fetch(layer,[(u,v)],d)]
         return data['features']
 
     points = sorted(set(locations))
