@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, box
+from shapely import LineString, STRtree, box
 
+import bridges
 import geography as geo
 
 
@@ -30,6 +31,38 @@ class Geography(unittest.TestCase):
         parts = list(geo.crossings(LineString([(0,5),(10,5)]),land,lakes))
         self.assertEqual(sorted((k,round(LineString(p).length)) for k,p in parts),
                          [('inland water',3),('inland water',3)])
+
+    def test_local_crossing_includes_spans_over_water_but_not_a_flyover(self):
+        # The fork is wholly offshore. A different road crosses it
+        # without a common endpoint and the railway shares no road link.
+        rows = [dict(mode='roads',kind='open water',region='home',path=[(0,0),(1,0)]),
+                dict(mode='roads',kind='open water',region='surroundings',path=[(2,0),(3,0)]),
+                dict(mode='roads',kind='open water',region='surroundings',path=[(1,0),(2,0)]),
+                dict(mode='roads',kind='open water',region='surroundings',path=[(2,0),(2,1)]),
+                dict(mode='roads',kind='open water',region='surroundings',path=[(1.5,-1),(1.5,1)]),
+                dict(mode='railways',kind='open water',region='surroundings',path=[(1,0),(1,1)])]
+        geo.join_crossings(rows)
+        self.assertEqual([r['region'] for r in rows],['home']*4+['surroundings']*2)
+        self.assertEqual(len({r['crossing'] for r in rows}),3)
+
+    def test_bridge_review_runs_without_network_or_cached_decks(self):
+        rows = [dict(crossing=1,path=[(0,0),(.003,0)])]
+        with tempfile.TemporaryDirectory() as tmp, patch('subprocess.check_output') as download:
+            decks = bridges.decks(Path(tmp),rows)
+            download.assert_not_called()
+            self.assertIsNone(bridges.match(LineString(rows[0]['path']),decks['roads']))
+
+    def test_bridge_must_follow_the_route(self):
+        route = LineString([(0,0),(.003,0)])
+        # A transverse bridge passes the midpoint, and a short bridge
+        # at one end cannot account for the whole crossing.
+        for bridge in [LineString([(.0015,-.01),(.0015,.01)]),
+                       LineString([(0,0),(.0006,0)]),LineString([(-.001,0),(-.0001,0)])]:
+            self.assertIsNone(bridges.match(route,STRtree([bridge])))
+        span = LineString([(.0027,.0001),(0,.0001)])
+        overlap,trace = bridges.match(route,STRtree([span]))
+        self.assertEqual(overlap,90)
+        self.assertEqual(trace,span)
 
     def test_grouping_stops_at_the_review_radius(self):
         # Adjacent marks are 2.2 km apart at the equator. The third

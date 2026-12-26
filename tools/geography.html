@@ -69,7 +69,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 <label>Layer<select id="layer"><option value="">All layers</option></select></label>
 <label>Finding<select id="kind"><option value="">All findings</option></select></label>
 <label>SWBD<select id="evidence"><option value="">Any evidence</option><option value="land">All on land</option><option value="water">All in water</option><option value="mixed">Mixed</option><option value="absent">Unchecked</option></select></label>
-<label>Search<input type="search" id="query" placeholder="Place or area no."></label>
+<label>Search<input type="search" id="query" placeholder="Place, area or crossing"></label>
 </form>
 <nav aria-label="Review pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button><button id="clear">Reset</button></nav>
 <main id="cards"></main>
@@ -104,6 +104,7 @@ function note(r,units){
  if(r.kind==='isolated')return m+' of river with no mapped outlet. Check for a missing reach, a true inland ending or clipping at the sheet edge.';
  if(r.kind==='late')return m+' between ends. Visible at '+at+', connected at '+Number(r.until.toFixed(2))+(units==='zoom'?'×':' '+units)+'. Check the connecting stroke’s reveal scale.';
  if(r.kind==='near'||r.kind==='past')return m+' between the marked points. Check the source for a junction, overpass or genuine terminus.';
+ if(r.overlap)return m+' over mapped water. '+r.overlap+'% of this section follows a mapped bridge within about 50 m.';
  return m+' over mapped water. '+(r.survey==='100% on land'?'Check whether the coastline or bank lost a bend.':'Check for a bridge or causeway, then compare the route and the banks.')
 }
 const scale=(n,units)=>Number(n.toFixed(2))+(units==='zoom'?'×':' '+units);
@@ -118,6 +119,11 @@ function panel(c,rows,right,stage){
    if(name.startsWith('SWBD'))continue;
    sources.push(name);
    ink+=paths(name,name.startsWith('BIG')?'coast':name.split(' ').at(-1))
+  }
+  const decks=rows.filter(r=>r.deck);
+  if(decks.length){
+   sources.push('<a href="https://www.openstreetmap.org/copyright">Bridges © OpenStreetMap contributors</a> · Dec 2026');
+   for(const r of decks)ink+='<path class="focus" d="'+r.deck+'"/>'
   }
  }else{
   for(const name of ['land','lakes','rivers','roads','railways'])ink+=paths(name,name);
@@ -137,10 +143,10 @@ function panel(c,rows,right,stage){
  return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+'<small>'+sources.join(' · ')+'</small></figure>'
 }
 function card({c,id,rows}){
- const legend=[['red','Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
+ const legend=[['red',rows.some(r=>r.deck)?'Review mark and matching bridge':'Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
  const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
  const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
- const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small></div></div>').join('');
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small></div></div>').join('');
  return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
 }
 function evidence(r){
@@ -162,15 +168,16 @@ $('cards').onclick=e=>{
 const fold=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 function render(){
  const [volume,scope,layer,kind,source,query]=fields.map(id=>$(id).value.trim());
+ const crossing=/^crossing\s+(\d+)$/i.exec(query);
  const matches=[];
  let count=0;
  cases.forEach((c,i)=>{
   if(volume&&volume!==c.volume)return;
   const id=i+1,more=c.rows[0].region==='surroundings';
   if(scope==='local'&&more||scope==='out'&&!more)return;
-  const rows=c.rows.filter(r=>(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(!source||source===evidence(r)));
+  const rows=c.rows.filter(r=>(!crossing||r.crossing===Number(crossing[1]))&&(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(!source||source===evidence(r)));
   if(!rows.length)return;
-  if(query&&(/^#?\d+$/.test(query)?Number(query.replace('#',''))!==id:
+  if(query&&!crossing&&(/^#?\d+$/.test(query)?Number(query.replace('#',''))!==id:
      !fold([c.title,...rows.map(r=>r.name||'')].join(' ')).includes(fold(query))))return;
   count+=rows.length;
   matches.push({c,id,rows})

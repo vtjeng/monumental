@@ -9,6 +9,7 @@ import subprocess
 from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get_parts,
                      line_merge, prepare, union_all)
 
+import bridges
 import shore
 import shapefile
 import survey
@@ -89,6 +90,35 @@ def river_focus(group,rivers,water):
     return focus
 
 
+def join_crossings(rows):
+    # A bridge can split at a junction over water. Keep measurements for
+    # each arm but give connected spans one reference and one local scope.
+    ends = {}
+    for i,row in enumerate(rows):
+        if row['kind'] in ('open water','inland water'):
+            for pt in (row['path'][0],row['path'][-1]):
+                ends.setdefault((row['mode'],row['kind'],tuple(pt)),[]).append(i)
+    number = 0
+    for members in ends.values():
+        if 'crossing' in rows[members[0]]:
+            continue
+        group = set(members)
+        pending = list(group)
+        while pending:
+            r = rows[pending.pop()]
+            for pt in (r['path'][0],r['path'][-1]):
+                for j in ends[r['mode'],r['kind'],tuple(pt)]:
+                    if j not in group:
+                        group.add(j)
+                        pending.append(j)
+        number += 1
+        local = any(rows[j]['region']=='home' for j in group)
+        for j in group:
+            rows[j]['crossing'] = number
+            if local:
+                rows[j]['region'] = 'home'
+
+
 def analyse(data):
     layers = {k:shapes(data[k]) for k in ('land','lakes','home')}
     layers['rivers'] = STRtree(list(map(LineString,data['rivers'])))
@@ -119,6 +149,7 @@ def analyse(data):
             issue['xy'] = LineString(path).interpolate(.5,normalized=True).coords[0]
         else:
             issue['xy'] = path[0]
+    join_crossings(data['issues'])
     return layers
 
 def priority(issue):
@@ -271,6 +302,8 @@ def panel(group,data,layers,refs,tiles,folder,towns):
         sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
     for issue in group:
         compare(issue,tiles,folder)
+        if 'deck' in issue:
+            issue['deck'] = trace([issue['deck']])
         if 'at' in issue:
             # Show the network at the flagged threshold as well as at
             # full detail. A later lake can also supply a river outlet.
@@ -302,7 +335,7 @@ def panel(group,data,layers,refs,tiles,folder,towns):
                 survey=sources,rows=group,units=data['units'])
 
 
-def report(folder,fetch=False):
+def report(folder,fetch=False,fetch_bridges=False):
     refs = references(folder)
     tiles = water_tiles(folder)
     cases = []
@@ -310,6 +343,12 @@ def report(folder,fetch=False):
     for volume in registry:
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
+        decks = bridges.decks(folder,data['issues'],fetch_bridges)
+        for row in data['issues']:
+            if 'crossing' in row:
+                match = bridges.match(LineString(row['path']),decks[row['mode']])
+                if match:
+                    row['overlap'],row['deck'] = match
         missing = missing_tiles(data['issues'],tiles)
         if missing and fetch:
             folder.mkdir(parents=True,exist_ok=True)
@@ -332,14 +371,15 @@ def write(cases,folder):
     with (folder/'geography.csv').open('w',newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
-                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat'])
+                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %'])
         for i,case in enumerate(cases,1):
             for row in case['rows']:
                 writer.writerow([i,case['volume'],case['title'],row['region'],row['mode'],row['kind'],
                                  row.get('name',''),row.get('type',''),*(round(v,6) for v in row['xy']),
                                  row['metres'],row.get('survey',''),row.get('at',''),row.get('until',''),
                                  case['units'],len(row.get('group',[])) or '',
-                                 ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path'])])
+                                 ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path']),
+                                 row.get('crossing',''),row.get('overlap','')])
     for case in cases:
         for row in case['rows']:
             del row['path']
@@ -353,6 +393,8 @@ if __name__=='__main__':
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
     args.add_argument('--fetch-missing',action='store_true',
                       help='Download SWBD tiles for home crossings and flagged places before comparison.')
+    args.add_argument('--fetch-bridges',action='store_true',
+                      help='Cache OpenStreetMap bridge traces near road and railway crossings.')
     options = args.parse_args()
     subprocess.run(['node',HERE/'stage.mjs'],check=True)
-    write(report(options.survey,options.fetch_missing),RESULTS)
+    write(report(options.survey,options.fetch_missing,options.fetch_bridges),RESULTS)
