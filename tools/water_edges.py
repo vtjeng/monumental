@@ -9,6 +9,7 @@ from shapely.ops import substring
 
 import openstreetmap
 import big_rivers
+import bridges
 import coastal_sections as sections
 import survey
 import worldcover
@@ -867,6 +868,55 @@ def plate_outlet(folder, rivers, index, old_shore, shore, added):
             return edge,rivers[i],updated if end else updated[::-1]
 
 
+def bridge_opening(dry, lakes, deck, gap, bounds, observed):
+    """Reconnect a tidal channel that radar closed at a bridge."""
+    # Only a continuous stretch of observed water under the deck can
+    # overturn the radar mask. Keep the exact shores at both ends.
+    if deck.intersection(observed).length<.7*deck.length:
+        return
+    mask = dry.difference(lakes)
+    for channel in get_parts(observed.intersection(mask)):
+        if (not bounds.contains_properly(channel)
+                or channel.intersection(deck).length<.5*deck.length
+                or channel.boundary.intersection(dry.boundary).length<.001
+                or channel.boundary.intersection(lakes.boundary).length<.001):
+            continue
+        # Allow the same survey to recover the adjoining embankment,
+        # but never trace a clipping edge or extend it across the deck.
+        approaches = [p for p in get_parts(bounds.difference(observed).difference(mask))
+                      if bounds.contains_properly(p) and p.intersects(channel)
+                      and p.intersection(gap).length>.001 and p.intersection(deck).length<.0005]
+        land = union_all(approaches)
+        if channel.boundary.intersection(lakes.boundary).difference(land).length>.001:
+            return channel,land
+
+
+def under_bridges(folder, gaps, dry, lakes):
+    mask = dry.difference(lakes)
+    # Search only where radar separates inland water from open sea
+    # at the same route. A causeway can be real.
+    coast = STRtree([p.boundary for p in get_parts(dry)])
+    inland = STRtree(get_parts(lakes))
+    near = [gap for gap in gaps if gap.length>.009
+            and len(coast.query(gap,predicate='dwithin',distance=.005))
+            and len(inland.query(gap,predicate='dwithin',distance=.005))]
+    if not near:
+        return mask
+    paths = STRtree(near)
+    for network in bridges.survey(folder,near).values():
+        for deck in network.geometries:
+            if deck.length<.005:
+                continue
+            match = bridges.match(deck,paths)
+            if match and match[0]>=90:
+                _,gap = match
+                opening = bridge_opening(dry,lakes,deck,gap,*worldcover.along(folder,gap))
+                if opening:
+                    channel,approach = opening
+                    mask = mask.difference(channel).union(approach)
+    return mask
+
+
 def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
@@ -886,7 +936,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
         return
     _,water = masks(folder,tuple(names))
     dry = union_all([survey.tile(folder,n,'BA040') for n in names])
-    mask = dry.difference(water)
+    mask = under_bridges(folder,gaps,dry,water)
     edges = survey.shore_parts(mask,names)
     # A crossing may include both a real bridge and an approach on
     # surveyed land. Measure each continuous dry stretch separately.

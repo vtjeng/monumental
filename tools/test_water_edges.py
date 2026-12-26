@@ -274,6 +274,24 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(attempt(old))
         self.assertIsNone(attempt(surveyed,old))
 
+    def test_open_water_under_a_bridge_but_keep_the_approach(self):
+        # Radar sees the road as a solid strip between an inland body
+        # and the sea. The satellite also sees a short dry approach.
+        dry = box(-.1,-.002,.1,.1)
+        lake = box(-.016,-.001,.01,.08).difference(box(-.01,-.001,.01,.002))
+        gap = LineString([(-.03,0),(.03,0)])
+        bridge = LineString([(-.01,0),(.01,0)])
+        bounds = box(-.05,-.05,.05,.05)
+        channel = box(-.01,-.05,.01,.05).union(box(-.016,.01,.011,.05))
+        approach = box(-.016,-.001,-.01,.01)
+        def plan(seen,coverage=bounds):
+            return water_edges.bridge_opening(dry,lake,bridge,gap,coverage,seen)
+        opened,land = plan(channel)
+        self.assertTrue(opened.covers(bridge))
+        self.assertTrue(land.covers(approach))
+        self.assertIsNone(plan(channel.difference(box(-.05,.001,.05,.002))))
+        self.assertIsNone(plan(channel,box(-.01,-.05,.05,.05)))
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.
