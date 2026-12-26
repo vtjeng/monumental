@@ -403,3 +403,19 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(attempt(ends=[Point(.01,.001)]))
         self.assertIsNone(attempt(routes=[rail,LineString([(-.1,.001),(.01,.001)])]))
         self.assertIsNone(attempt(pieces=[island,box(.007,0,.009,.008)]))
+
+    def test_short_crossings_need_dry_land_across_the_whole_gap(self):
+        old = list(box(0,0,100,100).exterior.coords)
+        # The route projects about 400 m beyond the old coast. Only
+        # the first survey places the entire extension safely inland.
+        route = LineString([(.05,.08),(.05,.104)])
+        for height in (.11,.1041,.102):
+            trace = LineString([(.02,.02),(.02,.09),(.03,height),(.07,height),(.08,.09),(.08,.02)])
+            land = box(0,0,.1,.1).union(Polygon(trace.coords))
+            group = {'coast':[old],'india':[old],'states':{'one':[old]}}
+            with patch.object(survey,'radar_tiles',return_value=['tile']), \
+                 patch.object(survey,'tile',return_value=land), \
+                 patch.object(survey,'shore_parts',return_value=STRtree([trace])), \
+                 patch.object(water_edges,'masks',return_value=(None,Polygon())):
+                water_edges.plate_shores(None,group,[route],[],True)
+            self.assertEqual(Polygon(group['india'][0]).contains(Point(50,104)),height==.11)

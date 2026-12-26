@@ -711,7 +711,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     for route in routes:
         for i in home.query(route,predicate='intersects'):
             gap = route.difference(home.geometries[i])
-            gaps.extend(p for p in get_parts(gap) if .009<p.length<.25 and
+            gaps.extend(p for p in get_parts(gap) if .001<p.length<.25 and
                         len(sea.query(p,predicate='dwithin',distance=.001)))
     names = survey.radar_tiles(folder,[p.buffer(.02) for p in [*gaps,*displaced]],cached)
     if not names:
@@ -726,6 +726,10 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     # equally displaced headland, invisible to a land-containment test.
     targets = STRtree([q for p in gaps for q in get_parts(p.intersection(mask)) if q.length]
                       + list(displaced))
+    # Shorter crossings can be genuine bridges or small offsets between
+    # surveys. Require dry ground beyond the simplification tolerance
+    # around the entire crossing, not just one of its approaches.
+    short = STRtree([p for p in gaps if p.length<=.009 and mask.covers(p.buffer(.0005))])
     tips = STRtree([Point(p) for r in rivers for p in degrees([r[0],r[-1]])])
     roads = STRtree(routes)
     # An island hidden inside the mainland is a long detour between
@@ -757,7 +761,10 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
                 continue
             old = substring(shore,a,b)
             area = Polygon([*trace.coords,*list(old.coords)[-2:0:-1]])
-            if not area.is_valid or not survey.gains_approach(area,targets):
+            if not area.is_valid:
+                continue
+            if not survey.gains_approach(area,targets) and not any(
+                    short.geometries[j].difference(area).length<1e-8 for j in short.query(area)):
                 continue
             source = edges.geometries[edges.nearest(trace.interpolate(.5,normalized=True))]
             patches = inlet_patches(shore,source,a,b)
