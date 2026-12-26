@@ -325,6 +325,8 @@ for (group,index),(source,road) in road_sections.items():
 # never needed a survey replacement. Leave land borders open.
 visible_rivers = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
+contacts = river_gaps.bank_contacts(out[1],out[6])
+fixed.update(contacts)
 final_reveals(out,scales)
 pins = junctions(out[2::2]) | mouths | links
 
@@ -348,7 +350,7 @@ def compact(value):
 
 # Split the long bank stream across the two assets. Rejoin before
 # decoding, so no extra path or bend is introduced at the file edge.
-bank_data = encode(out[6],pins)
+bank_data = encode(out[6],pins | contacts)
 split = max(0,len(bank_data)-140000)
 credit = '// Generated alongside coasts.js by tools/archipelago.py. BIG Rupabumi Indonesia, SRTM Water Body Data, ESA WorldCover 2021, World Bank / ESMAP (2017, CC BY 4.0).\n'
 Path('indonesia/river-links.js').write_text(credit +

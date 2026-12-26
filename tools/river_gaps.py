@@ -3,7 +3,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from math import dist
 
-from shapely import LineString, Point, Polygon, STRtree, set_precision
+from shapely import LineString, Point, Polygon, STRtree, linestrings, set_precision
 from shapely.ops import substring
 
 import big_coast
@@ -71,6 +71,38 @@ def plate_mouths(rivers, shores, outlines, source):
     tips = {grid(line[end]) for line in rivers for end in (0,-1)}
     fixed.update(p for shore in shores for p in shore if grid(p) in tips)
 
+    split_edges(outlines,inserts)
+    return fixed
+
+
+def bank_contacts(shores, banks):
+    """Keep the bank closing a broad river mouth flush with the coast."""
+    def edges(rings):
+        return [(a,b) for ring in rings for a,b in zip(ring,ring[1:]) if a!=b]
+
+    if not banks or not shores:
+        return set()
+    coast,water = edges(shores),edges(banks)
+    index = STRtree(linestrings(coast))
+    sides = linestrings(water)
+    inserts = defaultdict(set)
+    fixed = set()
+    # Independently rounded copies may differ by a grid step. Require a
+    # shared span well beyond that uncertainty, not just a crossing.
+    for i,j in zip(*index.query(sides,predicate='dwithin',distance=1)):
+        pairs = [(coast[j],sides[i]),(water[i],index.geometries[j])]
+        ends = {p for edge,line in pairs for p in edge if line.distance(Point(p))<=1}
+        if len(ends)!=2 or dist(*ends)<10:
+            continue
+        fixed.update(ends)
+        for edge,_ in pairs:
+            inserts[tuple(sorted(edge))].update(ends.difference(edge))
+
+    split_edges(shores+banks,inserts)
+    return fixed
+
+
+def split_edges(outlines, inserts):
     # National borders and state fills can traverse the same edge backwards.
     for outline in outlines:
         if len(outline)<2:
@@ -82,7 +114,6 @@ def plate_mouths(rivers, shores, outlines, source):
                 expanded.extend(sorted(points,key=lambda p:dist(a,p)))
             expanded.append(b)
         outline[:] = expanded
-    return fixed
 
 
 def coastal_gaps(islands, lines, groups):

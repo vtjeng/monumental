@@ -10,6 +10,22 @@ import survey
 
 
 class OutletDiscovery(unittest.TestCase):
+    def test_share_both_ends_of_a_broad_mouth(self):
+        shore = [(0,0),(100,1),(100,80),(0,80),(0,0)]
+        bank = [(120,1),(30,0),(60,20),(120,1)]
+        pins = river_gaps.bank_contacts([shore],[bank])
+        self.assertEqual(pins,{(30,0),(100,1)})
+        self.assertEqual(shore[:3],[(0,0),(30,0),(100,1)])
+        self.assertEqual(bank[:3],[(120,1),(100,1),(30,0)])
+        self.assertEqual(river_gaps.bank_contacts([shore],[bank]),pins)
+        self.assertTrue(Polygon(shore).is_valid and Polygon(bank).is_valid)
+
+    def test_leave_distinct_shores_and_single_point_contacts_alone(self):
+        shore = [(0,0),(100,0),(100,80),(0,80),(0,0)]
+        banks = [[(10,2),(50,2),(20,10),(10,2)],[(60,0),(70,20),(50,20),(60,0)]]
+        self.assertFalse(river_gaps.bank_contacts([shore],banks))
+        self.assertEqual(len(shore),5)
+
     def test_follow_a_short_approach_and_pin_both_shore_copies(self):
         # Distances on this plate are in millidegrees. A state outline
         # shares the coast in reverse. A canal runs parallel to the sea.
