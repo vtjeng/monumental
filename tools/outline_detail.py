@@ -139,17 +139,27 @@ def prevent_false_crossings(plans, tiers):
         while True:
             keys = [[i for i,f in enumerate(flags) if f>>1<=tier] for _,flags in paths]
             strokes = [LineString([p[i] for i in idx]) for (p,_),idx in zip(paths,keys)]
-            changed = False
-            for i,j in zip(*STRtree(strokes).query(strokes,predicate='crosses')):
-                # Each pair occurs twice. Refine each side in turn.
-                if original[i].crosses(original[j]):
+            changed = set()
+            for i,j in zip(*STRtree(strokes).query(strokes,predicate='intersects')):
+                if i==j:
                     continue
+                # Separate shores must stay apart even at a single point.
+                # Where the originals meet, preserve genuine junctions.
+                separate = original[i].disjoint(original[j])
+                if not separate and (not strokes[i].crosses(strokes[j]) or original[i].crosses(original[j])):
+                    continue
+                conflict = strokes[j].intersects if separate else strokes[j].crosses
                 points,flags = paths[i]
                 for a,b in pairwise(keys[i]):
-                    if b>a+1 and LineString([points[a],points[b]]).crosses(strokes[j]):
-                        changed |= advance(flags,a,b,tier)
+                    if b>a+1 and conflict(LineString([points[a],points[b]])):
+                        advance(flags,a,b,tier)
+                        changed.add(i)
             if not changed:
                 break
+            # A newly exposed bend may now cross its own opposite bank.
+            for i in changed:
+                if original[i].is_ring:
+                    restore_bends(*paths[i],tiers)
 
 
 def restore_bends(points, flags, tiers):

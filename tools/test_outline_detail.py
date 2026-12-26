@@ -81,6 +81,20 @@ class OutlineDetail(unittest.TestCase):
         prevent_false_crossings([(main,[1,0,0]),(branch,flags)],2)
         self.assertEqual(flags,[1,0,0,0,4,0])
 
+    def test_keep_island_and_opposite_bank_clear_at_every_scale(self):
+        # The bottom shortcut cuts through an island. Restoring its bend
+        # would cross the top shortcut, so the top must move too.
+        ring = [(0,0),(5,4),(10,0),(10,3),(5,7),(0,3),(0,0)]
+        for y in (0,-1):
+            # The second island only touches the shortcut at its tip.
+            island = [(4,y-1),(6,y-1),(5,y+1),(4,y-1)]
+            flags = [1,2,0,0,4,0,0]
+            prevent_false_crossings([(ring,flags),(island,[1,0,0,0])],3)
+            for tier in range(3):
+                body = Polygon([p for p,f in zip(ring,flags) if f>>1<=tier])
+                self.assertTrue(body.is_valid)
+                self.assertTrue(body.disjoint(Polygon(island)))
+
     def test_keep_a_real_crossing(self):
         # A surveyed crossing does not need any more detail.
         a = [(0,0),(5,1),(10,0)]

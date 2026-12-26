@@ -435,14 +435,22 @@ for branch,start in branches:
     starts.append(start)
     junctions.add(branch[0])
 print('Additional HydroRIVERS tributaries:',len(branches))
-# Refine both sides of a false crossing before counting or packing the strokes.
-for key,value in result.items():
+# Check islands against both coastal and inland banks before packing.
+# Plan the coast first so it keeps precedence over shared border strokes.
+def strokes(key):
     coast = key in coastal_keys
-    plans = (levels(line,coast,coast or key=='lakePath') for line in lines(value))
-    if key=='rivers':
-        plans = list(plans)
-        outline_detail.prevent_false_crossings([(p,f) for p,f,_ in plans],len(scales))
-    result[key] = encode(value,iter(plans))
+    for line in lines(result[key]):
+        yield levels(line,coast,coast or key=='lakePath')
+
+
+planned = {}
+for layers in [('coast','lakePath'),('rivers',)]:
+    for key in layers:
+        planned[key] = list(strokes(key))
+    paths = [(p,f) for key in layers for p,f,_ in planned[key]]
+    outline_detail.prevent_false_crossings(paths,len(scales))
+for key,value in result.items():
+    result[key] = encode(value,iter(planned.pop(key,strokes(key))))
 result.update(scales=scales, counts=counts)
 result.update(fineRiverStarts=starts,riverNameStarts=names,riverCaptions=captions)
 print(counts)
