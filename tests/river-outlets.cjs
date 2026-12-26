@@ -1,8 +1,13 @@
 // Exercise the same graph check on small drawings and every staged volume.
 const assert=require('node:assert/strict');
-const {drawing,index,checkGaps}=require('./map-paths.js');
+const {drawing,index,checkGaps,riverReaches}=require('./map-paths.js');
 const {checkOutlets}=require('./river-graph.js');
 const line=(start,...points)=>({start,points});
+// A renderer may split a river at a crossing. A drawing seam is neither
+// a junction nor a reason to merge the next independent reach.
+const split=[line(1,1,1,5,5),{...line(1,5,5,9,9),continuation:true},line(1,9,9,9,8)];
+assert.deepEqual(riverReaches(split),[line(1,1,1,5,5,9,9),split[2]]);
+assert.throws(()=>riverReaches([split[0],{...line(1,6,5,9,9),continuation:true}]),/Broken river/);
 const land=[0,0,10,0,10,10,0,10,0,0],lake=line(2,2,3,4,3,4,5,2,5,2,3);
 function test(rivers,lakes=[],shores=[land]){
  return checkOutlets({rivers,lakes,shores,tolerance:.001})

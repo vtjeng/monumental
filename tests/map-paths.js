@@ -53,6 +53,23 @@ function outlines(paths){
  return rings
 }
 
+// Only a source endpoint can establish a river junction. Reassemble the
+// rendering chunks first and check the pen meets exactly at each seam.
+function riverReaches(lines){
+ const reaches=[];
+ for(const {points,start,continuation} of lines){
+  if(!continuation){
+   reaches.push({points:[...points],start});
+   continue
+  }
+  const last=reaches.at(-1);
+  if(!last||last.start!==start||last.points.at(-2)!==points[0]||last.points.at(-1)!==points[1])
+   throw Error('Broken river at a drawing seam');
+  last.points.push(...points.slice(2))
+ }
+ return reaches
+}
+
 // Collect the paths from the production decoders, after smoothing,
 // omission of unplotted reaches and assignment of reveal scales.
 function drawing(volume,{mapData,networks},root='public'){
@@ -155,8 +172,8 @@ function decode(volume,mapData,root){
    ...[...inSheet,...detailTowns].map(([name,x,y])=>[name,x,y,'town']),
    ...detailPeaks.map(([name,x,y])=>[name,x,y,'peak']),...chartLandmarks,...localLandmarks]
  `)();
- return new Function('Path2D','places','joinRings',source.join('\n')+`
-  const lines=i=>paths[i].map(({p,start})=>({points:p.points,start}));
+ return new Function('Path2D','places','joinRings','riverReaches',source.join('\n')+`
+  const lines=i=>paths[i].map(({p,start,continuation})=>({points:p.points,start,continuation}));
   return {
    tolerance:1/5000,units:'px/degree',
    project:(x,y)=>[x,-y],
@@ -174,10 +191,10 @@ function decode(volume,mapData,root){
    shores:[...paths[0],...paths[1]].map(line=>line.p.points),
    lakes:lines(6).flatMap((body,i)=>[body,...(paths[6][i].islands||[]).map(ring=>({
     points:ring.map(n=>n/100000),start:body.start
-   }))]),rivers:[...lines(2),...lines(4)],
+   }))]),rivers:[...riverReaches(lines(2)),...riverReaches(lines(4))],
    lonlat:(x,y)=>[x,-y]
   }
- `)(Path,places,outlines)
+ `)(Path,places,outlines,riverReaches)
 }
 
 
@@ -209,4 +226,4 @@ function checkGaps(kind,csv,current,report){
   console.warn('::warning::Check '+(unexpected.length-errors.length)+' possible junctions against the source in '+csv);
  if(errors.length||stale.length)throw Error(errors.length+' new and '+stale.length+' stale '+kind+' gaps')
 }
-module.exports={index,nearest,outlines,drawing,checkNetworks,checkGaps,needsReview};
+module.exports={riverReaches,index,nearest,outlines,drawing,checkNetworks,checkGaps,needsReview};

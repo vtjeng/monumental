@@ -107,6 +107,8 @@ function* readLines(data,group){
    const line=group<2?build():new DetailLine(build);
    line.brush=brush;
    line.index=lines.length;
+   // Preserve reach boundaries for the outlet audit, even through a pen change.
+   if(start&&(group===2||group===4))line.continuation=true;
    // Preserve the shape of a bend even when a shortcut would cross another bank.
    if(group<2)for(const i of shoreDetail[group][line.index]||[])
     line.samples[3*i+2]=-Math.abs(line.samples[3*i+2]);
