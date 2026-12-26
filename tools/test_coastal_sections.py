@@ -237,6 +237,20 @@ class CoastalSections(unittest.TestCase):
         self.assertTrue(survey.polygon(ring).disjoint(island))
         self.assertIsNone(facing(LineString([(.5,.7),(.5,.96)])))
 
+    def test_strait_can_have_a_short_bridge_between_two_dry_approaches(self):
+        # The old shore cuts across the channel. The new survey separates
+        # the islands by about 300 m, with a straight road on both banks.
+        island = box(.45,.803,.55,1.2)
+        bank = LineString([(.1,1.1),(.3,.8),(.7,.8),(.9,1.1)])
+        def facing(road):
+            return coastal_sections.facing_shore(
+                self.base,island,STRtree([bank]),set(),STRtree([island]),[STRtree([road])],[])
+        bridge = LineString([(.5,.79),(.5,.82)])
+        self.assertIsNotNone(facing(bridge))
+        self.assertIsNotNone(facing(bridge.reverse()))
+        self.assertIsNone(facing(LineString([(.5,.79),(.5,.802)])))
+        self.assertIsNone(facing(LineString([(.5,.79),(.5,.801),(.54,.801),(.54,.82)])))
+
     def test_offshore_group_needs_a_mapped_place(self):
         # A larger island stands beside the tiny one nearest the town.
         # Only closed survey paths can supply the surrounding islands.

@@ -506,6 +506,26 @@ def harbour_chord(island, point):
             return shape
 
 
+def crosses_strait(road, mainland, island):
+    """Allow a short, direct crossing with a dry approach on each bank."""
+    if not isinstance(road,LineString):
+        return False
+    span = road.difference(mainland).difference(island)
+    if not isinstance(span,LineString) or not 0<span.length<.009:
+        return False
+    a,b = (Point(span.coords[i]) for i in (0,-1))
+    if a.distance(b)<.95*span.length:
+        return False
+    # A coastal road can graze the water and return to the same island.
+    # Look beyond each end of the crossing, in the order of the road.
+    start,stop = sorted((road.project(a),road.project(b)))
+    if min(start,road.length-stop)<.0005:
+        return False
+    before,after = road.interpolate(start-.0005),road.interpolate(stop+.0005)
+    return ((mainland.contains(before) and island.contains(after)) or
+            (island.contains(before) and mainland.contains(after)))
+
+
 def facing_shore(original, island, surveys, blocked, neighbours, evidence, ties):
     """Open a strait where a generalised shore overlaps a surveyed island."""
     shore = original.exterior
@@ -529,7 +549,8 @@ def facing_shore(original, island, surveys, blocked, neighbours, evidence, ties)
         # An approach road on the newly drawn island still has land
         # beneath it. Only the intervening channel loses land.
         channel = original.difference(revised).difference(island)
-        if not any(len(t.query(channel,predicate='intersects')) for t in evidence):
+        if all(crosses_strait(t.geometries[k],revised,island)
+               for t in evidence for k in t.query(channel,predicate='intersects')):
             return ring
 
 
