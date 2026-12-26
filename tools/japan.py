@@ -8,6 +8,7 @@ See the Japan reader for dataset links and credits.
 """
 import json
 import math
+import random
 
 from PIL import Image
 import sys
@@ -67,8 +68,13 @@ ridges = []
 for path in sorted((root / 'dem').glob('*.png')):
     x, y = map(int, path.stem.split('-'))
     with Image.open(path) as tile:
-        for j in range(4, 253, 6):
-            for i in range(4, 253, 6):
+        # Vary the point within each patch before sampling. A regular
+        # lattice of profiles is especially visible at the Nikkō scale.
+        sample = random.Random(path.stem)
+        for top in range(3, 250, 4):
+            for left in range(3, 250, 4):
+                i = left + sample.randrange(4)
+                j = top + sample.randrange(4)
                 heights = []
                 for u in (i-3, i, i+3):
                     for v in (j-3, j, j+3):
@@ -84,9 +90,9 @@ for path in sorted((root / 'dem').glob('*.png')):
 data = dict(
     ridges=sorted(ridges, key=lambda p: -p[2]),
     villages=villages,
-    shores=list(simplify(coast.geoms, .00035)),
-    lakes=list(simplify(map(LineString, lines('inwatera')), .0003)),
-    rivers=list(simplify(map(LineString, lines('riverl')), .0003)),
+    shores=list(simplify(coast.geoms, 0)),
+    lakes=list(simplify(map(LineString, lines('inwatera')), 0)),
+    rivers=list(simplify(map(LineString, lines('riverl')), 0)),
     roads=list(simplify(roads, .00018)),
     peaks=sorted((p for p in peaks if p[2] > 0), key=lambda p: -p[2]),
     posts=list(posts.values()),

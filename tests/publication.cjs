@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const volumes=require('../tools/volumes.json');
-for(const [volume,{mapData,fonts}] of Object.entries(volumes)){
+for(const [volume,{mapData,fonts,entries=50}] of Object.entries(volumes)){
  const root='public/'+volume+'/',read=f=>fs.readFileSync(root+f,'utf8');
  const html=read('index.html'),url='https://monumental.vtjeng.com/'+volume+'/';
  const tags=Object.fromEntries([...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]+)"/g)].map(m=>m.slice(1,3)));
@@ -19,7 +19,7 @@ for(const [volume,{mapData,fonts}] of Object.entries(volumes)){
  assert(mapData&&html.includes('src="'+mapData+'"'),volume+' needs a map data script for the delayed-load test');
  assert(Array.isArray(fonts)&&fonts.length,volume+' needs opening map fonts');
  const hashes=new Function(read('monuments.js')+'\n'+read('share.js').split('const notice=')[0]+';return [...entriesByHash.keys()]')();
- assert.equal(hashes.length,50,volume+' needs 50 distinct monument links');
+ assert.equal(hashes.length,entries,volume+' needs '+entries+' distinct monument links');
  assert(hashes.every(x=>/^#[a-z0-9-]+$/.test(x)));
  if(volume==='india'){
   assert.match(tags['og:title'],/^Monumental India/);

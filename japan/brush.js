@@ -83,13 +83,17 @@ function vignette(ctx,id,x,y,width){
  ctx.drawImage(symbols,sx,sy,sw,sh,x-width/2,y-height/2,width,height)
 }
 const washes={temple:'#e7ad3920',shrine:'#d35e4322',other:'#579a9120'};
-function stamp(site,size,art,side){
- const key=[size,art,side].join('/');
- if(site.impression?.key===key)return site.impression;
+function dimensions(site,size,art){
  const tall=site.jp.length*.93*size+size*.69;
  const wide=size*1.53;
  const width=Math.ceil(wide+art+10);
  const height=Math.ceil(Math.max(tall,art*crops[site.symbol][3]/crops[site.symbol][2])+9);
+ return {tall,wide,width,height}
+}
+function stamp(site,size,art,side){
+ const key=[size,art,side].join('/');
+ if(site.impression?.key===key)return site.impression;
+ const {tall,wide,width,height}=dimensions(site,size,art);
  const pen=surface(width*3,height*3);
  pen.scale(3,3);pen.translate(width/2,height/2);
  if(art)vignette(pen,site.symbol,side*(wide+2)/2,0,art);
@@ -102,37 +106,18 @@ function stamp(site,size,art,side){
  for(let i=3;i<d.length;i+=4)if(d[i])d[i]*=.78+.22*rand();
  pen.putImageData(image,0,0);
  Object.assign(pen.canvas.style,{width:width+'px',height:height+'px'});
- site.button.replaceChildren(pen.canvas);
- return site.impression={key,width,height}
+ return site.impression={key,width,height,canvas:pen.canvas}
+}
+function dotStamp(site){
+ if(!site.dot){
+  const ctx=surface(66,66);
+  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,5,7,washes[site.faith],brush(site.num));
+  ctx.canvas.style.width=ctx.canvas.style.height='22px';
+  site.dot=ctx.canvas
+ }
+ return site.dot
 }
 
-// Short strokes pool on the ridge and run out towards the valley.
-function hill(x,y,width,height,seed){
- const random=brush(seed);
- c.save();c.translate(x,y);c.scale(width,height);
- const wash=c.createLinearGradient(0,-1,0,.22);
- wash.addColorStop(0,'#71906b96');wash.addColorStop(.65,'#98a56648');wash.addColorStop(1,'#c2ad6a00');
- const curve=[];
- let drift=0;
- for(let i=0;i<=40;i++){
-  drift=.76*drift+.116*(random()-.48);
-  const t=i/40,s=Math.sin(Math.PI*t);
-  curve.push([t-.5,drift-s*(.71+.19*Math.sin(seed+t*13)+.105*Math.sin(seed+t*22))])
- }
- c.beginPath();
- for(const [a,b] of curve)c.lineTo(a,b);
- c.lineTo(.5,.22);c.lineTo(-.5,.22);c.fillStyle=wash;c.fill();
- c.lineWidth=.74/height;c.strokeStyle='#4f5133aa';
- c.beginPath();
- for(const [a,b] of curve.slice(3,37))c.lineTo(a,b);
- c.stroke();
- for(let i=0;i<35;i++){
-  const [a,b]=curve[8+Math.floor(random()*24)];
-  c.beginPath();c.moveTo(a,b+.02);c.lineTo(a+random()*.028,b+random()*.45);
-  c.lineWidth=.52/width;c.strokeStyle='#3c4a2938';c.stroke()
- }
- c.restore()
-}
 function village(x,y,seed,scale){
  const random=brush(seed);
  c.save();c.translate(x,y);c.scale(scale,scale);

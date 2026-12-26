@@ -1,6 +1,6 @@
 'use strict';
 // Map names are abbreviated. Keep the individual structures searchable.
-const catalogue=[
+const structures=[
  ["Kiyomizu-dera","清水寺",7,"Kyoto","Kyoto","Look below the veranda. The posts grow longer down the slope while the floor above them stays level.",[["Kiyomizu-dera Main Hall","清水寺本堂",34.99483,135.78495]]],
  ["Byōdō-in","平等院",6,"Uji","Kyoto","Start with the phoenixes on the ridge of the central hall. Follow the roof down through the two wings, then trace the same outline upside down in the pond.",[["Byōdō-in Phoenix Hall","平等院鳳凰堂",34.8893,135.80767]]],
  ["Hōryū-ji","法隆寺",1,"Ikaruga","Nara","The Golden Hall and the five-storey pagoda stand side by side. Look for the change from the long lines of their enclosure to the eight sides of the Hall of Dreams in the eastern precinct.",[["Hōryū-ji Golden Hall","法隆寺金堂",34.6143,135.73445],["Hōryū-ji Five-Story Pagoda","法隆寺五重塔",34.61425,135.73411],["Hōryū-ji Hall of Dreams","法隆寺夢殿",34.61439,135.73895]]],
@@ -92,7 +92,7 @@ const catalogue=[
 const photographs={};
 const faiths={temple:'Temple',shrine:'Shrine',other:'Secular'};
 const faithMark=()=>'';
-const sites=catalogue.map(([name,jp,symbol,town,state,why,buildings],index)=>{
+const sites=structures.map(([name,jp,symbol,town,state,why,buildings],index)=>{
  const [[first,original,lat,lon]]=buildings;
  const slug=name.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-');
  const faith=symbol===3||jp==='東照宮'||jp==='青井阿蘇'?'shrine':

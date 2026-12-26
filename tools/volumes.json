@@ -46,5 +46,12 @@
       [110.204,-7.608], [110.36,-7.8], [110.82,-7.57],
       [112.63,-7.98], [115.266,-8.51], [115.18,-8.33]
     ]
+  },
+  "japan": {
+    "networks": ["rivers", "roads"],
+    "mapData": "geography.js",
+    "fonts": ["Brush"],
+    "opening": "kyoto",
+    "entries": 87
   }
 }

@@ -12,7 +12,7 @@ const views={
 };
 let view=new URLSearchParams(location.search).get('view');
 if(!Object.hasOwn(views,view))view='kyoto';
-let camera,base,redraw;
+let camera,base,motion;
 const east=.82; // longitude scale at the latitude of Kyoto
 const maxScale=115000;
 function project(lon,lat){
@@ -38,19 +38,26 @@ function go(name){
  display({lon,lat,scale:fitted(width,height)},name)
 }
 function restore(){go('all')}
-function saveCamera(){return {...camera,view}}
+function saveCamera(){return {x:camera.lon,y:camera.lat,z:+(camera.scale/base).toFixed(10),view}}
 function stopMotion(){
- if(redraw){cancelAnimationFrame(redraw);redraw=0;paint()}
+ if(motion){cancelAnimationFrame(motion);motion=0;paint()}
 }
 function draw(){
- if(!redraw)redraw=requestAnimationFrame(()=>{redraw=0;paint()})
+ frame.removeAttribute("data-painted");
+ if(!motion)motion=requestAnimationFrame(()=>{motion=0;paint()})
 }
 function measure(){
  w=frame.clientWidth;h=frame.clientHeight;
  const ratio=Math.min(2,devicePixelRatio);
  canvas.width=w*ratio;canvas.height=h*ratio;
  c.setTransform(ratio,0,0,ratio,0,0);
+ const zoom=camera?camera.scale/base:1;
  base=fitted(...views.all.slice(2));
+ if(camera)camera.scale=zoom*base;
+ else if(returning?.view){
+  const {x,y,z,view:name}=returning.view;
+  camera={lon:x,lat:y,scale:z*base};view=name
+ }
  if(view)go(view);
  else display(camera);
  stopMotion()
@@ -76,6 +83,17 @@ bindMapGestures({
 });
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>go(button.dataset.view);
 function locate({lat,lon}){display({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
+function centreOnSite(){
+ focusSite=active;
+ detail=null;
+ for(const el of document.querySelectorAll('.buildings button'))el.removeAttribute('aria-pressed');
+ locate(active)
+}
+function findPlace(q){
+ const point=[...towns,...geography.posts].find(p=>normal(p[2])===q);
+ if(point)return {lon:point[0],lat:point[1],name:point[2]}
+}
+function showPlace(place){locate(place)}
 function showBuildings(){
  if(!active)return;
  const link=$('#entry .links a:last-child');
@@ -95,8 +113,9 @@ function showBuildings(){
   }
  }
 }
-let detail=null;
+let detail=null,focusSite=null;
 frame.addEventListener('monumentchange',()=>{
+ focusSite=null;
  detail=null;
  showBuildings();
  if(frame.hasAttribute('data-ready'))draw()
