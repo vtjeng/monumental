@@ -363,7 +363,8 @@ def restore_estuaries(folder, rings, shores, banks, land, water, roads, drawing,
         # inland without extending a closed coastal stroke across it.
         mask = union_all([tile(folder,t,'BA040') for t in tiles])
         sea = shore_parts(mask,tiles)
-        banks_index = shore_parts(mask.difference(river),tiles)
+        ground = mask.difference(river)
+        banks_index = shore_parts(ground,tiles)
         # The two surveys can cross the chart in different places.
         # Compare their spans along the old shore, including at its seam.
         shore = island.exterior
@@ -398,6 +399,16 @@ def restore_estuaries(folder, rings, shores, banks, land, water, roads, drawing,
                     roads.geometries[j].intersection(gained).length>.0005
                     for j in roads.query(gained,predicate='intersects')):
                 rings[i] = trial[0]
+                updated.add(i)
+        # Inland of the paired banks the chart can retain a blunt end
+        # to the inlet. Follow the surveyed river around any dry bend.
+        shore = polygon(rings[i]).exterior
+        options = list(coastal_sections.inland_banks(shore,banks_index,ground,land,water,roads,tips))
+        if options:
+            others = STRtree([*neighbours.geometries,*(polygon(r) for j,r in enumerate(rings) if j!=i)])
+            fit = coastal_sections.fit(shore,options,fixed.intersection(rings[i]),others,roads)
+            if fit:
+                rings[i] = fit[0]
                 updated.add(i)
     return updated
 

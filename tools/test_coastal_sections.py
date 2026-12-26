@@ -223,6 +223,21 @@ class CoastalSections(unittest.TestCase):
             self.assertFalse(changed)
             self.assertFalse(island.covers(Point(.44,.6)))
 
+    def test_inland_bank_can_restore_an_approach_but_not_cover_a_channel(self):
+        # A drawn estuary reaches inland past the ocean survey. A dry
+        # bend on one side of the river carries a road behind the bank.
+        bank = LineString([(.3,.95),(.5,1.1),(.7,.95)])
+        road = LineString([(.47,1.02),(.53,1.02)])
+        empty = STRtree([])
+        def options(ground,tip=None):
+            contacts = STRtree([tip] if tip else [])
+            return list(coastal_sections.inland_banks(
+                self.base.exterior,STRtree([bank]),ground,empty,empty,STRtree([road]),contacts))
+        land = Polygon([(0,0),(0,.95),*bank.coords,(1,.95),(1,0)])
+        self.assertEqual(len(options(land)),1)
+        self.assertFalse(options(land,Point(.5,1.04)))
+        self.assertFalse(options(land.difference(box(.48,1,.52,1.07))))
+
     def test_open_a_strait_only_if_both_shores_support_the_road(self):
         # A surveyed island overlaps the old mainland. The replacement
         # cuts a bay, leaving the road on the island across the strait.

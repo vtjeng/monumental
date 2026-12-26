@@ -226,6 +226,21 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
             break
 
 
+def inland_banks(shore, banks, ground, land, water, roads, tips):
+    """Recover road approaches on the inland side of an estuary."""
+    for a,b,arc,area in replacements(shore,banks,land,water,roads,tips):
+        if area.exterior.is_ccw or len(tips.query(area,predicate='intersects')):
+            continue
+        if not any(roads.geometries[j].intersection(area).length>.009
+                   for j in roads.query(area,predicate='intersects')):
+            continue
+        # A survey tie can lie across another arm. Every part of the
+        # headland must be dry within the bank simplification tolerance.
+        if not ground.buffer(.00042).covers(area):
+            continue
+        yield 0,arc,b-a
+
+
 def join(shore, patches):
     # Walk the original coast once. Contiguous stretches share an endpoint,
     # including where the coast passes its first vertex.
