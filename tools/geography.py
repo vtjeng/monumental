@@ -10,6 +10,7 @@ from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get
                      line_merge, prepare, union_all)
 
 import bridges
+import global_water
 import shore
 import shapefile
 import survey
@@ -335,6 +336,14 @@ def panel(group,data,layers,refs,tiles,folder,towns):
                 survey=sources,rows=group,units=data['units'])
 
 
+def water_history(issue, folder, fetch):
+    if issue['mode']!='places':
+        return
+    pixels = global_water.occurrence(folder,*issue['xy'],fetch=fetch)
+    if len(pixels)==25 and max(pixels)<=100:
+        issue['occurrence'] = [pixels[12],min(pixels),max(pixels)]
+
+
 def report(folder,fetch=False,fetch_bridges=False):
     refs = references(folder)
     tiles = water_tiles(folder)
@@ -345,6 +354,7 @@ def report(folder,fetch=False,fetch_bridges=False):
         layers = analyse(data)
         decks = bridges.decks(folder,data['issues'],fetch_bridges)
         for row in data['issues']:
+            water_history(row,folder,fetch)
             if 'crossing' in row:
                 match = bridges.match(LineString(row['path']),decks[row['mode']])
                 if match:
@@ -371,7 +381,8 @@ def write(cases,folder):
     with (folder/'geography.csv').open('w',newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
-                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %'])
+                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %',
+                         'Water frequency 1984–2024 %','Minimum in 5×5 pixels %','Maximum in 5×5 pixels %'])
         for i,case in enumerate(cases,1):
             for row in case['rows']:
                 writer.writerow([i,case['volume'],case['title'],row['region'],row['mode'],row['kind'],
@@ -379,7 +390,7 @@ def write(cases,folder):
                                  row['metres'],row.get('survey',''),row.get('at',''),row.get('until',''),
                                  case['units'],len(row.get('group',[])) or '',
                                  ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path']),
-                                 row.get('crossing',''),row.get('overlap','')])
+                                 row.get('crossing',''),row.get('overlap',''),*row.get('occurrence',['','',''])])
     for case in cases:
         for row in case['rows']:
             del row['path']
@@ -392,7 +403,7 @@ if __name__=='__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
     args.add_argument('--fetch-missing',action='store_true',
-                      help='Download SWBD tiles for home crossings and flagged places before comparison.')
+                      help='Download missing SWBD tiles and long-term water frequency for flagged places.')
     args.add_argument('--fetch-bridges',action='store_true',
                       help='Cache OpenStreetMap bridge traces near road and railway crossings.')
     options = args.parse_args()

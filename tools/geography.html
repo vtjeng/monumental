@@ -73,6 +73,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 </form>
 <nav aria-label="Review pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button><button id="clear">Reset</button></nav>
 <main id="cards"></main>
+<footer id="waterCredit" hidden><small>Water frequency measures how often Landsat observed water in each 30 m pixel. Source: EC JRC/Google <a href="https://global-surface-water.appspot.com/download">Global Surface Water v1.5</a>. <a href="https://doi.org/10.1038/nature20584">Pekel et al., Nature 540, 418–422 (2016)</a>.</small></footer>
 <noscript>Open geography.csv for the full list of locations and distances.</noscript>
 <script>
 const cases=/*CASES*/;
@@ -142,11 +143,17 @@ function panel(c,rows,right,stage){
  const view=ink?'<svg role="img" aria-label="'+caption+' for '+esc(c.title)+'" viewBox="0 0 640 400" style="background:'+(right?'#e9e7e0':'var(--water)')+'">'+ink+marks+'</svg>':'<div class="empty">No cached survey traces in this view</div>';
  return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+'<small>'+sources.join(' · ')+'</small></figure>'
 }
+function waterHistory(r){
+ if(!r.occurrence)return '';
+ const [at,low,high]=r.occurrence;
+ const range=low===high?'uniform across 5 × 5 pixels':low+'–'+high+'% across 5 × 5 pixels';
+ return '<small>Water frequency (1984–2024) · '+at+'% at the marker · '+range+'</small>'
+}
 function card({c,id,rows}){
  const legend=[['red',rows.some(r=>r.deck)?'Review mark and matching bridge':'Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
  const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
  const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
- const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small></div></div>').join('');
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small>'+waterHistory(r)+'</div></div>').join('');
  return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
 }
 function evidence(r){
@@ -188,6 +195,7 @@ function render(){
  $('next').disabled=page+1>=pages;
  $('count').textContent=count?count+(count===1?' finding · ':' findings · ')+matches.length+(matches.length===1?' area · Page ':' areas · Page ')+(page+1)+' of '+pages:'No matching findings. Try another filter.';
  shown=matches.slice(page*batch,(page+1)*batch);
+ $('waterCredit').hidden=!shown.some(({rows})=>rows.some(r=>r.occurrence));
  $('cards').innerHTML=shown.map(card).join('')
 }
 function update(replace=false){

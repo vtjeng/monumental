@@ -1,4 +1,5 @@
 """Exercise the shared geography review on small, invented drawings."""
+import csv
 from pathlib import Path
 import tempfile
 import unittest
@@ -97,6 +98,30 @@ class Geography(unittest.TestCase):
             self.assertNotIn('survey',issue)
             geo.compare(issue,tiles,None)
             self.assertEqual(issue['survey'],'100% on land')
+
+    def test_water_history_needs_valid_pixels_and_keeps_zero(self):
+        place = dict(mode='places',xy=(1,2))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            geo.water_history(place,folder,False)
+            self.assertNotIn('occurrence',place)
+            cache = folder/'occurrence-2024'
+            cache.mkdir(exist_ok=True)
+            file = cache/'1.0000_2.0000.bin'
+            for pixels in ([1]*20,[255]+[1]*24):
+                file.write_bytes(bytes(pixels))
+                geo.water_history(place,folder,False)
+                self.assertNotIn('occurrence',place)
+            # A dry centre pixel with frequently flooded neighbours.
+            file.write_bytes(bytes([86]*12+[0]+[40]*12))
+            geo.water_history(place,folder,False)
+            self.assertEqual(place['occurrence'],[0,0,86])
+            row = dict(place,kind='inside inland water',region='sheet',metres=10,path=[(1,2)])
+            geo.write([dict(volume='test',title='Test',units='zoom',rows=[row])],folder)
+            with (folder/'geography.csv').open() as f:
+                header,values = csv.reader(f)
+                self.assertIn('1984',header[-3])
+                self.assertEqual(values[-3:],['0','0','86'])
 
     def test_offline_gallery_with_no_cached_surveys(self):
         with tempfile.TemporaryDirectory() as tmp:
