@@ -125,15 +125,7 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
             peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)],None))
 
-def national_places(folder, locations):
-    # Query both BIG scales, including namesakes outside the acceptance radius.
-    records = big_coast.windows(folder/'big-places',locations,(6,9),.08)
-    for row in records.values():
-        point = row['geometry']
-        yield row['attributes']['NAMOBJ'],round(point['x'],4),round(point['y'],4)
-
-
-villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities),national_places)
+villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities),big_coast.settlements)
 path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
 with path.open('w',encoding='utf8') as f:
     f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')

@@ -21,7 +21,7 @@ def request(layer=21,**options):
     return data
 
 
-def windows(cache, locations, layers, radius):
+def windows(cache, locations, layers, radius, *, extra_fields=()):
     """Read named BIG features around a set of points at each requested scale."""
     cache.mkdir(exist_ok=True)
 
@@ -30,14 +30,14 @@ def windows(cache, locations, layers, radius):
         rings = [list(p.exterior.coords) for p in get_parts(union_all(squares))]
         geometry = json.dumps({'rings':[[[round(x,6),round(y,6)] for x,y in ring]
                               for ring in rings]},separators=(',',':'))
-        key = sha256(geometry.encode()).hexdigest()[:16]
+        key = sha256((geometry+','.join(extra_fields)).encode()).hexdigest()[:16]
         path = cache/f'{layer}-{key}.json'
         if path.exists():
             data = json.loads(path.read_bytes())
         else:
             data = request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
                            inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
-                           outFields='OBJECTID,NAMOBJ',maxAllowableOffset=.00004,
+                           outFields=','.join(('OBJECTID','NAMOBJ',*extra_fields)),maxAllowableOffset=.00004,
                            geometryPrecision=6)
             path.write_text(json.dumps(data,separators=(',',':')))
         if data.get('exceededTransferLimit'):
@@ -52,6 +52,18 @@ def windows(cache, locations, layers, radius):
         tasks = [(k,pool.submit(fetch,k,points[i:i+7])) for i in range(0,len(points),7)
                  for k in layers]
         return {(k,row['attributes']['OBJECTID']):row for k,task in tasks for row in task.result()}
+
+
+def settlements(folder, locations):
+    # Both toponym layers also name physical features and districts.
+    # Only a populated place or its seat can locate a settlement.
+    records = windows(folder/'big-places',locations,(6,9),.08,extra_fields=('REMARK',))
+    for row in records.values():
+        attrs = row['attributes']
+        kind = attrs.get('REMARK') or ''
+        if attrs.get('NAMOBJ') and (kind.startswith('Ibukota ') or kind in ('Kampung/Dusun','Permukiman Lainnya')):
+            point = row['geometry']
+            yield attrs['NAMOBJ'],round(point['x'],4),round(point['y'],4)
 
 
 def paths(folder):

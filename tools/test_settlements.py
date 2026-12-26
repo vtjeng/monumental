@@ -1,14 +1,38 @@
 """Test evidence for skipping optional gazetteer samples."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from shapely import Point, Polygon, box
 
+import big_coast
 import settlements
 
 
 class VillagePositions(unittest.TestCase):
+    def test_only_settlement_records_can_supply_national_positions(self):
+        # The name of a district can also label a river and its seat.
+        # Cache an unclassified query first, as in older survey downloads.
+        def fetch(layer,**params):
+            kinds = ['Sungai','Kecamatan','Ibukota Kecamatan','Pulau','Tanjung',
+                     'Kampung/Dusun','Permukiman Lainnya','Kantor Kepala Desa',None]
+            rows = []
+            for i,kind in enumerate(kinds):
+                attrs = dict(OBJECTID=i,NAMOBJ='Bay')
+                if 'REMARK' in params['outFields']:
+                    attrs['REMARK'] = kind
+                rows.append(dict(attributes=attrs,geometry=dict(x=i,y=0)))
+            return dict(features=rows)
+
+        with TemporaryDirectory() as folder, patch('big_coast.request',side_effect=fetch) as query:
+            points = [(.2,.2)]
+            big_coast.windows(Path(folder)/'big-places',points,(6,9),.08)
+            for _ in range(2):
+                names = set(big_coast.settlements(Path(folder),points))
+                self.assertEqual(names,{('Bay',i,0) for i in (2,5,6)})
+            self.assertEqual(query.call_count,4)
+
     def setUp(self):
         record = patch('settlements.occurrence',return_value=[])
         self.history = record.start()
