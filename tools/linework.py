@@ -340,6 +340,9 @@ for keys,files,tol,limit in [
     smooth(group,limit)
     if 'lakePath' in group or 'coast' in group:
         survey.plate(root, group)
+    if 'lakePath' in group:
+        # Apply indexed survey replacements before dropping empty rings.
+        group['lakePath'] = list(water_edges.lake_outlines(group['lakePath']))
     if 'railPaths' in group:
         routes = [LineString([(x/1000,y/1000) for x,y in line]) for line in lines(group) if len(line)>1]
     if 'coast' in group:

@@ -1,9 +1,10 @@
 """Compare route crossings with surveyed coasts, lake margins and riverbanks."""
 from functools import lru_cache
 from itertools import permutations
-from math import dist
+from math import dist, isclose
 
-from shapely import LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge, linestrings, node, union_all
+from shapely import (LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge,
+                     linestrings, make_valid, node, union_all)
 from shapely.ops import substring
 
 import big_rivers
@@ -20,6 +21,25 @@ def masks(folder, names):
 
 def spans(line, zone):
     return list(get_parts(line_merge(line.intersection(zone))))
+
+
+def lake_outlines(rings):
+    """Discard only empty retraces left by rounding lake coordinates."""
+    for ring in rings:
+        lake = Polygon(ring)
+        if lake.is_valid:
+            yield ring
+            continue
+        if not lake.convex_hull.area:
+            continue
+        parts = [p for p in get_parts(make_valid(lake)) if p.area]
+        # A split or change in area needs review. Never choose one lobe
+        # of a crossing or fill in an island to make an outline valid.
+        if len(parts)==1 and isinstance(parts[0],Polygon) and not parts[0].interiors \
+                and isclose(parts[0].area,lake.area):
+            yield list(parts[0].exterior.coords)
+        else:
+            yield ring
 
 
 def bank_bends(ring):

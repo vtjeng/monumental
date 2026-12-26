@@ -118,6 +118,15 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(group['coast'],[old])
         self.assertEqual(group['india'],[old])
 
+    def test_only_remove_empty_retraces_from_lakes(self):
+        collapsed = [(0,0),(1,0),(5,0),(0,0)]
+        spur = [(0,0),(1,0),(1,1),(1,0),(1,-1),(0,-1),(0,0)]
+        crossing = [(0,0),(1,1),(1,0),(0,1),(0,0)]
+        repaired,review = water_edges.lake_outlines([collapsed,spur,crossing])
+        self.assertTrue(Polygon(repaired).is_valid)
+        self.assertTrue(Polygon(repaired).equals(box(0,-1,1,0)))
+        self.assertEqual(review,crossing)
+
     def test_pin_the_bend_that_would_cut_a_channel_in_two(self):
         # The inside bank passes close to the outer corner. A rounded
         # stroke at (0,0) would cut across both arms of the channel.
