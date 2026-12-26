@@ -11,6 +11,14 @@ import zipfile
 kinds = {'FT': 'fort', 'FLLS': 'falls', 'LK': 'lake', 'RSV': 'lake',
          'FRST': 'wood', 'RESF': 'wood', 'MRSH': 'marsh', 'MT': 'mountain'}
 
+# Kotte Kunnu is the bluff shared by the fort and Mount Dilli Lighthouse.
+# Use the published light position to locate the bluff to about 100 m.
+# The gazetteer's whole-minute position falls in the Arabian Sea.
+# https://dgll.nic.in/DGLL-light-house-location/about-kochi/mount-dilli-lighthouse
+# https://egazette.gov.in/WriteReadData/2021/231192.pdf#page=15 (F0669.5)
+positions = {'1265909': (75.202,12.007)}
+
+
 def candidates(archive):
     with zipfile.ZipFile(archive).open('IN.txt') as source:
         for line in source:
@@ -25,7 +33,7 @@ def candidates(archive):
             key = re.sub(r' (Reserved|Protected|State) Forest$', ' Forest', fields[2])
             if not re.fullmatch(r"[A-Z][A-Za-z' -]{2,22}", key):
                 continue
-            x, y = round(float(fields[5]), 4), round(float(fields[4]), 4)
+            x, y = positions.get(fields[0], (round(float(fields[5]), 4), round(float(fields[4]), 4)))
             if 67 < x < 98 and 6 < y < 37:
                 name = unicodedata.normalize('NFC', fields[1])
                 yield code, int(fields[0]), name, x, y

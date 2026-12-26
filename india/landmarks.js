@@ -31,7 +31,7 @@ const landmarks=[
 ["Mānikgarh Fort",79.1255,19.6737,"fort"],
 ["Landour Cantonment",78.1,30.4667,"fort"],
 ["Kūmbhalgarh",73.5817,25.1485,"fort"],
-["Kotte Kunnu",75.2,12.0,"fort"],
+["Kotte Kunnu",75.202,12.007,"fort"],
 ["Khāro Kot",70.127,27.4944,"fort"],
 ["Kavaledurga",75.1342,13.7119,"fort"],
 ["Karnatigur Fort",79.0759,12.5798,"fort"],
