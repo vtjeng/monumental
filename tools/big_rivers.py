@@ -37,12 +37,14 @@ def banks(folder, gaps):
     # versions of the same road share a query.
     locations = [tuple(round(v,2) for v in gap.interpolate(.5,normalized=True).coords[0])
                  for gap in gaps]
-    bodies = []
-    for row in windows(folder,locations,(598,707)).values():
+    return STRtree(list(areas(windows(folder,locations,(598,707)))))
+
+
+def areas(rows):
+    for row in rows.values():
         rings = [r for r in (row.get('geometry') or {}).get('rings',[]) if len(r)>=4]
         if rings:
-            bodies.extend(get_parts(build_area(node(MultiLineString(rings)))))
-    return STRtree(bodies)
+            yield from get_parts(build_area(node(MultiLineString(rings))))
 
 
 def network(rows):
