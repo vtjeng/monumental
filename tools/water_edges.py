@@ -560,7 +560,7 @@ def paired_banks(ties,trace,a,b):
         return options[0]
 
 
-def plate_shores(folder, group, routes, rivers, cached):
+def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
         return [(x/1000,y/1000) for x,y in ring]
@@ -574,7 +574,7 @@ def plate_shores(folder, group, routes, rivers, cached):
             gap = route.difference(home.geometries[i])
             gaps.extend(p for p in get_parts(gap) if .009<p.length<.25 and
                         len(sea.query(p,predicate='dwithin',distance=.001)))
-    names = survey.radar_tiles(folder,[p.buffer(.02) for p in gaps],cached)
+    names = survey.radar_tiles(folder,[p.buffer(.02) for p in [*gaps,*displaced]],cached)
     if not names:
         return
     _,water = masks(folder,tuple(names))
@@ -582,12 +582,15 @@ def plate_shores(folder, group, routes, rivers, cached):
     edges = survey.shore_parts(mask,names)
     # A crossing may include both a real bridge and an approach on
     # surveyed land. Measure each continuous dry stretch separately.
-    targets = STRtree([q for p in gaps for q in get_parts(p.intersection(mask)) if q.length])
+    # Check both errors together. A displaced route can lie on an
+    # equally displaced headland, invisible to a land-containment test.
+    targets = STRtree([q for p in gaps for q in get_parts(p.intersection(mask)) if q.length]
+                      + list(displaced))
     tips = STRtree([Point(p) for r in rivers for p in degrees([r[0],r[-1]])])
     roads = STRtree(routes)
     for ring in list(group['india']):
         shore = LineString(degrees(ring))
-        if not len(targets.query(shore,predicate='dwithin',distance=.001)):
+        if not len(targets.query(shore,predicate='dwithin',distance=.035 if displaced else .001)):
             continue
         for a,b,trace in sections.stretches(shore,edges):
             if b>shore.length:

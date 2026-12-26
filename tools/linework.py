@@ -348,7 +348,7 @@ for keys,files,tol,limit in [
     if 'railPaths' in group:
         tracks = [line for line in lines(group) if len(line)>1]
     if 'coast' in group:
-        railways.coastal_tracks(root,group,tracks,'--cached-alternatives' in sys.argv)
+        displaced = railways.coastal_tracks(root,group,tracks,'--cached-alternatives' in sys.argv)
         routes = [LineString([(x/1000,y/1000) for x,y in line]) for line in tracks]
         road_data = (india/'districts.js').read_text().split('const roadLines=')[1]
         for _,p in json.JSONDecoder().raw_decode(road_data)[0]:
@@ -358,7 +358,7 @@ for keys,files,tol,limit in [
         paths = [LineString([(1000*x,1000*y) for x,y in r.coords]) for r in routes]
         paths.extend(LineString(q) for q in streams_drawn if len(q)>1)
         state_edges.reconcile(group,state_edges.boundaries(root),paths)
-        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv)
+        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,displaced)
         # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)
         junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))

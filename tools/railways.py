@@ -120,8 +120,11 @@ def coastal_tracks(folder, group, tracks, cached):
     gaps = [p for j in paths.query(sea,predicate='intersects')
             for p in crossing_gaps(rails[j],sea) if shore.distance(p)<.035]
     if not gaps:
-        return
+        return []
     revised = restore(rails,main_tracks(folder,gaps),sea)
+    displaced = []
     for path,old,new in zip(tracks,rails,revised):
         if new is not old:
             path[:] = [(x*1000,y*1000) for x,y in new.coords]
+            displaced.extend(p for p in crossing_gaps(old,sea) if p.disjoint(new))
+    return displaced

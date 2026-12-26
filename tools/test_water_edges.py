@@ -86,6 +86,24 @@ class WaterEdges(unittest.TestCase):
                 self.assertEqual(result.contains(Point(50,105)),start==.035)
                 self.assertFalse(result.contains(Point(89,105)))
 
+    def test_a_displaced_route_can_expose_a_misplaced_coast(self):
+        # The old map shows a railway on a headland. Independent surveys
+        # put the headland under water and the railway farther inland.
+        old = list(box(0,0,100,100).exterior.coords)
+        trace = LineString([(.02,.14),(.02,.08),(.08,.08),(.08,.14)])
+        land = box(0,0,.1,.1).difference(Polygon(trace.coords))
+        retired = LineString([(.03,.09),(.07,.09)])
+        inland = LineString([(.03,.06),(.07,.06)])
+        for route in (retired,inland):
+            group = {'coast':[old],'india':[old],'states':{'one':[old]}}
+            with patch.object(survey,'radar_tiles',return_value=['tile']), \
+                 patch.object(survey,'tile',return_value=land), \
+                 patch.object(survey,'shore_parts',return_value=STRtree([trace])), \
+                 patch.object(water_edges,'masks',return_value=(None,Polygon())):
+                water_edges.plate_shores(None,group,[route],[],True,[retired])
+            for layer in (group['coast'],group['india'],group['states']['one']):
+                self.assertEqual(Polygon(layer[0]).contains(Point(50,90)),route is retired)
+
     def test_include_the_returning_arm_of_an_inlet(self):
         # The trace doubles back between the first two crossings.
         # Stopping at .08 would cut across the second arm.
