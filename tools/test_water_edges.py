@@ -94,19 +94,50 @@ class WaterEdges(unittest.TestCase):
                             (.06,-.01),(.06,.01),(.04,.01),(.04,-.02),
                             (.1,-.02),(.1,.01)])
         for source in (trace,trace.reverse()):
-            a,b,arc = water_edges.whole_inlet(shore,source,.02,.08)
+            (a,b,arc), = water_edges.inlet_patches(shore,source,.02,.08)
             self.assertAlmostEqual(a,.02)
             self.assertAlmostEqual(b,.1)
             self.assertTrue(arc.intersects(Point(.04,.01)))
 
+    def test_shift_both_banks_past_an_old_bend(self):
+        # The returning bank crosses the old outgoing bank twice. Both
+        # crossings disappear only when the outgoing bank moves as well.
+        shore = LineString([(0,0),(.10,0),(.10,.01),(0,.01)])
+        trace = LineString([(.01,.002),(.02,0),(.04,-.01),(.07,-.01),(.08,0),
+                            (.5,.002),(.5,.04),(.08,.01),(.06,-.004),
+                            (.04,-.004),(.02,.01),(.01,.012)])
+        for source in (trace,trace.reverse()):
+            # The long upstream loop lies outside the matching reach.
+            # The first dry approach starts at the leftmost crossing
+            # of y=0 and runs to the north bank.
+            a = .04-.02*.004/.014
+            patches = water_edges.inlet_patches(shore,source,a,.19)
+            self.assertEqual(len(patches),2)
+            joined = LineString(sections.join(shore,patches))
+            self.assertTrue(joined.is_simple)
+            self.assertTrue(joined.covers(Point(.04,-.01)))
+            self.assertTrue(joined.covers(Point(.04,-.004)))
+
+    def test_no_partial_move_across_a_state_line(self):
+        ring = list(box(0,0,100,100).exterior.coords)
+        state = list(box(0,0,50,100).exterior.coords)
+        group = {'coast':[ring],'india':[ring],'states':{'one':[state]}}
+        left = LineString([(.02,.1),(.025,.08),(.04,.1)])
+        right = LineString([(.06,.1),(.065,.08),(.08,.1)])
+        water_edges.splice_plate(group,[left,right],[])
+        self.assertEqual(group['coast'],[ring])
+        self.assertEqual(group['india'],[ring])
+        self.assertEqual(group['states']['one'],[state])
+
     def test_estuary_includes_islands_on_all_three_layers(self):
         old = list(box(0,0,100,100).exterior.coords)
-        group = {'coast':[old],'india':[old],'states':{'one':[old]}}
+        # Some coast records collapse to a single point after rounding.
+        group = {'coast':[old,[(5,5)]],'india':[old],'states':{'one':[old]}}
         inlet = LineString([(.02,.1),(.025,.08),(.035,.08),(.04,.1)])
         island = box(.028,.085,.032,.091)
-        water_edges.splice_plate(group,inlet,[island])
+        water_edges.splice_plate(group,[inlet],[island])
         for layer in [group['coast'],group['india'],group['states']['one']]:
-            mainland,restored = map(Polygon,layer)
+            mainland,restored = [Polygon(r) for r in layer if len(r)>2]
             self.assertTrue(restored.contains(Point(30,88)))
             self.assertTrue(mainland.disjoint(restored))
 
@@ -114,7 +145,7 @@ class WaterEdges(unittest.TestCase):
         old = list(box(0,0,100,100).exterior.coords)
         group = {'coast':[old],'india':[old],'states':{'one':[old],'two':[old]}}
         inlet = LineString([(.02,.1),(.03,.08),(.04,.1)])
-        water_edges.splice_plate(group,inlet,[])
+        water_edges.splice_plate(group,[inlet],[])
         self.assertEqual(group['coast'],[old])
         self.assertEqual(group['india'],[old])
 

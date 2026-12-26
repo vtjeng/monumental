@@ -507,7 +507,7 @@ def dry_length(change, water, roads):
                roads.geometries[roads.query(dry,predicate='intersects')])
 
 
-def whole_inlet(shore,trace,a,b):
+def inlet_patches(shore,trace,a,b):
     # Crossing one bank several times is common in estuaries. Find
     # adjacent ties on either side that enclose the same arms on both
     # outlines, including any channel doubling back between the ties.
@@ -526,7 +526,38 @@ def whole_inlet(shore,trace,a,b):
                 continue
             lo,hi = sorted((x,y))
             if all((lo<=z<=hi)==(u<=w<=v) for w,z in ties):
-                return u,v,substring(trace,x,y)
+                return [(u,v,substring(trace,x,y))]
+
+    return paired_banks(ties,trace,a,b)
+
+
+def paired_banks(ties,trace,a,b):
+    # The surveyed course can cross the opposite bank of the old river.
+    # Look for two ties adjacent on the old shore enclosing the target
+    # on the survey. All intervening crossings must disappear in a
+    # single second edit, bounded by adjacent ties on the survey.
+    ordered = sorted(ties,key=lambda pair:pair[1])
+    targets = [z for w,z in ties if min(abs(w-a),abs(w-b))<1e-7]
+    if len(targets)!=2:
+        return
+    options = []
+    for (u,x),(v,y) in zip(ties,ties[1:]):
+        lo,hi = sorted((x,y))
+        if not lo<=min(targets)<max(targets)<=hi or not (v-u)/3<hi-lo<4*(v-u):
+            continue
+        crossings = [w for w,z in ties if lo<z<hi]
+        if not crossings:
+            continue
+        for left,right in zip(ordered,ordered[1:]):
+            (p,m),(q,n) = sorted((left,right))
+            if not (q<u or v<p) or (n-m)*(y-x)<=0:
+                continue
+            if not (q-p)/3<abs(n-m)<4*(q-p):
+                continue
+            if [w for w,z in ties if p<w<q]==crossings:
+                options.append([(u,v,substring(trace,x,y)),(p,q,substring(trace,m,n))])
+    if len(options)==1:
+        return options[0]
 
 
 def plate_shores(folder, group, routes, rivers, cached):
@@ -566,17 +597,21 @@ def plate_shores(folder, group, routes, rivers, cached):
             if not area.is_valid or not survey.gains_approach(area,targets):
                 continue
             source = edges.geometries[edges.nearest(trace.interpolate(.5,normalized=True))]
-            inlet = whole_inlet(shore,source,a,b)
-            if not inlet:
+            patches = inlet_patches(shore,source,a,b)
+            if not patches:
                 continue
-            u,v,arc = inlet
-            old = substring(shore,u,v)
-            new = arc.simplify(.00042)
-            if not new.is_simple or new.length>1.6:
+            arcs = [arc.simplify(.00042) for _,_,arc in patches]
+            if any(not arc.is_simple or arc.length>1.6 for arc in arcs):
                 continue
-            # Only the changed parts of the estuary need checking.
-            delta = Polygon([*new.coords,*list(old.coords)[-2:0:-1]])
-            edits = build_area(node(delta.boundary))
+            if len(arcs)==2 and arcs[0].intersects(arcs[1]):
+                continue
+            # An area swept by both banks remains dry. Check only land
+            # that actually changes sides in the complete revision.
+            edits = Polygon()
+            for (u,v,_),arc in zip(patches,arcs):
+                old = substring(shore,u,v)
+                delta = Polygon([*arc.coords,*list(old.coords)[-2:0:-1]])
+                edits = edits.symmetric_difference(build_area(node(delta.boundary)))
             if len(tips.query(edits,predicate='dwithin',distance=.001)):
                 continue
             # A railway across a real channel can gain a short bridge.
@@ -590,23 +625,41 @@ def plate_shores(folder, group, routes, rivers, cached):
             # islands between its arms. Keep the enclosed land too.
             islands = [p for p in get_parts(mask) if p.area>.000001 and edits.contains(p)
                        and len(home.query(p,predicate='within'))==1]
-            splice_plate(group,new,islands)
+            splice_plate(group,arcs,islands)
 
 
-def splice_plate(group,new,islands):
+def splice_plate(group,arcs,islands):
     def coords(path):
         return [(round(x*10000)/10,round(y*10000)/10) for x,y in path.coords]
 
-    line = LineString(coords(new))
-    # All three outlines must agree on both ties.
-    x,y = Point(line.coords[0]),Point(line.coords[-1])
+    lines = [LineString(coords(arc)) for arc in arcs]
+    # All three outlines must agree on every tie before either bank moves.
+    ties = [Point(line.coords[end]) for line in lines for end in (0,-1)]
 
     def matches(r):
+        if len(r)<3:
+            return False
         path = LineString(r)
-        return max(path.distance(x),path.distance(y))<.2
+        return all(path.distance(p)<.2 for p in ties)
 
     states = [state for state in group['states'].values() if any(matches(r) for r in state)]
-    if len(states)==1 and any(matches(r) for r in group['coast']):
-        for layer in (group['coast'],group['india'],states[0]):
-            survey.splice(layer,line,1000)
-            layer.extend(coords(p.exterior.simplify(.00015)) for p in islands)
+    if len(states)!=1:
+        return
+    changes = []
+    for layer in (group['coast'],group['india'],states[0]):
+        candidates = [i for i,r in enumerate(layer) if matches(r)]
+        if len(candidates)!=1:
+            return
+        i, = candidates
+        revised = [layer[i]]
+        for line in lines:
+            path = LineString(revised[0])
+            if any(path.distance(Point(line.coords[end]))>=.2 for end in (0,-1)):
+                return
+            survey.splice(revised,line,1000)
+        if LineString(layer[i]).is_simple and not LineString(revised[0]).is_simple:
+            return
+        changes.append((layer,i,revised[0]))
+    for layer,i,ring in changes:
+        layer[i] = ring
+        layer.extend(coords(p.exterior.simplify(.00015)) for p in islands)
