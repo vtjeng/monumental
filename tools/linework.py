@@ -9,6 +9,7 @@ from pathlib import Path
 import shapefile
 import survey
 import state_edges
+import outline_detail
 import roads
 import railways
 import water_edges
@@ -73,12 +74,13 @@ def expand(d, files, tolerance):
     for name in files:
         with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
             for shape in src.iterShapes(bbox=(60,2,104,42)):
-                for pts in rings(shape):
+                for start,pts in zip(shape.parts,rings(shape)):
+                    raw = shape.points[start:start+len(pts)]
                     if name=='coastline' and len(pts)>1:
                         coastlines.append(LineString(pts))
                     for j,p in enumerate(pts):
                         if p in wanted:
-                            index[p].append((pts,j,name))
+                            index[p].append((pts,j,name,raw))
     coast_edges = {frozenset((a,b)) for line in d.get('coast',[]) for a,b in zip(line,line[1:])}
     def arc(a,b):
         x,y = a
@@ -86,8 +88,8 @@ def expand(d, files, tolerance):
         length = math.hypot(dx,dy)
         best = None
         shore = coast_edges and frozenset((a,b)) in coast_edges
-        for pts,i,name in index.get(a,()):
-            for other,j,_ in index.get(b,()):
+        for pts,i,name,raw in index.get(a,()):
+            for other,j,_,_ in index.get(b,()):
                 if pts is not other:
                     continue
                 lo,hi = sorted((i,j))
@@ -95,24 +97,29 @@ def expand(d, files, tolerance):
                 if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
                     continue
                 path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
-                if shore and name=='coastline' and inlet(path):
-                    return path[1:-1] if path[0]==a else path[-2:0:-1]
-                if best is not None:
-                    continue
-                if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
-                    continue
-                if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
-                    continue
-                best = path[1:-1] if path[0]==a else path[-2:0:-1]
-                if not shore:
+                mouth = shore and name=='coastline' and inlet(path)
+                if not mouth:
+                    if best is not None:
+                        continue
+                    if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
+                        continue
+                    if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
+                        continue
+                original = raw[hi:]+raw[1:lo+1] if wrap else raw[lo:hi+1]
+                middle = original[1:-1] if path[0]==a else original[-2:0:-1]
+                best = [(1000*x,1000*y) for x,y in middle]
+                if mouth or not shore:
                     return best
         return best or []
+    if 'coast' in d:
+        outline_detail.refine(lines(d),arc)
+        return coastlines
     for line in lines(d):
         updated = [line[0]]
         for a,b in zip(line,line[1:]):
             if a==b:
                 continue
-            updated.extend(arc(a,b))
+            updated.extend((round(x),round(y)) for x,y in arc(a,b))
             updated.append(b)
         line[:] = [p for j,p in enumerate(updated) if not j or p!=updated[j-1]]
     return coastlines
