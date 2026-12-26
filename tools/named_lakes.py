@@ -1,20 +1,8 @@
 """Recover named lake outlines where radar and satellite water agree."""
 from shapely import Point, Polygon, STRtree, get_parts, set_precision, union_all
 
-import shore
 import survey
 import worldcover
-
-
-def tiles(folder, cells, cached):
-    def available():
-        return sorted(f.stem for f in folder.glob('*.zip') if f.stem[:-1] in cells)
-    names = available()
-    missing = cells-{n[:-1] for n in names}
-    if missing and not cached:
-        shore.fetch_tiles(folder,missing)
-        names = available()
-    return names
 
 
 def sources(folder, anchors, cached):
@@ -26,7 +14,7 @@ def sources(folder, anchors, cached):
     bounds,edges = [],[]
     while pending:
         tried.update(pending)
-        for name in tiles(folder,pending,cached):
+        for name in survey.tiles(folder,pending,cached):
             cell = survey.tile_bounds(name)
             bounds.append(cell)
             border = cell.boundary

@@ -19,7 +19,7 @@ class VillagePositions(unittest.TestCase):
         lake = box(.95,.1,1.05,.5)
         def tile(folder,name,code):
             return lake.intersection(settlements.survey.tile_bounds(name))
-        with patch('named_lakes.tiles',return_value=['e000n00e','e001n00e']), \
+        with patch('survey.tiles',return_value=['e000n00e','e001n00e']), \
              patch('survey.tile',tile), patch('openstreetmap.fetch',return_value=[]), \
              patch('worldcover.coverage',return_value=(box(0,0,2,1),lake)):
             sample = [(['Inland',1,.2],0),(['Dry',.2,.3],0)]

@@ -1,4 +1,6 @@
 """Exercise shoreline discovery without the Indonesian review list or survey cache."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +19,16 @@ class CoastalSections(unittest.TestCase):
     town = Point(.2,1.03)
     road = LineString([(.55,1.03),(.65,1.03)])
     bay = Point(.4,.98)
+
+    def test_coastal_tile_can_have_a_different_regional_suffix(self):
+        with TemporaryDirectory() as tmp, patch('shore.fetch_tiles') as fetch:
+            folder = Path(tmp)
+            (folder/'e000n00a.zip').touch()
+            seam = LineString([(.99,.5),(1.01,.5)])
+            self.assertEqual(survey.radar_tiles(folder,[seam],True),['e000n00a'])
+            fetch.assert_not_called()
+            self.assertEqual(survey.radar_tiles(folder,[seam],False),['e000n00a'])
+            fetch.assert_called_once_with(folder,{'e001n00'})
 
     def test_prefer_a_single_nearby_crossing_on_the_last_reach(self):
         coast = STRtree([LineString([(0,1),(1,1)])])
@@ -209,7 +221,7 @@ class CoastalSections(unittest.TestCase):
         roads = STRtree([road] if road else [])
         water = STRtree([wet] if wet else [])
         empty = STRtree([])
-        with patch.object(survey,'tile',tile):
+        with patch.object(survey,'tile',tile), patch('survey.tiles',return_value=['e000n00e']):
             changed = list(survey.restore_estuaries(
                 None,rings,STRtree([coast]),banks,land,water,roads,empty,empty,
                 set(),empty,False))
@@ -397,8 +409,10 @@ class CoastalSections(unittest.TestCase):
         def tile(folder,name,code):
             return land.intersection(survey.tile_bounds(name))
         trace = LineString([(100.5,.25),(101.5,.25)])
-        with patch.object(survey,'tile',tile):
-            index = survey.radar_shores(None,[trace],False)
+        with TemporaryDirectory() as tmp, patch.object(survey,'tile',tile):
+            for cell in ('e100n00e','e101n00a'):
+                (Path(tmp)/(cell+'.zip')).touch()
+            index = survey.radar_shores(Path(tmp),[trace],True)
         self.assertEqual(len(index.geometries),1)
         self.assertTrue(index.geometries[0].equals(LineString([(100,.25),(102,.25)])))
 

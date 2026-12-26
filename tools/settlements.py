@@ -2,7 +2,6 @@
 from shapely import Point, STRtree, get_parts, set_precision, union_all
 
 from global_water import occurrence
-import named_lakes
 import openstreetmap
 import survey
 import worldcover
@@ -10,7 +9,7 @@ import worldcover
 
 def lake_tiles(folder, sites):
     # A settlement can fall in a reservoir with no name in GeoNames.
-    for name in named_lakes.tiles(folder,survey.radar_cells(sites),False):
+    for name in survey.tiles(folder,survey.radar_cells(sites),False):
         yield from get_parts(survey.tile(folder,name,'BH080'))
 
 

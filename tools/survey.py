@@ -16,7 +16,7 @@ from shapely import (LineString, MultiLineString, Point, Polygon, box, build_are
 from shapely.ops import substring
 
 from river_order import connections
-from shore import swbd_archive
+import shore
 import big_coast
 import shared_islands
 import coastal_sections
@@ -32,7 +32,7 @@ def tile_bounds(name):
 
 @lru_cache(None)
 def tile(folder, name, code):
-    path = swbd_archive(folder,name)
+    path = shore.swbd_archive(folder,name)
     water = []
     with shapefile.Reader(str(path)) as src:
         for row in src.iterShapeRecords():
@@ -341,14 +341,27 @@ def radar_cells(crossings):
     return tiles
 
 
+def tiles(folder, cells, cached_only):
+    """Find SWBD cells across regions. The last letter varies even between neighbours."""
+    if not cells:
+        return []
+    def available():
+        return sorted(f.stem for f in folder.glob('*.zip') if f.stem[:-1] in cells)
+    names = available()
+    missing = cells-{n[:-1] for n in names}
+    if missing and not cached_only:
+        shore.fetch_tiles(folder,missing)
+        names = available()
+    return names
+
+
 def radar_tiles(folder, crossings, cached_only):
-    tiles = {cell+'e' for cell in radar_cells(crossings)}
-    if cached_only:
-        missing = {name for name in tiles if not (folder/(name+'.zip')).exists()}
-        if missing:
-            print('Skipping uncached comparison tiles:',*sorted(missing))
-            tiles -= missing
-    return sorted(tiles)
+    cells = radar_cells(crossings)
+    names = tiles(folder,cells,cached_only)
+    missing = cells-{n[:-1] for n in names}
+    if missing:
+        print('No comparison tiles available:',*sorted(missing))
+    return names
 
 
 def shore_parts(land, tiles):

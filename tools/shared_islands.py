@@ -81,7 +81,7 @@ def reconcile(folder, rings, neighbours, radar, national, land, water, roads, dr
                    if path.is_ring and old.intersection(Polygon(path)).area>.8*old.area]
         if len(sources)!=1:
             continue
-        parts = divide(island.simplify(.00015),sources[0],boundaries(folder,island))
+        parts = divide(island.normalize().simplify(.00015),sources[0],boundaries(folder,island))
         if not parts:
             continue
         outlines = [sections.grid(orient_polygons(p,exterior_cw=True).exterior) for p in parts]
