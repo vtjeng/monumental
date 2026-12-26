@@ -10,6 +10,7 @@ from shapely.ops import substring
 import openstreetmap
 import big_rivers
 import bridges
+import global_water
 import coastal_sections as sections
 import survey
 import worldcover
@@ -155,7 +156,7 @@ def surveyed_ground(folder, target, island, cached):
         frame = bounds.intersection(window)
         local = ground.intersection(frame)
         if not isinstance(target,Point):
-            return frame,local.difference(wet)
+            return frame,local.difference(wet),names,wet
 
         # Join numerical seams between adjacent survey windows. Follow
         # only the connected land containing the site, even at a delta.
@@ -173,13 +174,30 @@ def surveyed_ground(folder, target, island, cached):
         if addition is None:
             return
         if frame.contains_properly(addition):
-            return frame,body
+            return frame,body,names,wet
         # A clipped edge is never a shore. Follow the cut into the
         # next window, stopping at missing tiles or a regional change.
         zone = zone.union(addition.buffer(.001))
         x,y,u,v = zone.bounds
         if max(u-x,v-y)>.35:
             return
+
+
+def former_basins(folder, names, dry, wet, patch):
+    """Recheck enclosed survey lakes that would block an otherwise dry coast."""
+    holes = [Polygon(h) for h in dry.interiors if h.intersects(patch)]
+    if not holes:
+        return Polygon()
+    lakes = union_all([survey.tile(folder,n,'BH080') for n in names])
+    rivers = union_all([survey.tile(folder,n,'BH140') for n in names])
+    recovered = []
+    for basin in get_parts(lakes):
+        # Only complete lakes away from the sea and channels qualify.
+        # WorldCover must show no permanent water anywhere in the basin.
+        if (basin.intersects(patch) and any(h.covers(basin) for h in holes)
+                and basin.disjoint(rivers) and basin.disjoint(wet)):
+            recovered.append(basin.intersection(global_water.lost_water(folder,basin)))
+    return union_all(recovered)
 
 
 def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands=None):
@@ -210,7 +228,7 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands
         evidence = surveyed_ground(folder,target,home.geometries[nearby[0]],cached)
         if not evidence:
             continue
-        frame,dry = evidence
+        frame,dry,names,wet = evidence
         # A sliver along a pixel edge can disappear when the pen
         # rounds a bend. Look for support a full WorldCover pixel
         # inland, including on a partially submerged approach.
@@ -242,8 +260,13 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands
             if not patch.intersects(supported) or len(protected.query(patch,predicate='intersects')):
                 return False
             tolerance = .04 if isinstance(target,Point) else .1
-            if patch.difference(dry).area>tolerance*patch.area:
-                return False
+            missing = patch.difference(dry)
+            if missing.area>tolerance*patch.area:
+                if not isinstance(target,Point):
+                    return False
+                former = former_basins(folder,names,dry,wet,patch)
+                if missing.difference(former).area>tolerance*patch.area:
+                    return False
             if isinstance(target,Point):
                 return patch.contains(target)
             return target.intersection(patch).intersection(dry).length>.0005

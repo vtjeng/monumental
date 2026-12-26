@@ -86,6 +86,33 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(draw([town],inland=box(0,.501,1,1)),shore)
         self.assertEqual(draw([town],frame=box(.48,0,.52,1)),shore)
 
+    def test_restore_land_over_a_former_basin_only_with_recent_dry_observations(self):
+        # A lake straddles the old coastline. Its part on the seaward
+        # side covers more than the allowance for survey differences.
+        shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
+        headland = Polygon([(0,0),(0,.485),(.5,.51),(1,.485),(1,0)])
+        basin = box(.445,.496,.47,.505)
+        site = Point(.5,.505)
+        frame = box(0,0,1,1)
+
+        def draw(loss=basin,wet=Polygon(),river=Polygon(),protected=()):
+            rings = [sections.grid(shore.exterior)]
+            sources = {'BA040':headland,'BH080':basin,'BH140':river}
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,basin.union(river))), \
+                 patch('survey.tile',side_effect=lambda _,n,code:sources[code]), \
+                 patch('worldcover.coverage',return_value=(frame,wet)), \
+                 patch('global_water.lost_water',return_value=loss):
+                water_edges.dry_shores(None,rings,[],[site],[],protected,set(),True)
+            return sections.polygon(rings[0]).contains(site)
+
+        self.assertTrue(draw())
+        self.assertFalse(draw(loss=Polygon()))
+        self.assertFalse(draw(loss=box(.445,.496,.449,.505)))
+        self.assertFalse(draw(wet=basin))
+        self.assertFalse(draw(river=box(.45,.48,.46,.497)))
+        self.assertFalse(draw(protected=[LineString([(.44,.501),(.46,.501)])]))
+
     def test_trace_both_sides_of_a_narrow_spit(self):
         # The coast turns back almost to its starting point. The
         # surveyed line is much longer than the neck it replaces.
