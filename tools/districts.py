@@ -7,6 +7,7 @@ from settlements import check_positions, village_population, reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
 spellings = {
+    '1254522': 'Thikkodi',  # https://thikkodipanchayat.lsgkerala.gov.in/en/page/geography
     '1259402': 'Pooh',  # https://eudyan.hp.gov.in/Department/Portal/All_PCDO_Details.aspx
     '10785671': 'Ampavilli',  # https://dilrmp.gov.in/dilrmpold/PhyscialComponent/CLR/village-level/4852
     '12530178': 'Belṭāḍī',  # Source adds a second dot to i before the macron.
