@@ -98,6 +98,58 @@ class OutletDiscovery(unittest.TestCase):
         self.assertEqual(rivers[1],[(80,2),(60,2)])
         self.assertEqual(rivers[2][-1],(40,7))
 
+    def test_retrace_a_river_that_runs_past_the_shore(self):
+        # Across the last few kilometres the atlas cuts through the bend
+        # and ends 200 m offshore. The measured river continues into a bay.
+        trace = LineString([(.05,.06),(.05,.04),(.054,.025),(.056,-.012)])
+        def redraw(ways=(trace,),water=None,extra=(),reverse=False):
+            shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
+            state = [(100,0),(0,0)]
+            course = [(49,90),(49,60),(50,40),(50,-2)]
+            stream = course[::-1] if reverse else course[:]
+            wet = trace.buffer(.001) if water is None else water
+            with patch('openstreetmap.rivers',return_value=ways), \
+                 patch('worldcover.coverage',return_value=(box(0,-1,1,1),wet)):
+                pins = river_gaps.retrace_mouths(None,[stream,*extra],[shore],[shore],
+                                                  [shore,state],STRtree([]))
+            if not pins:
+                self.assertEqual(stream[::-1] if reverse else stream,course)
+                self.assertEqual(len(state),2)
+                return False
+            path = stream[::-1] if reverse else stream
+            self.assertEqual(pins,{state[1]})
+            self.assertEqual(shore[1],state[1])
+            self.assertEqual(path[-1],shore[1])
+            self.assertIn((54,25),path)
+            self.assertEqual(path[:2],course[:2])
+            return True
+        self.assertTrue(redraw())
+        self.assertTrue(redraw(reverse=True))
+        self.assertFalse(redraw(water=box(0,-1,1,.005)))
+        self.assertFalse(redraw(ways=(trace,trace)))
+        # No new intersection or abandoned tributary at the old course.
+        self.assertFalse(redraw(extra=[[(53,15),(60,15)]]))
+        self.assertFalse(redraw(extra=[[(45,15),(50,15)]]))
+
+    def test_replace_a_straight_chord_only_when_the_survey_tracks_it(self):
+        # A river about 300 m east of the single long final segment.
+        # A similar but diverging course only comes close at its start.
+        old = LineString([(.04,.1),(.05,.08),(.05,-.002)])
+        shore = LineString([(0,0),(.1,0)])
+        for x,expected in [(.053,True),(.064,False)]:
+            way = LineString([(.053,.07),(x,.04),(x,-.005)])
+            with patch('openstreetmap.rivers',return_value=[way]), \
+                 patch('worldcover.coverage',return_value=(box(-1,-1,1,1),way.buffer(.002))):
+                self.assertEqual(bool(river_gaps.outlet_course(None,old,shore)),expected)
+
+    def test_require_seasonal_evidence_above_a_permanently_wet_mouth(self):
+        line = LineString([(0,.08),(0,0)])
+        water = box(-1,-1,1,.045)
+        with patch('worldcover.coverage',return_value=(box(-1,-1,1,1),water)):
+            for sample,expected in [(b'',False),(bytes([0,255,100]),False),(bytes([40]*25),True)]:
+                with patch('global_water.occurrence',return_value=sample):
+                    self.assertEqual(river_gaps.observed_channel(None,line),expected)
+
     def test_no_outlet_across_a_channel_or_without_survey_support(self):
         shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
         rivers = [[(20,30),(20,2)],[(10,1),(30,1)],[(50,2),(50,20)]]

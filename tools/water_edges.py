@@ -993,9 +993,7 @@ def plate_outlet(folder, rivers, index, old_shore, shore, added):
             or tip.distance(shore)>.02 or line.length<.025):
         return
     x,y = round(tip.x,2),round(tip.y,2)
-    bounds = ','.join(f'{v:.2f}' for v in (y-.1,x-.1,y+.1,x+.1))
-    data = openstreetmap.fetch(folder,'river',f'way["waterway"="river"]({bounds});')
-    ways = [LineString([(p['lon'],p['lat']) for p in r['geometry']]) for r in data]
+    ways = openstreetmap.rivers(folder,x,y)
     others = STRtree([LineString([(x/1000,y/1000) for x,y in r])
                       for j,r in enumerate(rivers) if i!=j and len(r)>1])
     _,water = worldcover.window(folder,x,y)

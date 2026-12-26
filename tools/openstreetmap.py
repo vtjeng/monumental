@@ -4,6 +4,8 @@ import json
 import subprocess
 from time import sleep
 
+from shapely import LineString
+
 
 SNAPSHOT = '2026-12-01'
 
@@ -25,3 +27,9 @@ def fetch(folder, layer, clauses, *, delay=0):
     if not path.exists():
         path.write_bytes(raw)
     return data['elements']
+
+
+def rivers(folder, x, y):
+    bounds = ','.join(f'{v:.2f}' for v in (y-.1,x-.1,y+.1,x+.1))
+    data = fetch(folder,'river',f'way["waterway"="river"]({bounds});')
+    return [LineString([(p['lon'],p['lat']) for p in r['geometry']]) for r in data]

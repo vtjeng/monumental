@@ -4,10 +4,12 @@ from collections import defaultdict
 from math import dist
 
 from shapely import LineString, Point, Polygon, STRtree, get_parts, linestrings, set_precision, union_all
-from shapely.ops import substring
+from shapely.ops import nearest_points, substring
 
 import big_coast
 import coastal_sections as coast
+import global_water
+import openstreetmap
 import river_order
 import survey
 import worldcover
@@ -17,11 +19,150 @@ def drawing(parts):
     return STRtree([LineString([(x/1e5,y/1e5) for x,y in line]) for line in parts])
 
 
+def plate_pin(shore, hit):
+    """Use the same edge and rounding for every copy of a millidegree coast."""
+    coords,offsets = coast.vertices(shore)
+    k = bisect_left(offsets,shore.project(hit))
+    a,b = coords[k-1],coords[k]
+    point = hit.coords[0]
+    point = next((v for v in (a,b) if grid(v)==grid(point)),point)
+    return tuple(sorted((a,b))),point
+
+
+def grid(p):
+    return tuple(round(v*10) for v in p)
+
+
+def observed_channel(folder, tail):
+    """Require water at the mouth and along the approach, including seasonal flow."""
+    bounds,wet = worldcover.coverage(folder,tail)
+    end = substring(tail,max(0,tail.length-.03),tail.length)
+    # Adjacent observation tiles can be a floating-point step apart.
+    if tail.difference(bounds).length>1e-10 or end.intersection(wet).length<.8*end.length:
+        return False
+    permanent = tail.intersection(wet).length/tail.length
+    if permanent>=.8:
+        return True
+    if permanent<.5:
+        return False
+    # On a seasonally dry reach, check roughly every 500 metres against
+    # long-term occurrence. Accept seasonal water in a few neighbouring
+    # pixels, never a single bright return or no-data pixels (255).
+    samples = [tail.interpolate(-i*.005) for i in range(1,int(tail.length/.005)+1)]
+    seen = 0
+    for p in samples:
+        if wet.covers(p) or sum(5<=v<=100 for v in global_water.occurrence(folder,p.x,p.y))>=3:
+            seen += 1
+    return seen>=.8*len(samples)
+
+
+def outlet_course(folder, line, shore):
+    """Match a single surveyed channel from an inland tie to its first exit."""
+    tip = Point(line.coords[-1])
+    approach = substring(line,max(0,line.length-.09),line.length-.01)
+    matches = []
+    for way in openstreetmap.rivers(folder,round(tip.x,2),round(tip.y,2)):
+        # The waterway can continue down the estuary past the mapped shore.
+        hits = [h for h in get_parts(way.intersection(shore))
+                if isinstance(h,Point) and not h.is_empty and tip.distance(h)<.02]
+        if len(hits)!=1:
+            continue
+        hit, = hits
+        stop = way.project(hit)
+        if stop<=.02:
+            continue
+        reach = substring(way,max(0,stop-.1),stop-.01)
+        # Prefer the upstream crossing to retain a complete meander.
+        ties = [p for p in get_parts(approach.intersection(reach)) if isinstance(p,Point) and not p.is_empty]
+        if ties:
+            start = min(ties,key=line.project)
+            at = line.project(start)
+        else:
+            # A long straight chord can miss the channel entirely. Only
+            # replace that final segment, preserving its upstream vertex.
+            a,start = nearest_points(approach,reach)
+            at = line.project(a)
+            if a.distance(start)>.005 or line.length-at>dist(*line.coords[-2:]):
+                continue
+            # One close pass could be another river crossing the chord.
+            if way.distance(line.interpolate(at+.01))>.005:
+                continue
+        tail = substring(way,way.project(start),stop)
+        old = substring(line,at,line.length)
+        if (at<.01 or not .5*old.length<tail.length<2*old.length
+                or old.hausdorff_distance(tail)>.02 or not observed_channel(folder,tail)):
+            continue
+        matches.append((at,tail.simplify(.0001),hit))
+    if len(matches)==1:
+        return matches[0]
+
+
+def retrace_mouths(folder, rivers, shores, home, outlines, barriers):
+    """Replace a short offshore overrun with a verified lower course."""
+    def degrees(points):
+        return [(x/1000,y/1000) for x,y in points]
+
+    rings = [q for q in shores if len(q)>=4]
+    land = STRtree([Polygon(degrees(q)) for q in rings])
+    domestic = STRtree([LineString(degrees(q)) for q in home if len(q)>=4])
+    streams = STRtree([LineString(degrees(r)) if len(r)>1 else LineString() for r in rivers])
+    inserts = defaultdict(set)
+    fixed = set()
+    revised = []
+    for j,stream in enumerate(streams.geometries):
+        if stream.length<.03:
+            continue
+        for end in (0,-1):
+            tip = Point(stream.coords[end])
+            if not len(domestic.query(tip,predicate='dwithin',distance=.005)):
+                continue
+            i = land.nearest(tip)
+            island = land.geometries[i]
+            if not .0001<island.distance(tip)<.005:
+                continue
+            line = stream if end else stream.reverse()
+            crossing = line.intersection(island.exterior)
+            if not isinstance(crossing,Point) or crossing.is_empty or line.length-line.project(crossing)>.005:
+                continue
+            match = outlet_course(folder,line,island.exterior)
+            if not match:
+                continue
+            at,tail,hit = match
+            if not len(domestic.query(hit,predicate='dwithin',distance=1e-8)):
+                continue
+            points = rivers[j] if end else rivers[j][::-1]
+            _,offsets = coast.vertices(line)
+            k = bisect_left(offsets,at)
+            prefix = points[:k]
+            replacement = [(round(x*10000)/10,round(y*10000)/10) for x,y in tail.coords]
+            # Locate the pin on the original plate, before any rounding.
+            shore = LineString(rings[i])
+            edge,pin = plate_pin(shore,Point(hit.x*1000,hit.y*1000))
+            replacement[-1] = pin
+            if grid(prefix[-1])==grid(replacement[0]):
+                replacement.pop(0)
+            path = prefix+replacement
+            changed = LineString(degrees(path[len(prefix)-1:]))
+            removed = substring(line,offsets[k-1],line.length)
+            if not LineString(path).is_simple or changed.difference(island).length>1e-8:
+                continue
+            # Neither sever an old junction nor introduce a new one.
+            if any(len(barriers.query(g,predicate='intersects')) or
+                   any(k!=j for k in streams.query(g,predicate='intersects')) or
+                   any(g.intersects(h) for h in revised) for g in (removed,changed)):
+                continue
+            if pin not in edge:
+                inserts[edge].add(pin)
+            fixed.add(pin)
+            rivers[j][:] = path if end else path[::-1]
+            revised.append(changed)
+            break
+    split_edges(outlines,inserts)
+    return fixed
+
+
 def plate_mouths(rivers, shores, outlines, source):
     """Finish short approaches on a millidegree plate and pin every shared edge."""
-    def grid(p):
-        return tuple(round(v*10) for v in p)
-
     land = STRtree([Polygon(r) for r in shores if len(r)>=4])
     streams = STRtree([LineString(r) if len(r)>1 else LineString() for r in rivers])
     inserts = defaultdict(set)
@@ -55,14 +196,9 @@ def plate_mouths(rivers, shores, outlines, source):
             if (link.intersection(line).length or any(k!=j for k in streams.query(link,predicate='intersects'))
                     or any(link.intersects(old) for old in extensions)):
                 continue
-            coords,offsets = coast.vertices(shore)
-            k = bisect_left(offsets,shore.project(hit))
-            a,b = coords[k-1],coords[k]
-            point = hit.coords[0]
-            # Reuse a vertex if the contact rounds to it in the encoded drawing.
-            point = next((v for v in (a,b) if grid(v)==grid(point)),point)
-            if point not in (a,b):
-                inserts[tuple(sorted((a,b)))].add(point)
+            edge,point = plate_pin(shore,hit)
+            if point not in edge:
+                inserts[edge].add(point)
             fixed.add(point)
             rivers[j][end] = point
             extensions.append(link)
