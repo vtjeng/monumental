@@ -4,8 +4,10 @@ from math import dist
 
 import shapefile
 from shapely import LineString, Point, STRtree, distance, get_parts, line_interpolate_point, prepare
-from shapely.ops import substring
+from shapely.affinity import scale
+from shapely.ops import nearest_points, substring
 
+import worldcover
 from confluences import arm, asia, pin
 
 
@@ -27,7 +29,7 @@ def discover(folder, home, lines, starts, smooth):
             # discharge. Area alone favours dry channels in the west.
             if r.UPLAND_SKM>=3000 and r.DIS_AV_CMS>=20:
                 candidates.append(r.HYRIV_ID)
-    return attach(network,candidates,home,lines,starts,smooth)
+    return attach(network,candidates,home,lines,starts,smooth,folder)
 
 
 def first_contact(branch, outlet, rivers):
@@ -38,6 +40,9 @@ def first_contact(branch, outlet, rivers):
     if not len(hits):
         tail = substring(outlet,0,50)
         hits = rivers.query(tail,predicate='intersects')
+        if not len(hits):
+            # A gap is distinct from an ambiguous or rejected crossing.
+            return None,branch
         branch = LineString([*tail.coords[:0:-1],*branch.coords])
     if len(hits)!=1 or not branch.is_simple:
         return
@@ -52,29 +57,93 @@ def first_contact(branch, outlet, rivers):
         return j,substring(branch,at,branch.length)
 
 
-def crossing(network, upstream, down, trunk, branch, rivers):
-    fork = branch.coords[0]
-    if not len(rivers.query(Point(fork),predicate='dwithin',distance=50)):
+def agrees(main, fork, before, after):
+    # Both arms must follow opposite sides of the same drawn river,
+    # whichever way it was digitised.
+    at = main.project(fork)
+    if min(at,main.length-at)<100:
+        return False
+    if (main.project(before.interpolate(150))-at)*(main.project(after.interpolate(150))-at)>=0:
+        return False
+    return all(distance(main,line_interpolate_point(path,[50,100,150,200])).mean()<=40
+               for path in (before,after))
+
+
+def channel(water, start, end, depth=0):
+    direct = LineString([start,end])
+    grid = LineString([(round(x*10)/10,round(y*10)/10) for x,y in direct.coords])
+    if water.covers(direct) and water.covers(grid):
+        return direct
+    # Bisect a blocked chord at the centre of the nearest wet span.
+    # A link that still needs more than 16 segments is too uncertain.
+    if depth==4:
+        return
+    dx,dy = end.x-start.x,end.y-start.y
+    mid = direct.interpolate(.5,normalized=True)
+    section = LineString([(mid.x-dy,mid.y+dx),(mid.x+dy,mid.y-dx)])
+    spans = [p for p in get_parts(section.intersection(water)) if p.length]
+    if not spans:
+        return
+    bend = min(spans,key=mid.distance).interpolate(.5,normalized=True)
+    a = channel(water,start,bend,depth+1)
+    b = channel(water,bend,end,depth+1)
+    if a and b:
+        return LineString([*a.coords,*b.coords[1:]])
+
+
+def water_link(folder, main, branch):
+    fork = Point(branch.coords[0])
+    at = main.project(fork)
+    # Stay within one HydroRIVERS cell on the main river. A longer
+    # detour can draw a second copy of a displaced main channel.
+    cell = 1000/240
+    receiver = substring(main,at-cell,at+cell)
+    # Allow for a stepped survey approach but keep the last three
+    # grid cells as the limit of the search up the tributary.
+    inlet = substring(branch,0,3*cell)
+    _,mask = worldcover.window(folder,round(fork.x/1000,2),round(fork.y/1000,2))
+    water = scale(mask,1000,1000,origin=(0,0))
+    parts = [part for part in get_parts(water) if part.intersects(inlet) and part.intersects(receiver)]
+    if len(parts)!=1:
+        return
+    body, = parts
+    # Keep the endpoints inside the banks after snapping to the grid.
+    prepare(body)
+    inside = body.buffer(-.15)
+    start = receiver.intersection(inside)
+    end = inlet.intersection(inside)
+    if start.is_empty or end.is_empty:
+        return
+    a,b = nearest_points(start,end)
+    path = channel(body,a,b)
+    if path is not None and path.length<=50 and path.length<=2*a.distance(b):
+        return substring(branch,branch.project(b),branch.length),path
+
+
+def crossing(network, upstream, down, trunk, branch, rivers, folder):
+    fork = Point(branch.coords[0])
+    near = rivers.query(fork,predicate='dwithin',distance=50)
+    if not len(near):
         return
     before = arm(network,upstream,trunk)
     after = arm(network,upstream,down,True)
-    if before.coords[0]!=fork or after.coords[0]!=fork:
+    if before.coords[0]!=branch.coords[0] or after.coords[0]!=branch.coords[0]:
         return
     contact = first_contact(branch,after,rivers)
     if not contact:
         return
     j,branch = contact
-    main = rivers.geometries[j]
-    at = main.project(Point(branch.coords[0]))
-    if min(at,main.length-at)<100:
+    if j is not None:
+        if agrees(rivers.geometries[j],Point(branch.coords[0]),before,after):
+            return j,branch,None
         return
-    # Require the two arms to follow opposite sides of this junction
-    # on the same drawn river, whichever way it was digitised.
-    if (main.project(before.interpolate(150))-at)*(main.project(after.interpolate(150))-at)>=0:
-        return
-    if any(distance(main,line_interpolate_point(path,[50,100,150,200])).mean()>40 for path in (before,after)):
-        return
-    return j,branch
+
+    matches = [j for j in near if agrees(rivers.geometries[j],fork,before,after)]
+    if len(matches)==1:
+        j, = matches
+        link = water_link(folder,rivers.geometries[j],branch)
+        if link:
+            return j,*link
 
 
 def draw(branch, forks, smooth):
@@ -116,7 +185,7 @@ def course(key, network, upstream, feeders):
             return
 
 
-def attach(network, candidates, home, lines, starts, smooth):
+def attach(network, candidates, home, lines, starts, smooth, folder):
     upstream = defaultdict(list)
     for key,(down,_,_) in network.items():
         upstream[down].append(key)
@@ -148,22 +217,27 @@ def attach(network, candidates, home, lines, starts, smooth):
         if missing<10 or 2*missing<=len(samples) or not branch.is_simple or not home.covers(branch):
             continue
 
+        link = None
         parent = receivers.get(down)
         if parent is None:
             trunk = max(upstream[down],key=lambda k:network[k][1])
-            match = crossing(network,upstream,down,trunk,branch,rivers)
+            match = crossing(network,upstream,down,trunk,branch,rivers,folder)
             if not match:
                 continue
-            j,branch = match
+            j,branch,link = match
             main = LineString(lines[j])
-            at = main.project(Point(branch.coords[0]))
-            coords,xy = pin(main,at,branch.coords[0])
-            branch = LineString([xy,*branch.coords[1:]])
+            tip = link.coords[0] if link else branch.coords[0]
+            coords,xy = pin(main,main.project(Point(tip)),tip)
+            if not link:
+                branch = LineString([xy,*branch.coords[1:]])
             first = starts[j]
         else:
             first = added[parent][1]
 
         drawn = draw(branch,forks,smooth)
+        if link:
+            # Keep the verified bends out of the grid smoothing pass.
+            drawn = LineString([xy,*link.coords[1:-1],*drawn.coords])
         if not drawn.is_simple or not home.covers(drawn):
             continue
         tie = Point(drawn.coords[0])

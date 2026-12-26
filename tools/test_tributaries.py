@@ -1,6 +1,9 @@
 """Discover omitted inflows in a synthetic HydroRIVERS catchment."""
 import unittest
-from shapely import LineString, Point, box
+from unittest.mock import patch
+
+from shapely import LineString, Point, Polygon, box
+from shapely.affinity import scale
 
 import tributaries
 
@@ -19,9 +22,12 @@ class Tributaries(unittest.TestCase):
         self.lines = [[(-350,-10),(350,-10)]]
         self.home = box(-900,-900,900,900)
 
-    def restore(self):
-        return tributaries.attach(self.network,[1],self.home,self.lines,
-                                  [3.9]*len(self.lines),lambda points:None)
+    def restore(self, water=None):
+        # Plate distances use millidegrees. WorldCover uses degrees.
+        mask = Polygon() if water is None else scale(water,.001,.001,origin=(0,0))
+        with patch('worldcover.window',return_value=(None,mask)):
+            return tributaries.attach(self.network,[1],self.home,self.lines,
+                                      [3.9]*len(self.lines),lambda points:None,folder='survey')
 
     def test_pin_crossing_and_wait_for_receiving_river(self):
         [(branch,start)] = self.restore()
@@ -43,7 +49,7 @@ class Tributaries(unittest.TestCase):
         self.network[5] = (1,3500,self.network[5][2])
         self.network[1] = (3,7000,self.network[1][2])
         home = box(-1200,-1200,1200,1200)
-        arms = tributaries.attach(self.network,[4,1],home,self.lines,[1],lambda points:None)
+        arms = tributaries.attach(self.network,[4,1],home,self.lines,[1],lambda points:None,folder='survey')
         (trunk,early),(feeder,late) = arms
         self.assertIn(feeder[0],trunk[1:-1])
         self.assertGreaterEqual(late,early)
@@ -118,3 +124,31 @@ class Tributaries(unittest.TestCase):
     def test_do_not_draw_a_trunk_as_a_tributary(self):
         self.network[2] = (3,1200,self.network[2][2])
         self.assertFalse(self.restore())
+
+    def test_follow_a_bend_around_land_to_the_drawn_river(self):
+        self.lines = [[(-350,10),(350,10)]]
+        path = LineString([(0,-2),(0,2),(5,6),(5,12)])
+        water = path.buffer(1)
+        [(branch,start)] = self.restore(water)
+        self.assertIn(branch[0],self.lines[0])
+        self.assertGreaterEqual(start,3.9)
+        self.assertTrue(water.covers(LineString(branch[:branch.index((0,0))+1])))
+        self.assertEqual(branch[-1],(0,-800))
+
+    def test_reject_a_dry_gap_in_a_bend(self):
+        self.lines = [[(-350,10),(350,10)]]
+        self.assertFalse(self.restore(box(-1,-3,1,5).union(box(-1,5.2,1,12))))
+
+    def test_do_not_follow_the_main_river_back_upstream(self):
+        self.lines = [[(-350,10),(350,10)]]
+        path = LineString([(0,-2),(0,2),(-30,3),(-32,12)])
+        self.assertFalse(self.restore(path.buffer(1)))
+
+    def test_do_not_choose_between_two_plausible_receivers(self):
+        self.lines = [[(-350,10),(350,10)],[(-350,20),(350,20)]]
+        self.assertFalse(self.restore(box(-1,-3,1,25)))
+
+    def test_a_narrow_wet_path_must_survive_plate_rounding(self):
+        # The survey passes through water but both vertices round onto land.
+        water = box(-1,.01,5,.05)
+        self.assertIsNone(tributaries.channel(water,Point(0,.03),Point(4,.03)))
