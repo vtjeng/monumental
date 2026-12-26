@@ -248,16 +248,13 @@ def levels(line, dedup, outline):
     block(start,len(line)-1)
     if outline:
         outline_detail.restore_bends(projected,flags,len(scales))
-    for i,j in blocks:
-        for tier in range(len(counts)):
-            counts[tier] += sum((flag>>1)<=tier for flag in flags[i:j+1])
-    return flags
+    return projected,flags,blocks
 
-def encode(d, dedup, outline):
+def encode(d, plans):
     if isinstance(d,dict):
-        return {k:encode(v,dedup,outline) for k,v in d.items()}
+        return {k:encode(v,plans) for k,v in d.items()}
     if not isinstance(d[0][0],tuple):
-        return [encode(v,dedup,outline) for v in d]
+        return [encode(v,plans) for v in d]
     buf = bytearray()
     def put(n):
         while n>=128:
@@ -267,7 +264,10 @@ def encode(d, dedup, outline):
     for line in d:
         put(len(line))
         last = [0,0]
-        flags = levels(line,dedup,outline)
+        _,flags,blocks = next(plans)
+        for i,j in blocks:
+            for tier in range(len(counts)):
+                counts[tier] += sum((flag>>1)<=tier for flag in flags[i:j+1])
         if len(flags)%2:
             flags.append(0)
         buf.extend(a | b<<4 for a,b in zip(flags[::2],flags[1::2]))
@@ -429,7 +429,14 @@ for branch,start in branches:
     starts.append(start)
     junctions.add(branch[0])
 print('Additional HydroRIVERS tributaries:',len(branches))
-result = {key:encode(value,key in coastal_keys,key in coastal_keys or key=='lakePath') for key,value in result.items()}
+# Refine both sides of a false crossing before counting or packing the strokes.
+for key,value in result.items():
+    coast = key in coastal_keys
+    plans = (levels(line,coast,coast or key=='lakePath') for line in lines(value))
+    if key=='rivers':
+        plans = list(plans)
+        outline_detail.prevent_false_crossings([(p,f) for p,f,_ in plans],len(scales))
+    result[key] = encode(value,iter(plans))
 result.update(scales=scales, counts=counts)
 result.update(fineRiverStarts=starts,riverNameStarts=names,riverCaptions=captions)
 print(counts)

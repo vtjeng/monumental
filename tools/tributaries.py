@@ -1,13 +1,12 @@
 """Recover substantial tributaries omitted from the Natural Earth plate."""
-from bisect import bisect_left
 from collections import defaultdict
+from math import dist
 
 import shapefile
-from shapely import LineString, Point, STRtree, distance, line_interpolate_point, prepare
+from shapely import LineString, Point, STRtree, distance, get_parts, line_interpolate_point, prepare
 from shapely.ops import substring
 
-from coastal_sections import vertices
-from confluences import arm, asia
+from confluences import arm, asia, pin
 
 
 def discover(folder, home, lines, starts, smooth):
@@ -31,24 +30,51 @@ def discover(folder, home, lines, starts, smooth):
     return attach(network,candidates,home,lines,starts,smooth)
 
 
-def crossing(network, upstream, down, trunk, branch, rivers):
-    # Require a single actual crossing near the surveyed confluence.
-    # Both sides of the receiving river must follow the same valley.
+def first_contact(branch, outlet, rivers):
+    # The two surveys can put the same meander on opposite sides of
+    # the fork. Follow at most another 50 millidegrees downstream,
+    # and only along the surveyed course, never across a gap.
     hits = rivers.query(branch,predicate='intersects')
-    if len(hits)!=1:
+    if not len(hits):
+        tail = substring(outlet,0,50)
+        hits = rivers.query(tail,predicate='intersects')
+        branch = LineString([*tail.coords[:0:-1],*branch.coords])
+    if len(hits)!=1 or not branch.is_simple:
         return
     j = hits[0]
-    main = rivers.geometries[j]
-    tie = main.intersection(branch)
-    if not isinstance(tie,Point) or tie.is_empty or branch.project(tie)>50:
+    contacts = branch.intersection(rivers.geometries[j])
+    if contacts.geom_type not in ('Point','MultiPoint'):
         return
-    at = main.project(tie)
+    # Coordinates run upstream. Stop at the first meeting as water
+    # flows downstream, even when the channels cross again later.
+    at = max(branch.project(p) for p in get_parts(contacts))
+    if at<=50:
+        return j,substring(branch,at,branch.length)
+
+
+def crossing(network, upstream, down, trunk, branch, rivers):
+    fork = branch.coords[0]
+    if not len(rivers.query(Point(fork),predicate='dwithin',distance=50)):
+        return
+    before = arm(network,upstream,trunk)
+    after = arm(network,upstream,down,True)
+    if before.coords[0]!=fork or after.coords[0]!=fork:
+        return
+    contact = first_contact(branch,after,rivers)
+    if not contact:
+        return
+    j,branch = contact
+    main = rivers.geometries[j]
+    at = main.project(Point(branch.coords[0]))
     if min(at,main.length-at)<100:
         return
-    arms = (arm(network,upstream,trunk),arm(network,upstream,down,True))
-    if any(distance(main,line_interpolate_point(path,[50,100,150,200])).mean()>40 for path in arms):
+    # Require the two arms to follow opposite sides of this junction
+    # on the same drawn river, whichever way it was digitised.
+    if (main.project(before.interpolate(150))-at)*(main.project(after.interpolate(150))-at)>=0:
         return
-    return j,substring(branch,branch.project(tie),branch.length)
+    if any(distance(main,line_interpolate_point(path,[50,100,150,200])).mean()>40 for path in (before,after)):
+        return
+    return j,branch
 
 
 def draw(branch, forks, smooth):
@@ -58,7 +84,11 @@ def draw(branch, forks, smooth):
     drawn = []
     first = 0
     for i in range(1,len(coords)):
-        if i==len(coords)-1 or coords[i] in forks:
+        # Keep the approach angle. A chord past the first bend can
+        # cross the receiver again just upstream of the junction.
+        # Below one plate grid step rounding can reverse that angle.
+        approach = i==1 and dist(coords[0],coords[1])>=.1
+        if approach or i==len(coords)-1 or coords[i] in forks:
             part = LineString(coords[first:i+1]).simplify(2)
             points = list(part.coords)
             smooth(points)
@@ -125,6 +155,10 @@ def attach(network, candidates, home, lines, starts, smooth):
             if not match:
                 continue
             j,branch = match
+            main = LineString(lines[j])
+            at = main.project(Point(branch.coords[0]))
+            coords,xy = pin(main,at,branch.coords[0])
+            branch = LineString([xy,*branch.coords[1:]])
             first = starts[j]
         else:
             first = added[parent][1]
@@ -142,11 +176,6 @@ def attach(network, candidates, home, lines, starts, smooth):
         if any(drawn.intersects(other) for i,(other,_) in enumerate(added) if i!=parent):
             continue
         if parent is None:
-            main = LineString(lines[j])
-            coords,offsets = vertices(main)
-            k = bisect_left(offsets,main.project(tie))
-            if drawn.coords[0] not in (coords[k-1],coords[k]):
-                coords.insert(k,drawn.coords[0])
             if not drawn.intersection(LineString(coords)).equals(tie):
                 continue
             lines[j][:] = coords

@@ -96,7 +96,10 @@ def arm(network, upstream, key, down=False):
     length = 0
     while key in network and length<320:
         following,_,line = network[key]
-        points.extend(line.coords if down else line.coords[::-1])
+        coords = line.coords if down else line.coords[::-1]
+        if points and points[-1]!=coords[0]:
+            break
+        points.extend(coords[1:] if points else coords)
         length += line.length
         if not down and not upstream[key]:
             break
@@ -124,6 +127,19 @@ def placements(network, upstream, key, approaches):
                           ((branch,tributary),(trunk,before),(outlet,after))]
                 if max(errors)<=40:
                     yield sum(errors),key
+
+
+def pin(main, at, xy):
+    """Reuse an existing bend if it rounds to the same plate vertex."""
+    coords,offsets = vertices(main)
+    k = bisect_left(offsets,at)
+    def grid(p):
+        return tuple(round(v*10) for v in p)
+    for v in (coords[k-1],coords[k]):
+        if grid(v)==grid(xy):
+            return coords,v
+    coords.insert(k,xy)
+    return coords,xy
 
 
 def join(lines, starts, folder):
@@ -167,18 +183,7 @@ def join(lines, starts, folder):
             at = main.project(point)
         elif dist(vertex,tip.coords[0])<=8 and dist(vertex,point.coords[0])<=3:
             point = Point(vertex)
-        xy = point.coords[0]
-        coords,offsets = vertices(main)
-        k = bisect_left(offsets,at)
-        # A projected tie and an existing bend can encode to the same vertex.
-        def grid(p):
-            return tuple(round(v*10) for v in p)
-        for v in (coords[k-1],coords[k]):
-            if grid(v)==grid(xy):
-                xy = v
-                break
-        else:
-            coords.insert(k,xy)
+        coords,xy = pin(main,at,point.coords[0])
         revised = [*branch.coords[:-1],xy]
         if not isinstance(LineString(revised).intersection(LineString(coords)),Point):
             continue

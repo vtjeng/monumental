@@ -119,6 +119,39 @@ def remove_seams(coast, countries, land, borders):
     coast[:] = keep
 
 
+def advance(flags, a, b, tier):
+    # Advance the next split of this chord. Its children retain
+    # their original error bounds and appear in the same order.
+    if b==a+1:
+        return False
+    next_flag = min(flags[a+1:b])
+    for k in range(a+1,b):
+        if flags[k]==next_flag:
+            flags[k] = tier*2
+    return True
+
+
+def prevent_false_crossings(plans, tiers):
+    """Keep simplification from introducing crossings between strokes."""
+    paths = [(points,flags) for points,flags in plans if len(points)>1]
+    original = [LineString(points) for points,_ in paths]
+    for tier in range(tiers):
+        while True:
+            keys = [[i for i,f in enumerate(flags) if f>>1<=tier] for _,flags in paths]
+            strokes = [LineString([p[i] for i in idx]) for (p,_),idx in zip(paths,keys)]
+            changed = False
+            for i,j in zip(*STRtree(strokes).query(strokes,predicate='crosses')):
+                # Each pair occurs twice. Refine each side in turn.
+                if original[i].crosses(original[j]):
+                    continue
+                points,flags = paths[i]
+                for a,b in pairwise(keys[i]):
+                    if b>a+1 and LineString([points[a],points[b]]).crosses(strokes[j]):
+                        changed |= advance(flags,a,b,tier)
+            if not changed:
+                break
+
+
 def restore_bends(points, flags, tiers):
     """Refine shortcuts that cross another bank, from overview to close-up."""
     for tier in range(tiers):
@@ -132,14 +165,6 @@ def restore_bends(points, flags, tiers):
             changed = False
             for j in set(crossed):
                 a,b = visible[j],visible[j+1]
-                if b==a+1:
-                    continue
-                # Advance the next split of this chord. Its children retain
-                # their original error bounds and appear in the same order.
-                next_flag = min(flags[a+1:b])
-                for k in range(a+1,b):
-                    if flags[k]==next_flag:
-                        flags[k] = tier*2
-                changed = True
+                changed |= advance(flags,a,b,tier)
             if not changed:
                 break

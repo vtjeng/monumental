@@ -3,7 +3,7 @@ import unittest
 
 from shapely import Polygon, box
 
-from outline_detail import refine, remove_seams, restore_bends
+from outline_detail import refine, remove_seams, restore_bends, prevent_false_crossings
 
 
 class OutlineDetail(unittest.TestCase):
@@ -71,3 +71,19 @@ class OutlineDetail(unittest.TestCase):
         flags = [1,4,0,0,0,0,0,0,4,0]
         restore_bends(ring,flags,2)
         self.assertEqual(flags,[1,0,0,0,0,0,0,0,4,0])
+
+    def test_two_strokes_keep_their_single_junction_throughout_zoom(self):
+        # The tributary begins at the trunk and then passes above a
+        # bend. The chord from (2,1) to (8,1) would cross it twice.
+        main = [(0,0),(5,2),(10,0)]
+        branch = [(0,0),(2,1),(5,3),(8,1),(9,6),(9,8)]
+        flags = [1,0,4,0,4,0]
+        prevent_false_crossings([(main,[1,0,0]),(branch,flags)],2)
+        self.assertEqual(flags,[1,0,0,0,4,0])
+
+    def test_keep_a_real_crossing(self):
+        # A surveyed crossing does not need any more detail.
+        a = [(0,0),(5,1),(10,0)]
+        flags = [1,4,0]
+        prevent_false_crossings([(a,flags),([(5,-1),(5,3)],[1,0])],2)
+        self.assertEqual(flags,[1,4,0])

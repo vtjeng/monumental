@@ -1,6 +1,6 @@
 """Discover omitted inflows in a synthetic HydroRIVERS catchment."""
 import unittest
-from shapely import LineString, box
+from shapely import LineString, Point, box
 
 import tributaries
 
@@ -29,6 +29,13 @@ class Tributaries(unittest.TestCase):
         self.assertIn((0,-10),self.lines[0])
         self.assertEqual(set((branch[0],branch[-1])),{(0,-10),(0,-800)})
 
+    def test_reuse_a_bend_that_rounds_to_the_junction(self):
+        # A duplicate vertex would have a different zoom threshold.
+        self.lines = [[(-350,-10),(.02,-10),(350,-10)]]
+        [(branch,_)] = self.restore()
+        self.assertEqual(len(self.lines[0]),3)
+        self.assertEqual(branch[0],self.lines[0][1])
+
     def test_retain_a_major_fork_on_the_new_course(self):
         # Source coordinates at the fork must survive both simplification
         # and smoothing, even if the trunk passes straight through it.
@@ -48,6 +55,45 @@ class Tributaries(unittest.TestCase):
     def test_reject_a_loop_in_the_source(self):
         self.network[1] = (3,4000,LineString([(0,-400),(0,-200),(0,-400),(0,0)]))
         self.assertFalse(self.restore())
+
+    def test_follow_the_receiving_channel_to_the_first_contact(self):
+        # The two surveys disagree for a short meander. Two crossings
+        # of the same channel should leave only one junction.
+        self.lines = [[(350,10),(-350,10)]]
+        self.network[3] = (6,12000,LineString([(0,0),(10,0)]))
+        self.network[6] = (0,12300,LineString([(10,0),(20,20),(30,0),(300,0)]))
+        [(branch,_)] = self.restore()
+        self.assertEqual(branch[0],(15,10))
+        self.assertIn(branch[0],self.lines[0])
+        self.assertEqual(LineString(branch).intersection(LineString(self.lines[0])),Point(15,10))
+
+    def test_do_not_follow_a_jump_in_the_survey(self):
+        self.lines = [[(-350,10),(350,10)]]
+        self.network[3] = (6,12000,LineString([(0,0),(10,0)]))
+        self.network[6] = (0,12300,LineString([(20,20),(300,20)]))
+        self.assertFalse(self.restore())
+
+    def test_do_not_follow_the_survey_across_another_river(self):
+        self.lines = [[(-350,10),(350,10)],[(-150,15),(200,15)]]
+        self.network[3] = (0,12000,LineString([(0,0),(20,20),(300,20)]))
+        self.assertFalse(self.restore())
+
+    def test_do_not_join_a_channel_that_turns_back_upstream(self):
+        self.lines = [[(-350,10),(350,10)]]
+        self.network[3] = (0,12000,LineString([(0,0),(20,20),(-260,20)]))
+        self.assertFalse(self.restore())
+
+    def test_a_distant_crossing_cannot_substitute_for_the_mouth(self):
+        self.lines = [[(-350,10),(350,10)]]
+        self.network[3] = (0,12000,LineString([(0,0),(100,20),(300,20)]))
+        self.assertFalse(self.restore())
+
+    def test_ignore_a_bend_smaller_than_one_grid_step_at_the_join(self):
+        # Rounding the second point to (0.1,0) would put it on the
+        # opposite side of a sloping receiver.
+        source = LineString([(0,0),(.06,.04),(-5,4),(-5,20)])
+        drawn = tributaries.draw(source,{},lambda points:None)
+        self.assertNotIn((.06,.04),drawn.coords[:])
 
     def test_a_near_miss_is_not_a_crossing(self):
         self.lines = [[(-350,10),(350,10)]]
