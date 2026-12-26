@@ -1,10 +1,12 @@
 """BIG Rupabumi Indonesia, layer 21. Cache the national coastline by object ID."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from functools import lru_cache
 import json
 import subprocess
 from urllib.parse import urlencode
 
-from shapely import LineString, MultiLineString, get_parts, line_merge
+from shapely import LineString, MultiLineString, box, get_parts, line_merge, union_all
 
 
 SERVICE = 'https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer'
@@ -17,6 +19,39 @@ def request(layer=21,**options):
     if 'error' in data:
         raise ValueError(data['error'])
     return data
+
+
+def windows(cache, locations, layers, radius):
+    """Read named BIG features around a set of points at each requested scale."""
+    cache.mkdir(exist_ok=True)
+
+    def fetch(layer, points):
+        squares = [box(x-radius,y-radius,x+radius,y+radius) for x,y in points]
+        rings = [list(p.exterior.coords) for p in get_parts(union_all(squares))]
+        geometry = json.dumps({'rings':[[[round(x,6),round(y,6)] for x,y in ring]
+                              for ring in rings]},separators=(',',':'))
+        key = sha256(geometry.encode()).hexdigest()[:16]
+        path = cache/f'{layer}-{key}.json'
+        if path.exists():
+            data = json.loads(path.read_bytes())
+        else:
+            data = request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
+                           inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
+                           outFields='OBJECTID,NAMOBJ',maxAllowableOffset=.00004,
+                           geometryPrecision=6)
+            path.write_text(json.dumps(data,separators=(',',':')))
+        if data.get('exceededTransferLimit'):
+            half = len(points)//2
+            if not half:
+                raise ValueError('Incomplete BIG survey '+key)
+            return fetch(layer,points[:half])+fetch(layer,points[half:])
+        return data['features']
+
+    points = sorted(set(locations))
+    with ThreadPoolExecutor(3) as pool:
+        tasks = [(k,pool.submit(fetch,k,points[i:i+7])) for i in range(0,len(points),7)
+                 for k in layers]
+        return {(k,row['attributes']['OBJECTID']):row for k,task in tasks for row in task.result()}
 
 
 def paths(folder):
