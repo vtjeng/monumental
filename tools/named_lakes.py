@@ -6,33 +6,52 @@ import survey
 import worldcover
 
 
-def basins(folder, names, anchors):
-    # Merge only pieces along tile seams. An inland tile can contain
-    # thousands of unrelated ponds. A survey edge is never a bank.
-    sites = STRtree(anchors)
-    seams = []
-    for name in names:
-        boundary = survey.tile_bounds(name).boundary
-        for part in get_parts(survey.tile(folder,name,'BH080')):
-            if part.intersects(boundary):
-                seams.append(part)
-            elif len(sites.query(part,predicate='contains')):
-                yield part
-    edge = union_all([survey.tile_bounds(n) for n in names]).boundary
-    for part in get_parts(union_all(seams)):
-        if part.disjoint(edge) and len(sites.query(part,predicate='contains')):
-            yield part
+def tiles(folder, cells, cached):
+    def available():
+        return sorted(f.stem for f in folder.glob('*.zip') if f.stem[:-1] in cells)
+    names = available()
+    missing = cells-{n[:-1] for n in names}
+    if missing and not cached:
+        shore.fetch_tiles(folder,missing)
+        names = available()
+    return names
 
 
 def sources(folder, anchors, cached):
-    cells = survey.radar_cells(anchors)
-    def tiles():
-        return sorted(f.stem for f in folder.glob('*.zip') if f.stem[:-1] in cells)
-    names = tiles()
-    if not cached:
-        shore.fetch_tiles(folder,cells-{n[:-1] for n in names})
-        names = tiles()
-    return basins(folder,names,anchors)
+    # Follow only named basins across seams. The label can be on the
+    # seam itself, so require a strict interior point only after joining.
+    sites = STRtree(anchors)
+    pending = survey.radar_cells(anchors)
+    tried = set()
+    bounds,edges = [],[]
+    while pending:
+        tried.update(pending)
+        for name in tiles(folder,pending,cached):
+            cell = survey.tile_bounds(name)
+            bounds.append(cell)
+            border = cell.boundary
+            for part in get_parts(survey.tile(folder,name,'BH080')):
+                if part.intersects(border):
+                    edges.append(part)
+                elif len(sites.query(part,predicate='contains')):
+                    yield part
+        # Keep the unlabelled pieces too. A long inlet can turn back
+        # into a previously visited cell on the far side of a peninsula.
+        limit = union_all(bounds).boundary
+        pending = set()
+        pieces = get_parts(union_all(edges))
+        edges = []
+        for part in pieces:
+            if part.disjoint(limit):
+                if len(sites.query(part,predicate='contains')):
+                    yield part
+                continue
+            edges.append(part)
+            if len(sites.query(part,predicate='covers')):
+                # Sample both sides of the edge at survey precision.
+                cut = part.intersection(limit)
+                pending.update(survey.radar_cells([cut.buffer(1e-6)]))
+        pending -= tried
 
 
 def discover(folder, anchors, land, protected, cached):

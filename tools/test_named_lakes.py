@@ -1,4 +1,6 @@
 """Named lakes need a complete shoreline and independent water evidence."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -16,10 +18,51 @@ class NamedLakes(unittest.TestCase):
         data = whole.union(clipped)
         def tile(folder,name,code):
             return data.intersection(named_lakes.survey.tile_bounds(name))
-        with patch('survey.tile',tile):
-            lake, = named_lakes.basins(None,['e000n00e','e001n00e'],anchors)
+        with TemporaryDirectory() as tmp, patch('survey.tile',tile):
+            folder = Path(tmp)
+            (folder/'e000n00e.zip').touch()
+            self.assertFalse(list(named_lakes.sources(folder,anchors,True)))
+            (folder/'e001n00a.zip').touch()
+            lake, = named_lakes.sources(folder,anchors,True)
             self.assertTrue(lake.equals(whole))
-            self.assertFalse(list(named_lakes.basins(None,['e000n00e'],anchors)))
+
+    def test_follow_only_the_named_lake_until_it_closes(self):
+        # Both lakes cross a seam but only the named reservoir needs
+        # adjoining surveys. Its second and third tiles have no label.
+        reservoir = box(.8,.4,2.1,.6)
+        data = reservoir.union(box(.1,.9,.3,1.1))
+        def tile(folder,name,code):
+            return data.intersection(named_lakes.survey.tile_bounds(name))
+        def download(folder,cells):
+            for cell in cells:
+                (folder/(cell+'a.zip')).touch()
+        with TemporaryDirectory() as tmp, patch('survey.tile',tile), \
+             patch('shore.fetch_tiles',side_effect=download) as fetch:
+            folder = Path(tmp)
+            anchors = [Point(.9,.5)]
+            (folder/'e000n00e.zip').touch()
+            self.assertFalse(list(named_lakes.sources(folder,anchors,True)))
+            fetch.assert_not_called()
+            lake, = named_lakes.sources(folder,anchors,False)
+            self.assertTrue(lake.equals(reservoir))
+            self.assertEqual([c.args[1] for c in fetch.call_args_list],[{'e001n00'},{'e002n00'}])
+            # A label exactly on the seam still identifies one basin.
+            lake, = named_lakes.sources(folder,[Point(1,.5)],True)
+            self.assertTrue(lake.equals(reservoir))
+
+    def test_stop_at_an_unavailable_edge_without_repeating_other_lakes(self):
+        whole = box(.8,.4,1.1,.6)
+        clipped = box(1.5,.1,2.4,.2)
+        def tile(folder,name,code):
+            return whole.union(clipped).intersection(named_lakes.survey.tile_bounds(name))
+        with TemporaryDirectory() as tmp, patch('survey.tile',tile), \
+             patch('shore.fetch_tiles') as fetch:
+            folder = Path(tmp)
+            for name in ['e000n00e','e001n00e']:
+                (folder/(name+'.zip')).touch()
+            lake, = named_lakes.sources(folder,[Point(.9,.5),Point(1.7,.15)],False)
+            self.assertTrue(lake.equals(whole))
+            fetch.assert_called_once_with(folder,{'e002n00'})
 
     def test_protect_islands_and_reject_ambiguous_basins(self):
         land = box(0,0,1,1)
