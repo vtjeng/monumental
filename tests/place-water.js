@@ -20,7 +20,7 @@ function distance(lines,x,y){
 
 function review({shores,lakes,places,project,tolerance}){
  assert(shores.length,'No land outlines to check');
- const land=outlines(shores),coast=index(land,.01),water=index(lakes,tolerance);
+ const land=outlines(shores),coast=index(land,tolerance),water=index(lakes,tolerance);
  const findings=[];
  let checked=0;
  for(const [name,lon,lat,kind] of places){
@@ -33,7 +33,7 @@ function review({shores,lakes,places,project,tolerance}){
   const marine=['reef','anchorage','bay'].includes(kind);
   const bank=water(x,y);
   let reason,edges=land;
-  // Ignore near misses on generalised coasts (about a kilometre).
+  // Allow the same rounding error on coasts and lake shores.
   // Use the whole sheet here. A national border is not a sea crossing.
   if(!touching.size&&Boolean(inside.size%2)===marine)
    reason=marine?'marine feature on land':'outside drawn land';

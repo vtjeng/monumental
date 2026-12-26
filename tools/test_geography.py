@@ -107,6 +107,10 @@ class Geography(unittest.TestCase):
             geo.write([case],folder)
             self.assertIn(r'\u003c/script>',(folder/'geography.html').read_text())
 
+    def test_offshore_place_needs_survey_even_without_a_home_region(self):
+        rows = [dict(mode='places',kind='outside drawn land',region='sheet',xy=(.5,1.5))]
+        self.assertEqual(geo.missing_tiles(rows,{}),{'e000n01'})
+
     def test_discover_only_missing_tiles_along_home_crossings(self):
         # The crossing spans two tiles. The second uses a different
         # regional suffix. A foreign crossing and a river gap need none.

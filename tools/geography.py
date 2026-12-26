@@ -219,8 +219,8 @@ def water_tiles(folder):
 
 def missing_tiles(issues, tiles):
     shapes = [Point(r['xy']) if r['mode']=='places' else LineString(r['path'])
-              for r in issues if r['region']=='home' and
-              (r['mode']=='places' or r['kind'] in ('open water','inland water'))]
+              for r in issues if r['mode']=='places' or
+              (r['region']=='home' and r['kind'] in ('open water','inland water'))]
     return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
