@@ -541,6 +541,34 @@ def offshore_ends(islands, foreign, rivers):
             yield i,j,end,tip
 
 
+def adjacent_bays(folder, original, arc, sea, ring, fixed, neighbours, roads, obstacles, places):
+    """Follow the surveyed bays on either side of a restored river mouth."""
+    ends = {coast.vertex(arc.coords[k]) for k in (0,-1)}
+    changes = []
+    for a,b,edge in coast.stretches(original.exterior,sea):
+        # Only consider the next measured crossing on each side. A
+        # tapered join need not meet the original survey at all.
+        if not any(coast.vertex(edge.coords[k]) in ends for k in (0,-1)):
+            continue
+        if not original.contains(edge.interpolate(.5,normalized=True)):
+            continue
+        current = coast.polygon(ring)
+        fit = coast.fit(current.exterior,[(0,edge.simplify(.0001),b-a)],fixed.intersection(ring),neighbours,roads)
+        if not fit:
+            continue
+        candidate = coast.polygon(fit[0])
+        if not river_gaps.preserves_land(current,candidate,roads,obstacles,places):
+            continue
+        lost = current.difference(candidate)
+        if not lost.area or candidate.difference(current).area>.01*lost.area:
+            continue
+        bounds,water = worldcover.coverage(folder,lost)
+        if lost.difference(bounds).area<=1e-10 and lost.intersection(water).area>=.9*lost.area:
+            ring = fit[0]
+            changes.append(edge)
+    return ring,changes
+
+
 def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed, cached):
     """Recover land at a river mouth only where two surveys support it."""
     islands = STRtree(list(map(coast.polygon,rings)))
@@ -578,8 +606,8 @@ def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed,
                 continue
             if cut and (lost.difference(bounds).area>1e-10 or lost.intersection(water).area<.9*lost.area):
                 continue
-            rings[i] = ring
             fixed.add(coast.vertex(tip.coords[0]))
+            rings[i],_ = adjacent_bays(folder,current,arc,radar,ring,fixed,others,roads,rivers,barriers)
             break
 
 
@@ -709,10 +737,16 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
             continue
         contact = Point(tail.coords[-1])
         replacement[end] = survey.pin(updated,Point(contact.x*1e5,contact.y*1e5),fixed)
-        if updated is not ring:
-            groups[1][i] = updated
-            shore_changes.append(arc)
         rivers[j][:] = replacement
+        if updated is not ring:
+            shore_changes.append(arc)
+            if offshore:
+                # Test the bays against the new river. The discarded
+                # approach may run through one of them.
+                obstacles = STRtree([*banks.geometries,*river_gaps.drawing(rivers).geometries])
+                updated,bays = adjacent_bays(folder,current,arc,sea,updated,fixed,others,roads,obstacles,places)
+                shore_changes.extend(bays)
+            groups[1][i] = updated
         added.append(part)
         if offshore:
             solved.add(j)

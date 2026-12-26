@@ -173,6 +173,25 @@ class RiverSurvey(unittest.TestCase):
                 self.assertEqual(groups[1][0],coast.grid(old.exterior))
                 self.assertEqual(groups[2][0],coast.grid(self.line))
 
+    def test_continue_a_delta_only_into_verified_bays(self):
+        # The two bays meet the surveyed delta at x=.4 and .6. The
+        # eastern bay ends at a road, so only the western one can move.
+        old = box(0,0,1,1)
+        arc = LineString([(.4,0),(.5,-.05),(.6,0)])
+        edge = LineString([(.1,-.01),(.2,0),(.3,.04),*arc.coords,(.7,.04),(.8,0),(.9,-.01)])
+        ring = coast.grid(old.union(Polygon(arc.coords)).exterior.reverse())
+        road = STRtree([LineString([(.7,.02),(.7,.1)])])
+        pins = {coast.vertex((.5,-.05))}
+        bounds = box(-1,-1,2,2)
+        for wet,expected in [(bounds,1),(Polygon(),0)]:
+            with patch('worldcover.coverage',return_value=(bounds,wet)):
+                revised,changes = big_rivers.adjacent_bays(None,old,arc,STRtree([edge]),ring,pins,
+                                                            self.empty,road,self.empty,self.empty)
+            self.assertEqual(len(changes),expected)
+            self.assertTrue(pins.issubset(revised))
+            self.assertTrue(coast.polygon(revised).contains(Point(.7,.02)))
+            self.assertEqual(coast.polygon(revised).contains(Point(.3,.02)),not expected)
+
     def test_a_river_outline_is_not_a_downstream_course(self):
         outline = LineString([(.49,0),(.49,.06),(.51,.06),(.51,0)])
         self.assertFalse(big_rivers.single_outlet(outline,STRtree([self.shore])))
