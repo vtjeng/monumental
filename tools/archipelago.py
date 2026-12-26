@@ -349,6 +349,11 @@ for lake in named_lakes.discover(root,labels,land.geometries,obstacles,'--cached
         bank_islands[len(out[6])] = water_edges.island_paths(lake)
     out[6].append(survey.grid(lake.exterior))
     scales[6].append(bank_zoom(lake))
+# A river can meet the surveyed shore beyond the generalised coast.
+visible = [r for k in (2,4) for r,z in zip(out[k],scales[k]) if z]
+barriers = STRtree([*anchors[1].geometries,*water_edges.water_bodies(out[6],bank_islands)])
+big_rivers.restore_headlands(root,out[1],list(map(survey.polygon,out[0])),river_gaps.drawing(visible),
+                             barriers,STRtree(road_paths),fixed,'--cached-alternatives' in sys.argv)
 contacts = river_gaps.bank_contacts(out[1],out[6])
 fixed.update(contacts)
 final_reveals(out,scales)

@@ -4,12 +4,37 @@ from unittest.mock import patch
 
 from shapely import LineString, Point, Polygon, STRtree, box
 
+import big_rivers
 import coastal_sections as coast
 import river_gaps
 import survey
 
 
 class OutletDiscovery(unittest.TestCase):
+    def test_recover_a_headland_at_an_offshore_river_end(self):
+        # The chart clips the last kilometre of river. The radar trace
+        # passes three metres from its tip and rejoins the original coast.
+        base = box(0,0,.1,.1).exterior.reverse()
+        end = (.05,.11)
+        radar = LineString([(.025,.095),(.05,.11003),(.075,.095)])
+        empty = STRtree([])
+        def recover(water=Polygon(),ports=(),edge=radar,others=()):
+            rings = [coast.grid(base)]
+            pins = set()
+            river = [(5000,2000),(5000,11000)]
+            lines = river_gaps.drawing([river,*others])
+            with patch('survey.radar_shores',return_value=STRtree([edge])), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),water)):
+                big_rivers.restore_headlands(None,rings,[],lines,STRtree(ports),empty,pins,True)
+            self.assertEqual(coast.polygon(rings[0]).covers(Point(end)),bool(pins))
+            return pins
+        self.assertIn((5000,11000),recover())
+        self.assertFalse(recover(box(0,.1,.1,.12)))
+        self.assertFalse(recover(ports=[Point(.05,.105)]))
+        self.assertFalse(recover(others=[[(4800,4000),(4800,10000)]]))
+        # Missing the second real tie makes this an incomplete outline.
+        self.assertFalse(recover(edge=LineString([(.025,.095),(.05,.11003)])))
+
     def test_trim_a_mouth_split_at_an_offshore_tile_seam(self):
         # On this grid 100 units are about 110 metres. Only the short
         # final stroke lies wholly beyond the bank.

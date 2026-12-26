@@ -11,6 +11,7 @@ import big_coast
 import coastal_sections as coast
 import river_gaps
 import survey
+import worldcover
 
 
 def targets(islands, lines, groups):
@@ -456,6 +457,71 @@ def splice(line, trim, way):
         result = LineString([*head.coords[:-1],*tail.coords])
     if result.is_simple:
         return result,tail
+
+
+def headlands(shore, survey, tip):
+    # Preserve the actual mouth between the two surveyed banks.
+    for arc,span in inlet(shore,survey,tip):
+        if arc.distance(tip)>.0002:
+            continue
+        at = arc.project(tip)
+        if min(at,arc.length-at)<.0002:
+            continue
+        left = substring(arc,0,at)
+        right = substring(arc,at,arc.length)
+        yield LineString([*left.coords[:-1],tip,*right.coords[1:]]),span
+
+def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed, cached):
+    """Recover land at a river mouth only where two surveys support it."""
+    islands = STRtree(list(map(coast.polygon,rings)))
+    foreign = STRtree(neighbours)
+    targets = []
+    for j,line in enumerate(rivers.geometries):
+        if len(islands.query(line,predicate='within')):
+            continue
+        hits = islands.query(line,predicate='intersects')
+        if len(hits)!=1:
+            continue
+        i, = hits
+        for end in (0,-1):
+            tip = Point(line.coords[end])
+            if not .0002<islands.geometries[i].distance(tip)<.05:
+                continue
+            if len(foreign.query(tip,predicate='intersects')) or len(rivers.query(
+                    tip,predicate='dwithin',distance=.0002))!=1:
+                continue
+            targets.append((i,j,tip))
+    if not targets:
+        return
+    radar = survey.radar_shores(folder,[p.buffer(.1) for _,_,p in targets],cached)
+    for i,j,tip in targets:
+        current = coast.polygon(rings[i])
+        if current.covers(tip):
+            continue
+        for arc,length in headlands(current.exterior,radar,tip):
+            others = STRtree([*neighbours,*(coast.polygon(r) for k,r in enumerate(rings) if k!=i)])
+            fit = coast.fit(current.exterior,[(i,arc,length)],fixed.intersection(rings[i]),others,roads)
+            if not fit:
+                continue
+            ring,_ = fit
+            candidate = coast.polygon(ring)
+            line = rivers.geometries[j]
+            if not candidate.covers(line) or not candidate.exterior.intersection(line).equals(tip):
+                continue
+            extra = candidate.difference(current)
+            # Joining two rounded edges can lose a sliver under one grid step.
+            if (not extra.area or not current.difference(candidate).buffer(-.00001).is_empty
+                    or len(barriers.query(extra,predicate='intersects'))
+                    or any(k!=j for k in rivers.query(extra,predicate='intersects'))):
+                continue
+            # Allow narrow channels and differences in tide between
+            # surveys. Never bury a broad stretch of observed water.
+            bounds,water = worldcover.coverage(folder,extra)
+            if extra.difference(bounds).area>1e-10 or extra.intersection(water).area>.25*extra.area:
+                continue
+            rings[i] = ring
+            fixed.add(coast.vertex(tip.coords[0]))
+            break
 
 
 def supported_extension(folder, extra, marine, cached_only):
