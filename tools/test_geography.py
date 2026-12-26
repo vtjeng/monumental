@@ -59,3 +59,26 @@ class Geography(unittest.TestCase):
             case = dict(volume='sample',title='</script>',rows=[],units='zoom')
             geo.write([case],folder)
             self.assertIn(r'\u003c/script>',(folder/'geography.html').read_text())
+
+    def test_discover_only_missing_tiles_along_home_crossings(self):
+        # The crossing spans two tiles. The second uses a different
+        # regional suffix. A foreign crossing and a river gap need none.
+        rows = [dict(mode='roads',kind='open water',region='home',path=[(.5,.4),(1.5,.4)]),
+                dict(mode='railways',kind='open water',region='surroundings',path=[(2.1,.3),(2.5,.4)]),
+                dict(mode='rivers',kind='isolated',region='home',path=[(3.5,.4)])]
+        tiles = {'e000n00e':box(0,0,1,1)}
+        self.assertEqual(geo.missing_tiles(rows,tiles),{'e001n00'})
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder/'e001n00a.zip').touch()
+            tiles.update(geo.water_tiles(folder))
+            self.assertFalse(geo.missing_tiles(rows,tiles))
+        self.assertEqual(geo.survey.tile_bounds('w001s01s'),box(-1,-1,0,0))
+
+    def test_download_only_cells_listed_in_the_mirror(self):
+        # The missing cell may be entirely offshore. An unlisted
+        # archive must never be inferred from its neighbour's name.
+        with patch.object(geo.shore.subprocess,'check_output',return_value='w001s01s.zip w002s01s.zip'), \
+             patch.object(geo.shore,'swbd_archive') as load:
+            geo.shore.fetch_tiles(None,{'w001s01','w003s01'})
+        load.assert_called_once_with(None,'w001s01s')

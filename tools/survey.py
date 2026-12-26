@@ -23,6 +23,8 @@ from coastal_sections import grid, polygon, vertex
 
 def tile_bounds(name):
     x,y = int(name[1:4]), int(name[5:7])*(-1 if name[4]=='s' else 1)
+    if name.startswith("w"):
+        x = -x
     return box(x,y,x+1,y+1)
 
 
@@ -311,15 +313,19 @@ def island_surveys(shores, secondary, land, roads, drawing, mapped):
         yield Polygon(shores.geometries[j]),True
 
 
-def radar_tiles(folder, crossings, cached_only):
-    # Derive the tile coverage from survey crossings.
+def radar_cells(crossings):
     tiles = set()
     for line in crossings:
         west,south,east,north = map(floor,line.bounds)
         for x in range(west,east+1):
             for y in range(south,north+1):
                 if line.intersects(box(x,y,x+1,y+1)):
-                    tiles.add(f"e{x:03}{'s' if y<0 else 'n'}{abs(y):02}e")
+                    tiles.add(f"{'w' if x<0 else 'e'}{abs(x):03}{'s' if y<0 else 'n'}{abs(y):02}")
+    return tiles
+
+
+def radar_tiles(folder, crossings, cached_only):
+    tiles = {cell+'e' for cell in radar_cells(crossings)}
     if cached_only:
         missing = {name for name in tiles if not (folder/(name+'.zip')).exists()}
         if missing:

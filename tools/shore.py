@@ -3,6 +3,7 @@ Source https://doi.org/10.5066/F79G5K8R. Mirror of USGS version 2.1 tiles.
 """
 from pathlib import Path
 import subprocess
+import re
 
 import shapefile
 from shapely import box, build_area, MultiLineString, Point, Polygon, get_parts, set_precision, union_all
@@ -10,11 +11,28 @@ from shapely.ops import substring
 
 SOURCE = 'https://srtm.kurviger.de/SWBD/SWBDeast/'
 
+def archive_url(name):
+    return SOURCE if name.startswith('e') else SOURCE.replace('SWBDeast','SWBDwest')
+
+
+def fetch_tiles(folder, cells):
+    # A cell can have a different regional suffix from its neighbour.
+    # Use only listed files. Open ocean can be absent from the archive.
+    for half in sorted({cell[0] for cell in cells}):
+        index = subprocess.check_output(['curl','-fsSL','--retry','2',archive_url(half)],text=True)
+        names = set(re.findall(r'([ew]\d{3}[ns]\d{2}[a-z])\.zip',index))
+        if not names:
+            raise ValueError('Empty SWBD index for '+half)
+        for name in sorted(names):
+            if name[:-1] in cells:
+                swbd_archive(folder,name)
+
+
 def swbd_archive(folder, name):
     path = Path(folder)/(name+'.zip')
     if not path.exists():
         temp = path.with_suffix('.part')
-        subprocess.run(['curl','-fsSL','--retry','2',SOURCE+path.name,'-o',str(temp)],check=True)
+        subprocess.run(['curl','-fsSL','--retry','2',archive_url(name)+path.name,'-o',str(temp)],check=True)
         temp.replace(path)
     return path
 

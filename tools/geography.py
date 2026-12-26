@@ -9,6 +9,7 @@ import subprocess
 from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get_parts,
                      line_merge, prepare, union_all)
 
+import shore
 import shapefile
 import survey
 
@@ -181,8 +182,15 @@ def references(folder):
 
 
 def water_tiles(folder):
-    files = sorted(folder.glob('e[0-9][0-9][0-9][ns][0-9][0-9]e.zip'))
+    files = sorted(folder.glob('[ew][0-9][0-9][0-9][ns][0-9][0-9][a-z].zip'))
     return {f.stem:survey.tile_bounds(f.stem) for f in files}
+
+
+def missing_tiles(issues, tiles):
+    shapes = [Point(r['xy']) if r['mode']=='places' else LineString(r['path'])
+              for r in issues if r['region']=='home' and
+              (r['mode']=='places' or r['kind'] in ('open water','inland water'))]
+    return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
 def compare(issue,tiles,folder):
@@ -294,7 +302,7 @@ def panel(group,data,layers,refs,tiles,folder,towns):
                 survey=sources,rows=group,units=data['units'])
 
 
-def report(folder):
+def report(folder,fetch=False):
     refs = references(folder)
     tiles = water_tiles(folder)
     cases = []
@@ -302,6 +310,14 @@ def report(folder):
     for volume in registry:
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
+        missing = missing_tiles(data['issues'],tiles)
+        if missing and fetch:
+            folder.mkdir(parents=True,exist_ok=True)
+            shore.fetch_tiles(folder,missing)
+            tiles = water_tiles(folder)
+            missing = missing_tiles(data['issues'],tiles)
+        if missing:
+            print(volume,'missing SWBD cells:',*sorted(missing),flush=True)
         data['towns'] = [(name,x,y) for name,x,y,k in data['places'] if k=='town']
         towns = STRtree([Point(x,y) for _,x,y in data['towns']])
         clusters = groups(data['issues'])
@@ -335,6 +351,8 @@ def write(cases,folder):
 if __name__=='__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
-    folder = args.parse_args().survey
+    args.add_argument('--fetch-missing',action='store_true',
+                      help='Download SWBD tiles for home crossings and flagged places before comparison.')
+    options = args.parse_args()
     subprocess.run(['node',HERE/'stage.mjs'],check=True)
-    write(report(folder),RESULTS)
+    write(report(options.survey,options.fetch_missing),RESULTS)
