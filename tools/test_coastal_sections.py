@@ -354,6 +354,34 @@ class CoastalSections(unittest.TestCase):
         self.assertFalse(survey.nearby_islands(STRtree([island,closer]),town,STRtree([])))
         self.assertFalse(survey.nearby_islands(STRtree([island]),town,STRtree([self.base.buffer(.01)])))
 
+    def test_preserve_mouth_contact_without_cutting_a_border_river(self):
+        # Both rivers approach the top edge of the same polygon. Only
+        # the western half faces water. The eastern half is a border.
+        island = survey.grid(self.base.exterior)
+        neighbour = survey.grid(box(.5,1,1,2).exterior)
+        rivers = [[(20000,99000),(20000,99990)],[(80000,99000),(80000,100100)]]
+        fixed = set()
+        survey.trim_outlets([island],rivers,fixed,neighbours=[neighbour])
+        self.assertEqual(rivers[0][-1],(20000,100000))
+        self.assertIn(rivers[0][-1],island)
+        self.assertIn(rivers[0][-1],fixed)
+        self.assertEqual(rivers[1][-1],(80000,100100))
+
+    def test_preserve_a_river_ending_in_a_coastal_lake(self):
+        island = survey.grid(self.base.exterior)
+        river = [(20000,99000),(20000,99990)]
+        bank = list(box(19800,99900,20200,99995).exterior.coords)
+        survey.trim_outlets([island],[river],set(),banks=[bank])
+        self.assertEqual(river[-1],(20000,99990))
+
+    def test_a_glancing_crossing_can_be_far_upstream(self):
+        # The tip is only 100 grid units offshore. Following the line
+        # back to the crossing would erase half a kilometre of river.
+        island = survey.grid(self.base.exterior)
+        river = [(20000,99900),(21000,100100)]
+        survey.trim_outlets([island],[river],set())
+        self.assertEqual(river[-1],(21000,100100))
+
     def test_cut_only_at_revised_shore(self):
         # Chart coordinates are in units of 1e-5 degrees. Only the
         # western river ends beside a revised part of this shore.
@@ -371,3 +399,4 @@ class CoastalSections(unittest.TestCase):
         # The terminal segment crosses a spit on the way to sea.
         coast = box(0,0,500,500).difference(box(100,200,600,300))
         self.assertIsNone(survey.outlet(coast,(250,100),Point(250,525)))
+        self.assertIsNone(survey.outlet(coast,(250,100),Point(250,490)))

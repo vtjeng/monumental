@@ -319,6 +319,10 @@ for (group,index),(source,road) in road_sections.items():
         out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]
     if len(changes.query(refined,predicate='dwithin',distance=.002)):
         fixed.update(roads.shore_bends(out[group][index],changes))
+# Keep contacts on the finished coast, including stretches that
+# never needed a survey replacement. Leave land borders open.
+visible_rivers = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
+survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
 final_reveals(out,scales)
 pins = junctions(out[2::2]) | mouths | links
 

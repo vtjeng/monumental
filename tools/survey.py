@@ -639,20 +639,26 @@ def outlet(island, other, tip):
     # Allow a surveyed end just inland by the drawing's pixel tolerance.
     if island.covers(tip) and distance<=20:
         crossing = shore.interpolate(shore.project(tip))
+        if LineString([other,crossing]).difference(island).length>1e-6:
+            return
     else:
         crossing = shore.intersection(LineString([other,tip]))
-    if crossing.geom_type=='Point' and not crossing.is_empty:
+    if crossing.geom_type=='Point' and not crossing.is_empty and crossing.distance(tip)<=300:
         return crossing
 
 
-def trim_outlets(islands, rivers, fixed, sections=None):
-    """Cut a river's last segment at its single crossing of a revised shore."""
+def trim_outlets(islands, rivers, fixed, sections=None, neighbours=(), banks=()):
+    """Give a river end and the coast a common vertex that survives smoothing."""
+    other_land = STRtree([Polygon(ring) for ring in neighbours])
+    water = STRtree([Polygon(ring) for ring in banks])
     index = STRtree([Polygon(ring) for ring in islands])
     for point,contacts in endpoints(rivers).items():
         if len(contacts)!=1:
             continue
         line,end = contacts[0]
         tip = Point(point)
+        if len(water.query(tip,predicate='dwithin',distance=20)):
+            continue
         if sections is not None and not len(sections.query(tip,predicate='dwithin',distance=300)):
             continue
         i = index.nearest(tip)
@@ -660,7 +666,7 @@ def trim_outlets(islands, rivers, fixed, sections=None):
             continue
         other = line[1 if end==0 else -2]
         crossing = outlet(index.geometries[i],other,tip)
-        if crossing is None:
+        if crossing is None or len(other_land.query(crossing,predicate='dwithin',distance=20)):
             continue
         if (round(crossing.x),round(crossing.y))!=other:
             line[end] = pin(islands[i],crossing,fixed)
