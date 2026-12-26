@@ -17,6 +17,7 @@ from shapely.ops import substring
 from river_order import connections
 from shore import swbd_archive
 import big_coast
+import shared_islands
 import coastal_sections
 from coastal_sections import grid, polygon, vertex
 
@@ -528,7 +529,7 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
                 continue
             # Keep the matching island and the shore across the strait
             # together. Neither replacement is safe on its own.
-            neighbours = STRtree([*other.geometries,candidate,
+            obstacles = STRtree([*other.geometries,candidate,
                                   *(polygon(q) for k,q in enumerate(rings) if k not in hits)])
             blocked = fixed.intersection(rings[j])
             if j in protected:
@@ -539,7 +540,7 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
                     if opposite.exterior.distance(p)<=.00001]
             for source in (shores,secondary):
                 facing = coastal_sections.facing_shore(
-                    opposite,candidate,source,blocked,neighbours,(land,roads,drawing,tips),ties)
+                    opposite,candidate,source,blocked,obstacles,(land,roads,drawing,tips),ties)
                 if facing:
                     break
             else:
@@ -563,6 +564,8 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
     changes = coastal_sections.refine(rings,other.geometries,candidates,fixed,roads)
     revised = STRtree([*changes,*(line for _,line in connections)])
     extend_outlets(rings,reaches,approaches,revised,fixed)
+    updated.extend(shared_islands.reconcile(folder,rings,neighbours,secondary,shores,
+                                            land,water,roads,drawing,tips,fixed))
     return updated,STRtree([LineString(grid(line)) for line in changes])
 
 
