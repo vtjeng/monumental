@@ -1,0 +1,40 @@
+"""Check the state survey against an artificial coastal district."""
+import unittest
+
+from shapely import LineString, Polygon, box
+
+import state_edges
+
+
+class StateSurvey(unittest.TestCase):
+    def test_move_a_detached_district_with_its_coastal_and_inland_parts(self):
+        # The atlas puts a detached district at the northern end of the
+        # coast. The survey locates it farther south, in two pieces.
+        host = box(0,0,500,1000)
+        old = box(0,700,60,800)
+        south = box(5,100,25,130)
+        north = box(15,150,45,170)
+        shore = Polygon([(0,0),(500,0),(500,1000),(0,1000),(5,130),(5,100)])
+        def ring(p):
+            return list(p.exterior.coords)
+        def attempt(routes=(),pieces=(south,north)):
+            group = {'india':[ring(host)],'coast':[ring(host)],
+                     'states':{'A':[ring(host.difference(old))],'B':[ring(old),ring(box(1600,0,2000,400))]}}
+            survey = {'A':[shore.difference(south.union(north))],
+                      'B':[*pieces,box(1600,0,2000,400)]}
+            state_edges.reconcile(group,survey,routes)
+            return group
+        group = attempt()
+        states = group['states']
+        self.assertEqual(group['coast'],group['india'])
+        self.assertEqual(len(states['B']),3)
+        for part in (south,north):
+            self.assertTrue(any(Polygon(r).equals(part) for r in states['B']))
+        self.assertTrue(Polygon(group['coast'][0]).boundary.covers(LineString([(5,100),(5,130)])))
+        self.assertTrue(Polygon(states['A'][0]).covers(old))
+        self.assertEqual(len(states['A']),2)
+        # A route on the old shore prevents a change to any layer.
+        route = LineString([(2,105),(2,120)])
+        for alt in (attempt([route]),attempt(pieces=[old,south,north])):
+            self.assertEqual(alt['states']['B'][0],ring(old))
+            self.assertEqual(alt['india'],[ring(host)])
