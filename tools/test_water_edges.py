@@ -42,6 +42,29 @@ class Timing(unittest.TestCase):
 
 
 class WaterEdges(unittest.TestCase):
+    def test_restore_dry_village_bank_without_moving_outlets(self):
+        # The plate extends this lake 200 metres beyond both surveys.
+        lake = Polygon([(.1,.1),(.2,.1),(.2,.2),(.15,.2),(.1,.2)])
+        bank = box(.1,.1,.2,.198)
+        village = Point(.15,.199)
+        bounds = box(0,0,1,1)
+        def draw(radar=bank,observed=bank,barriers=(),pins=()):
+            rings = [sections.grid(lake.exterior)]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch.object(water_edges,'masks',return_value=(bounds,radar)), \
+                 patch('worldcover.water',return_value=(bounds,observed)):
+                water_edges.site_banks(None,rings,{},[village],barriers,set(pins),True)
+            return sections.polygon(rings[0])
+        revised = draw()
+        self.assertFalse(revised.covers(village))
+        self.assertLess(revised.symmetric_difference(bank).area,lake.symmetric_difference(bank).area)
+        self.assertTrue(draw(radar=lake).equals(lake))
+        self.assertTrue(draw(observed=lake).equals(lake))
+        self.assertTrue(draw(pins=[(15000,20000)]).equals(lake))
+        outlet = LineString([(.15,.2),(.15,.23)])
+        self.assertTrue(draw(barriers=[outlet]).equals(lake))
+        self.assertTrue(draw(barriers=[LineString([(.1,.1),(.05,.05)])]).equals(revised))
+
     def test_only_a_single_unambiguous_mouth(self):
         for end,expected in [(3000,0),(9900,100)]:
             # If either end might meet the sea, leave both for review.

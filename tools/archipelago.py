@@ -330,9 +330,14 @@ survey.trim_outlets(out[1],visible_rivers,fixed,neighbours=out[0],banks=out[6])
 places = list(survey.chart_places(sites))
 labels = [point for point,kind in places if kind=='lake']
 obstacles = [point for point,kind in places if kind not in ('lake','marsh')]
-obstacles.extend(inland.geometries)
-obstacles.extend(LineString([(x/100000,y/100000) for x,y in line])
-                 for group in out[2:6] for line in group if len(line)>1)
+strokes = [LineString([(x/100000,y/100000) for x,y in line])
+           for group in out[2:6] for line in group if len(line)>1]
+settlements = [point for point,kind in places if kind in ('town','monument')]
+water_edges.site_banks(root,out[6],bank_islands,settlements,
+                       [*strokes,*labels,*(p.boundary for p in land.geometries)],
+                       fixed,'--cached-alternatives' in sys.argv)
+obstacles.extend(water_edges.water_bodies(out[6],bank_islands))
+obstacles.extend(strokes)
 for lake in named_lakes.discover(root,labels,land.geometries,obstacles,'--cached-alternatives' in sys.argv):
     if lake.interiors:
         bank_islands[len(out[6])] = water_edges.island_paths(lake)

@@ -141,8 +141,32 @@ def island_paths(body):
     return [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
 
 
+def site_banks(folder, rings, islands, sites, barriers, fixed, cached):
+    """Retrace a bank only where both surveys put a mapped site on land."""
+    land = STRtree(sites)
+    lines = STRtree(barriers)
+    for i,body in enumerate(water_bodies(rings,islands)):
+        if not body.is_valid:
+            continue
+        for j in sorted(land.query(body,predicate='contains')):
+            site = land.geometries[j]
+            if not body.contains(site):
+                continue
+            zone = site.buffer(.04)
+            names = tuple(survey.radar_tiles(folder,[zone],cached))
+            bounds,radar = masks(folder,names)
+            if not bounds.covers(zone) or radar.intersects(site):
+                continue
+            banks = STRtree(get_parts(radar))
+            pins = fixed.intersection(rings[i])
+            fit = satellite_banks(folder,body,site,banks,pins,land,lines)
+            if fit:
+                rings[i],body = fit
+                islands[i] = island_paths(body)
+
+
 def satellite_banks(folder, body, gap, banks, pins, land, roads):
-    """Check a dry crossing against a second, independent bank outline."""
+    """Check a dry crossing or settlement against a second bank outline."""
     _,national,_,islands = surveyed_banks(banks,gap)
     if national.is_empty or national.intersects(gap):
         return
@@ -174,6 +198,13 @@ def satellite_banks(folder, body, gap, banks, pins, land, roads):
         # Choose the greatest net reduction in water classification
         # errors across the reach, including the opposite bank.
         delta = body.symmetric_difference(new)
+        if isinstance(gap,Point):
+            # A settlement cannot justify changing a route or river
+            # contact. Both surveys must favour the revised bank.
+            if new.covers(gap) or len(roads.query(delta,predicate='intersects')):
+                continue
+            if delta.intersection(new.symmetric_difference(national)).area>=.5*delta.area:
+                continue
         error = delta.intersection(new.symmetric_difference(observed)).area
         improvement = delta.area-2*error
         if error<.2*delta.area and improvement>gain:
@@ -672,11 +703,14 @@ def bank_options(body, gap, water, bounds, channel, islands, pins, land, roads):
         if candidate.intersection(zone).symmetric_difference(water.intersection(zone)).area >= \
                 body.intersection(zone).symmetric_difference(water.intersection(zone)).area:
             continue
-        # Count the improvement along the whole route, excluding
-        # lengths which the survey also places in water.
-        saved = dry_length(removed,water,roads)-dry_length(added,water,roads)
-        if saved>0:
-            yield saved,revised,candidate
+        if isinstance(gap,Point):
+            gain = candidate.distance(gap)
+        else:
+            # Count the improvement along the whole route, excluding
+            # lengths which the survey also places in water.
+            gain = dry_length(removed,water,roads)-dry_length(added,water,roads)
+        if gain>0:
+            yield gain,revised,candidate
 
 
 def dry_length(change, water, roads):

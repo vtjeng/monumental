@@ -8,6 +8,7 @@ from functools import lru_cache
 from math import floor
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import shapefile
 from shapely import (LineString, MultiLineString, Point, Polygon, box, build_area,
@@ -179,7 +180,7 @@ def gains_approach(extra, roads):
                roads.geometries[roads.query(extra,predicate='intersects')])
 
 
-def island_outline(island, original, land, water, roads, tips):
+def island_outline(island, original, land, water, roads, tips, radar):
     # Keep towns on land and harbours at sea. Do not lose an existing
     # approach road to a discrepancy between the surveys.
     sources = island if original is None else island.union(original)
@@ -219,17 +220,17 @@ def island_outline(island, original, land, water, roads, tips):
     # A road skirting a bay may need a few extra bends. Keep the rest
     # of the island at the ordinary tolerance and refine only near misses.
     near = []
-    # Keep local detail on outlying islets and where a town falls
-    # just beyond the surveyed shoreline.
+    # Use the same tolerance for radar islands as for radar arcs.
+    # Also retain detail on isolated islets and beside offshore towns.
     offshore = original is None and not dry and not required
-    fine = offshore or any(not island.covers(p) for p in coastal)
+    fine = radar or offshore or any(not island.covers(p) for p in coastal)
     errors = (.00042,.00015,0) if fine else (.0015,.0007,.0003,.00015,0)
     for error in errors:
         if near:
             zone = union_all(near).buffer(.003)
             shore = island.exterior
             parts = [part.simplify(tolerance) for section,tolerance in
-                     [(shore.difference(zone),.0015),(shore.intersection(zone),error)]
+                     [(shore.difference(zone),errors[0]),(shore.intersection(zone),error)]
                      for part in get_parts(section) if part.length]
             line = line_merge(MultiLineString(parts))
             if not line.is_ring:
@@ -270,10 +271,18 @@ def nearby_islands(shores, land, chart):
     return selected
 
 
+class IslandSurvey(NamedTuple):
+    outline: Polygon
+    nearby: bool = False
+    radar: bool = False
+
+
 def island_surveys(shores, secondary, land, roads, drawing, mapped):
     # The radar mosaic is already joined across tiles and stripped of
     # artificial borders. Only complete rings can supply a whole island.
-    radar = [Polygon(line) for line in secondary.geometries if line.is_ring]
+    # Adding distant tiles can rotate a ring's first vertex, changing
+    # which bends survive simplification. Start at a stable vertex.
+    radar = [Polygon(line).normalize() for line in secondary.geometries if line.is_ring]
     index = STRtree(radar)
     for line in shores.geometries:
         if line.is_ring:
@@ -286,19 +295,21 @@ def island_surveys(shores, secondary, land, roads, drawing, mapped):
                     if island.intersection(candidate).area<.5*max(island.area,candidate.area):
                         continue
                     if coastal_sections.improves_roads(island,island,candidate,roads,drawing):
-                        yield candidate,False
-            yield island,False
+                        yield IslandSurvey(candidate,radar=True)
+            yield IslandSurvey(island)
         elif line.is_closed:
             for part in get_parts(build_area(node(line))):
                 if part.area:
-                    yield Polygon(part.exterior),False
+                    yield IslandSurvey(Polygon(part.exterior))
     for island in radar:
-        yield island,False
+        yield IslandSurvey(island,radar=True)
 
     # Prefer a source containing the anchor over a nearby island.
     combined = STRtree([*shores.geometries,*secondary.geometries])
     for i in sorted(nearby_islands(combined,land,mapped)):
-        yield Polygon(combined.geometries[i]),True
+        island = Polygon(combined.geometries[i])
+        secondary_source = i>=len(shores.geometries)
+        yield IslandSurvey(island.normalize() if secondary_source else island,nearby=True,radar=secondary_source)
 
     # A single isolated dot can misrepresent a whole island group.
     # Within about 1 km include substantial neighbours even if a
@@ -316,7 +327,7 @@ def island_surveys(shores, secondary, land, roads, drawing, mapped):
             if line.is_ring and Polygon(line).area>=(.00001 if isolated else .00004):
                 context.add(j)
     for j in sorted(context):
-        yield Polygon(shores.geometries[j]),True
+        yield IslandSurvey(Polygon(shores.geometries[j]),nearby=True)
 
 
 def radar_cells(crossings):
@@ -472,7 +483,7 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
 
     drawing = STRtree(drawing)
     candidates,secondary = coastal_sections.discover(
-        base,shores,land,water,roads,tips,drawing,radar,approaches)
+        folder,base,shores,land,water,roads,tips,drawing,radar,approaches)
     # Keep a locally matched harbour edge within the national survey's
     # precision. Replacing the whole island can erase the approach roads.
     protected.update(i for i,line,_ in candidates
@@ -494,7 +505,7 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
     chosen = []
     updated = []
     mapped = STRtree([*existing.geometries,*other.geometries])
-    for island,close in island_surveys(shores,secondary,land,roads,drawing,mapped):
+    for island,close,from_radar in island_surveys(shores,secondary,land,roads,drawing,mapped):
         if len(other.query(island,predicate='intersects')):
             continue
         hits = existing.query(island,predicate='intersects')
@@ -515,7 +526,7 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
                 continue
         else:
             continue
-        outline = island_outline(island,original,land,water,roads,tips)
+        outline = island_outline(island,original,land,water,roads,tips,from_radar)
         if not outline:
             continue
         candidate = polygon(outline)

@@ -30,7 +30,7 @@ class CoastalSections(unittest.TestCase):
         self.assertFalse(survey.crosses_shore(course,inlet))
 
     def draw(self, *, trace=None, towns=(), roads=(), water=(), tips=(), reviewed=None, others=()):
-        candidates,_ = coastal_sections.discover([self.base],STRtree([trace or self.trace]),
+        candidates,_ = coastal_sections.discover(None,[self.base],STRtree([trace or self.trace]),
                                                 STRtree(towns),STRtree(water),STRtree(roads),STRtree(tips),
                                                 STRtree([]),lambda _: STRtree([]))
         rings = [survey.grid((reviewed or self.base).exterior)]
@@ -57,7 +57,7 @@ class CoastalSections(unittest.TestCase):
         empty = STRtree([])
         def match(previous):
             options,_ = coastal_sections.discover(
-                [self.base],empty,empty,empty,STRtree([road]),STRtree([tip]),
+                None,[self.base],empty,empty,empty,STRtree([road]),STRtree([tip]),
                 empty,lambda _: STRtree([trace]),{tip:previous})
             return options
         self.assertTrue(match(Point(.5,.99)))
@@ -146,12 +146,24 @@ class CoastalSections(unittest.TestCase):
         def radar(lines):
             self.assertEqual(len(list(lines)),1)
             return STRtree([alternate])
-        options,_ = coastal_sections.discover(
-            [self.base],STRtree([primary]),STRtree([]),STRtree([]),STRtree([road]),STRtree([]),
-            drawing=STRtree([sketch]),radar=radar)
-        rings = [survey.grid(self.base.exterior)]
-        coastal_sections.refine(rings,[],options,set())
-        self.assertTrue(survey.polygon(rings[0]).contains(sketch))
+        bounds = box(0,0,1,2)
+        for cover,observed,expected in [(bounds,Polygon(),True),(bounds,bounds,False),
+                                        (self.base,Polygon(),False)]:
+            with patch('worldcover.coverage',return_value=(cover,observed)):
+                options,_ = coastal_sections.discover(
+                    None,[self.base],STRtree([primary]),STRtree([]),STRtree([]),STRtree([road]),STRtree([]),
+                    drawing=STRtree([sketch]),radar=radar)
+            rings = [survey.grid(self.base.exterior)]
+            coastal_sections.refine(rings,[],options,set())
+            self.assertEqual(survey.polygon(rings[0]).contains(sketch),expected)
+
+    def test_radar_island_does_not_change_with_mosaic_start(self):
+        empty = STRtree([])
+        vertices = [(0,0),(0,.01),(.01,.01),(.01,0),(.005,.001)]
+        def outline(offset):
+            ring = Polygon(vertices[offset:]+vertices[:offset]).exterior
+            return next(survey.island_surveys(empty,STRtree([ring]),empty,empty,empty,empty)).outline
+        self.assertEqual(outline(0),outline(3))
 
     def test_search_when_the_national_trace_has_no_crossing_pair(self):
         # The national shore stops inside the headland. Either a town
@@ -166,7 +178,7 @@ class CoastalSections(unittest.TestCase):
             towns = STRtree([feature]) if isinstance(feature,Point) else empty
             routes = empty if isinstance(feature,Point) else STRtree([feature])
             options,_ = coastal_sections.discover(
-                [self.base],STRtree([fragment]),towns,empty,routes,empty,empty,radar)
+                None,[self.base],STRtree([fragment]),towns,empty,routes,empty,empty,radar)
             rings = [survey.grid(self.base.exterior)]
             coastal_sections.refine(rings,[],options,set())
             self.assertTrue(survey.polygon(rings[0]).contains(feature))
@@ -275,8 +287,8 @@ class CoastalSections(unittest.TestCase):
         empty = STRtree([])
         shores = STRtree([home.exterior,neighbour.exterior,fragment])
         def context(points):
-            return [p for p,close in survey.island_surveys(
-                shores,empty,STRtree(points),empty,empty,empty) if close]
+            return [item.outline for item in survey.island_surveys(
+                shores,empty,STRtree(points),empty,empty,empty) if item.nearby]
         self.assertIn(neighbour,context([Point(.105,.105)]))
         self.assertFalse(context([]))
 
@@ -287,7 +299,7 @@ class CoastalSections(unittest.TestCase):
         primary = [(0,1,left,Polygon(left))]
         alternative = [(0,1,right,Polygon(right))]
         routes = STRtree([LineString([(.1,.2),(.2,.2)]),LineString([(.5,.2),(.9,.2)])])
-        selected = coastal_sections.choose_sections(primary,alternative,self.base,STRtree([]),routes,STRtree([]))
+        selected = coastal_sections.choose_sections(None,primary,alternative,self.base,STRtree([]),routes,STRtree([]))
         self.assertEqual(selected,primary)
 
     def test_small_gain_closes_a_gap(self):

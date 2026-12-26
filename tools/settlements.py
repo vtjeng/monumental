@@ -149,6 +149,13 @@ anchors = {
     # https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/
     # Use the named settlement or administrative seat. For Tanjungmanis,
     # Tanjung Aru and Muara Benangaq the village office locates the settlement.
+    # Agam's district register gives the spelling of the jorong at Lake Maninjau.
+    # https://www.agamkab.go.id/files/uploads/publikasi/2220206dd8a1433cc86cd99fa1d7f0c8.pdf#page=58
+    1649642: ((100.1833, -0.4), ('Batu Nanggai', 100.1786, -0.4001)),  # 9/92265
+    # The settlement and seat coincide at Mendawai. GeoNames identifies
+    # Pulau Kijang as the district seat, distinct from the village opposite.
+    1635577: ((113.262, -2.9936), ('Mendawai', 113.271, -2.9916)),  # 6/15171 and 9/243240
+    1630524: ((103.1841, -0.6868), ('Pulau Kijang', 103.2025, -0.695)),  # 9/72181
     1627777: ((108.85, 0.45), ('Semudun', 108.9371, 0.4539)),  # 9/230831
     1625648: ((123.0164, -1.9281), ('Taduno', 123.0637, -1.9239)),  # 9/350892
     1645315: ((118.7333, -2.85), ('Dungkait', 118.7987, -2.854)),  # 9/356171

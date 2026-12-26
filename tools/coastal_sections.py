@@ -6,6 +6,8 @@ from math import ceil, dist, floor
 from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
 from shapely.ops import substring
 
+import worldcover
+
 
 # The atlas stores integer coordinates in hundred-thousandths of a
 # degree. Intersect the two surveys before rounding their crossings.
@@ -280,7 +282,7 @@ def improves_roads(base, old, area, roads, drawing):
     return better
 
 
-def choose_sections(primary, alternatives, base, land, roads, drawing):
+def choose_sections(folder, primary, alternatives, base, land, roads, drawing):
     """Compare competing surveys over the same span, including across the seam."""
     length = base.length
     chosen = list(primary)
@@ -303,7 +305,16 @@ def choose_sections(primary, alternatives, base, land, roads, drawing):
         lost = old.difference(area)
         if len(land.query(lost,predicate='contains')):
             continue
-        if improves_roads(base,old,area,roads,drawing):
+        if not improves_roads(base,old,area,roads,drawing):
+            continue
+        # A simplified road can shortcut a bay. Require independent
+        # support for changing the land between competing shorelines.
+        delta = old.symmetric_difference(area)
+        bounds,wet = worldcover.coverage(folder,delta)
+        if delta.difference(bounds).area>1e-10:
+            continue
+        error = area.intersection(delta).intersection(wet).area + lost.difference(wet).area
+        if error < delta.area/2:
             chosen = [c for c in chosen if c not in overlaps]
             chosen.append(candidate)
     return chosen
@@ -388,7 +399,7 @@ def comparison_sites(coasts, primary, surveys, land, roads):
                 yield part
 
 
-def discover(coasts, surveys, land, water, roads, tips, drawing, radar, approaches=None):
+def discover(folder, coasts, surveys, land, water, roads, tips, drawing, radar, approaches=None):
     """Search the unedited chart. No review rows or selected tiles are inputs."""
     primary = {i:list(replacements(p.exterior,surveys,land,water,roads,tips))
                for i,p in enumerate(coasts) if p.length>=.2}
@@ -401,7 +412,7 @@ def discover(coasts, surveys, land, water, roads, tips, drawing, radar, approach
     candidates = []
     for i,sections in primary.items():
         alternatives = replacements(coasts[i].exterior,secondary,land,water,roads,tips,drawing,approaches,surveys)
-        chosen = choose_sections(sections,alternatives,coasts[i],land,roads,drawing)
+        chosen = choose_sections(folder,sections,alternatives,coasts[i],land,roads,drawing)
         candidates.extend((i,line,b-a) for a,b,line,_ in chosen)
     return candidates,secondary
 
