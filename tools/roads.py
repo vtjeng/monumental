@@ -198,7 +198,8 @@ def shore_bends(points, shores):
         # linework.js rounds within half of each adjoining segment.
         # The entire quadratic lies inside this triangle.
         x,y = b
-        triangle = Polygon([((x+a[0])/2e5,(y+a[1])/2e5),(x/1e5,y/1e5),
-                            ((x+c[0])/2e5,(y+c[1])/2e5)])
-        if triangle.area and len(shores.query(triangle,predicate='intersects')):
+        legs = [((x+a[0])/2e5,(y+a[1])/2e5),(x/1e5,y/1e5),((x+c[0])/2e5,(y+c[1])/2e5)]
+        triangle = Polygon(legs)
+        if (triangle.area and len(shores.query(triangle,predicate='intersects'))
+                and not len(shores.query(LineString(legs),predicate='intersects'))):
             yield b

@@ -169,6 +169,12 @@ class RiverSurvey(unittest.TestCase):
         pins = list(roads.shore_bends(stroke,STRtree([bay])))
         self.assertEqual(pins,[stroke[1]])
         self.assertFalse(list(roads.shore_bends(stroke,self.empty)))
+        # An inland bank can fall inside the bend too. Keep the corner
+        # only if both approaches were dry before rounding.
+        inland = STRtree([box(.008,.001,.009,.002)])
+        bridge = STRtree([box(.008,-.001,.009,.002)])
+        self.assertEqual(list(roads.shore_bends(stroke,inland)),[stroke[1]])
+        self.assertFalse(list(roads.shore_bends(stroke,bridge)))
 
     def test_stop_at_the_visible_bank(self):
         # The surveyed centreline continues across a lake. Only its
