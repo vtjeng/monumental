@@ -52,6 +52,20 @@ class Geography(unittest.TestCase):
             download.assert_not_called()
             self.assertIsNone(bridges.match(LineString(rows[0]['path']),decks['roads']))
 
+    def test_bridge_cache_survives_changes_to_other_crossings(self):
+        a = dict(crossing=1,path=[(0,0),(.003,0)])
+        b = dict(crossing=2,path=[(1,0),(1.003,0)])
+        bridge = dict(id=1,tags=dict(highway='primary'),
+                      geometry=[dict(lon=x,lat=y) for x,y in b['path']])
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch('openstreetmap.fetch',return_value=[bridge]):
+                bridges.decks(Path(tmp),[a,b],fetch=True)
+            with patch('subprocess.check_output') as download:
+                decks = bridges.decks(Path(tmp),[b])
+                self.assertIsNotNone(bridges.match(LineString(b['path']),decks['roads']))
+                self.assertIsNone(bridges.match(LineString(b['path']),decks['railways']))
+                download.assert_not_called()
+
     def test_bridge_must_follow_the_route(self):
         route = LineString([(0,0),(.003,0)])
         # A transverse bridge passes the midpoint, and a short bridge

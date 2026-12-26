@@ -5,13 +5,14 @@ import subprocess
 from time import sleep
 
 
-def fetch(folder, layer, clauses, *, offline=False, delay=0):
-    query = '[out:json][timeout:60][date:"2026-12-01T00:00:00Z"];'+clauses+'out geom;'
+SNAPSHOT = '2026-12-01'
+
+
+def fetch(folder, layer, clauses, *, delay=0):
+    query = f'[out:json][timeout:60][date:"{SNAPSHOT}T00:00:00Z"];'+clauses+'out geom;'
     path = folder/(layer+'-'+sha256(query.encode()).hexdigest()[:12]+'.json')
     if path.exists():
         raw = path.read_bytes()
-    elif offline:
-        return []
     else:
         if delay:
             sleep(delay)
