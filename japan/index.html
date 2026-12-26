@@ -44,10 +44,12 @@
 <script defer src="reader.js"></script>
 <script defer src="share.js"></script>
 <script defer src="splitter.js"></script>
+<script defer src="buildings.js"></script>
+<script defer src="brush.js"></script>
+<script defer src="complex.js"></script>
 <script defer src="controls.js"></script>
 <script defer src="swipe.js"></script>
 <script defer src="geography.js"></script>
-<script defer src="brush.js"></script>
 <script defer src="relief.js"></script>
 <script defer src="layout.js"></script>
 <script defer src="map.js"></script>
@@ -115,6 +117,23 @@
 <p>Modern shores, lakes and rivers are adapted from the Geospatial Information Authority of Japan’s <a href="https://www.gsi.go.jp/kankyochiri/gm_japan_e.html">Global Map Japan 2.2</a>. In the three detail views, hill profiles use relief sampled from <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen Terrain Tiles</a> (SRTM, NASA). Locations and landscape drawings are approximate.</p>
 <p><a href="https://github.com/vtjeng/monumental">View the source on GitHub</a></p>
 </div></dialog>
+<dialog id="complex" aria-labelledby="complexName">
+ <div class="complex-heading">
+  <h2 id="complexName"></h2><span lang="ja"></span>
+  <button class="close" aria-label="Close building guide" autofocus><svg><use href="#closeIcon"/></svg></button>
+ </div>
+ <div class="complex-body">
+  <div class="complex-guide">
+   <div id="plan" role="group" aria-label="Illustrated plan, north up, not to scale">
+    <canvas aria-hidden="true"></canvas>
+    <span class="north" lang="ja" aria-hidden="true">北</span>
+    <span class="scale-note">Not to scale</span>
+   </div>
+   <div class="plan-key" role="group" aria-label="Choose a building"></div>
+  </div>
+  <section class="building-detail" aria-label="Selected building" aria-live="polite"></section>
+ </div>
+</dialog>
 <dialog id="print"><button class="close" aria-label="Close illustration"><svg><use href="#closeIcon"/></svg></button><figure></figure></dialog>
 
 </body></html>

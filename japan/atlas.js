@@ -86,8 +86,6 @@ for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>
 function locate({lat,lon}){display({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
 function centreOnSite(){
  focusSite=active;
- detail=null;
- for(const el of document.querySelectorAll('.buildings button'))el.removeAttribute('aria-pressed');
  locate(active)
 }
 function findPlace(q){
@@ -95,29 +93,9 @@ function findPlace(q){
  if(point)return {lon:point[0],lat:point[1],name:point[2]}
 }
 function showPlace(place){locate(place)}
-function showBuildings(){
- if(!active)return;
- const link=$('#entry .links a:last-child');
- link.href='https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image&search='+encodeURIComponent(active.name);
- if(active.buildings.length<2)return;
- const pane=$('#entry .notes');
- const box=node('section','buildings',pane);
- node('h3','',box).textContent='In this complex';
- for(const [name,jp,lat,lon] of active.buildings){
-  const b=node('button','',box);
-  b.innerHTML=icon('locate')+'<span>'+name+'</span>';
-  b.setAttribute('aria-label','Centre on '+name);
-  b.onclick=()=>{
-   for(const el of box.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));
-   detail={lat,lon,jp};
-   display({lat,lon,scale:maxScale})
-  }
- }
-}
-let detail=null,focusSite=null;
+let focusSite=null;
 frame.addEventListener('monumentchange',()=>{
  focusSite=null;
- detail=null;
  showBuildings();
  if(frame.hasAttribute('data-ready'))draw()
 });

@@ -6,18 +6,38 @@ assert.equal(sites.flatMap(site=>site.buildings).length,100);
 assert.equal(sites.find(site=>site.jp==='法隆寺').buildings.length,3);
 assert.equal(sites.find(site=>site.jp==='東大寺').buildings.length,4);
 const photos=new Function(read('photographs.js')+'\nreturn photographs')();
+const {complexes,buildingPhotos}=new Function(read('buildings.js')+'\nreturn {complexes,buildingPhotos}')();
+function checkPhoto(photo,file){
+ assert(photo.author&&photo.license&&photo.width>0&&photo.height>0,file);
+ assert.equal(new URL(photo.url).hostname,'commons.wikimedia.org');
+ assert.equal(new URL(photo.licenseUrl).hostname,'creativecommons.org');
+ for(const dir of ['plates/','plates/small/']){
+  const path='japan/'+dir+file+'.webp';
+  assert.equal(fs.readFileSync(path).toString('ascii',8,12),'WEBP',path)
+ }
+}
+for(const [id,photo] of Object.entries(buildingPhotos)){
+ checkPhoto(photo,'building-'+id);
+ const [x,y,w,h]=photo.drawing;
+ assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=1280&&y+h<=768,id)
+}
 assert.equal(Object.keys(photos).length,sites.length);
 assert.equal(new Set(sites.map(site=>site.drawing.slice(0,2).join())).size,sites.length);
 for(const site of sites){
  const [x,y,w,h]=site.drawing;
  assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=2304&&y+h<=2560,site.name);
- const photo=photos[site.num];
- assert(photo.caption&&photo.author&&photo.license&&photo.width>0&&photo.height>0,site.name);
- assert.equal(new URL(photo.url).hostname,'commons.wikimedia.org');
- assert.equal(new URL(photo.licenseUrl).hostname,'creativecommons.org');
- for(const dir of ['plates/','plates/small/']){
-  const path='japan/'+dir+'photo-'+site.num+'.webp';
-  assert.equal(fs.readFileSync(path).toString('ascii',8,12),'WEBP',path)
+ assert(photos[site.num].caption,site.name);
+ checkPhoto(photos[site.num],'photo-'+site.num);
+ if(site.buildings.length>1){
+  const items=complexes[site.num];
+  assert.equal(items.length,site.buildings.length,site.name);
+  assert.equal(new Set(items.map(item=>item.photo)).size,items.length,site.name);
+  items.forEach(({photo,label,note,x,y},i)=>{
+   const [name,jp]=site.buildings[i];
+   assert(name.startsWith(site.name)&&label&&jp.includes(label)&&note,name);
+   assert(x>=17&&x<=83&&y>=16&&y<=84,name);
+   assert(photo===site.num||buildingPhotos[photo],name)
+  })
  }
  assert.match(site.slug,/^[a-z0-9-]+$/);
  assert.match(site.jp,/^[ぁ-ヿ一-龯]+$/);

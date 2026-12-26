@@ -283,15 +283,7 @@ function paint(){
   const box=ctrl.getBoundingClientRect();
   used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
  }
- if(detail){
-  const [x,y]=project(detail.lon,detail.lat);
-  used.push({x,y,dx:12,dy:12})
- }
  landscape();markSites(used);
- if(detail){
-  const [x,y]=project(detail.lon,detail.lat);
-  c.strokeStyle='#a32c19';c.lineWidth=2;c.beginPath();c.arc(x,y,11,0,7);c.stroke()
- }
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }

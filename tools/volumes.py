@@ -558,6 +558,29 @@ def visible_ranks(page):
         return +pin.dataset.rank
     })"""))
 
+def check_buildings(p):
+    # Moving between buildings should leave the map and the reader in place.
+    p.locator('.row').nth(3).press('Enter')
+    gate=p.locator('.buildings button').nth(1)
+    gate.scroll_into_view_if_needed()
+    position='[saveCamera(),document.querySelector("#entry .page").scrollTop]'
+    before=p.evaluate(position)
+    gate.click()
+    plate=p.locator('#complex article:not([inert]) .plate[data-state=ready] img')
+    plate.wait_for()
+    assert 'Great South Gate' in plate.get_attribute('alt')
+    p.locator('.building-mark').last.click()
+    plate.wait_for()
+    assert 'Lotus Hall' in plate.get_attribute('alt')
+    p.locator('.plan-key [aria-pressed=true]').press('ArrowRight')
+    plate.wait_for()
+    assert 'Great Buddha Hall' in plate.get_attribute('alt')
+    p.go_back()
+    p.wait_for_selector('#complex',state='hidden')
+    assert p.evaluate(position)==before
+    p.locator('#back').click()
+    p.wait_for_selector('#index')
+
 def check(browser,url):
     errors=[]
     p=browser.new_page(permissions=['clipboard-read','clipboard-write'])
@@ -609,6 +632,7 @@ def check(browser,url):
                 ranks.add(rank)
             p.locator('#back').click()
             p.wait_for_selector('#index')
+            check_buildings(p)
         assert ranks==expected,(volume,'unreachable or unexpected ranks',ranks^expected)
         p.locator('.contents').click()
         p.wait_for_url(url)
