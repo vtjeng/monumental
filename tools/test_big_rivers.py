@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, Point, STRtree, box
+from shapely import LineString, Point, Polygon, STRtree, box
 
 import big_rivers
 import coastal_sections as coast
@@ -74,6 +74,58 @@ class RiverSurvey(unittest.TestCase):
             self.assertGreater(trim,.01)
             self.assertEqual(path.coords[-1],(.51,0))
         self.assertIsNone(self.match(bend,rival))
+
+    def test_inlet_that_bends_back_past_its_opening(self):
+        # The nearest point on the old straight shore lies west of both
+        # crossings. Only the complete surveyed arc has two real ties.
+        mouth = Point(.39,-.03)
+        edge = LineString([(.4,.01),(.4,0),mouth,(.43,-.06),(.6,0),(.6,.01)])
+        for trace in (edge,edge.reverse()):
+            (arc,span), = big_rivers.wider_inlets(self.shore,trace,mouth)
+            self.assertAlmostEqual(span,.2)
+            self.assertTrue(arc.equals(LineString(edge.coords[1:-1])))
+
+    def folded_bank(self):
+        return LineString([(.3,.01),(.3,-.06),(.35,-.06),(.398,.001),
+                           (.4,0),(.39,-.03),(.43,-.06),(.6,0),(.6,.01)])
+
+    def test_follow_both_banks_where_a_shortcut_cuts_across_a_narrow_inlet(self):
+        # The old coast at y=0 crosses both sides of the neck. Stopping
+        # at the nearer crossing leaves an artificial point at x=.4.
+        mouth = Point(.39,-.03)
+        edge = self.folded_bank()
+        for trace in (edge,edge.reverse()):
+            arc,span = next(big_rivers.headlands(self.shore,STRtree([trace]),mouth))
+            self.assertAlmostEqual(span,.3)
+            self.assertEqual(arc.coords[0],(.3,0))
+            self.assertIn(mouth.coords[0],arc.coords)
+            self.assertTrue(arc.is_simple)
+
+    def test_require_observed_water_before_cutting_a_neck(self):
+        # The old shore cuts straight across an inlet. Only the small
+        # triangle between the banks moves from land to water.
+        trace = self.folded_bank()
+        tip = (39000,-3000)
+        channel = river_gaps.drawing([[(50000,10000),tip]])
+        wet = box(.395,-.0001,.401,.002)
+        road = LineString([(.39,.0005),(.41,.0005)])
+        for water,routes,expected in [(wet,[],True),(Polygon(),[],False),(wet,[road],False)]:
+            rings = [coast.grid(box(0,0,1,1).exterior.reverse())]
+            fixed = set()
+            with patch('survey.radar_shores',return_value=STRtree([trace])), \
+                 patch('worldcover.coverage',return_value=(box(-1,-1,2,2),water)):
+                big_rivers.restore_headlands(None,rings,[],channel,self.empty,STRtree(routes),fixed,True)
+            self.assertEqual(tip in fixed,expected)
+            self.assertEqual(tip in rings[0],expected)
+
+    def test_keep_the_unobstructed_bank_when_one_end_is_blocked(self):
+        # A neighbouring mouth at .41 prevents replacing the full span.
+        # The opposite bank can still use the measured crossing at .6.
+        edge = LineString([(.4,.01),(.4,0),(.5,-.005),(.6,0),(.6,.01)])
+        for trace in (edge,edge.reverse()):
+            spans = big_rivers.wider_inlets(self.shore,trace,Point(.5,-.005))
+            self.assertTrue(any(arc.coords[0][0]>.41 and arc.coords[-1]==(.6,0)
+                                for arc,_ in spans))
 
     def test_recover_an_inlet_without_losing_a_road(self):
         # A low headland hides the outlet. The national coastline cuts

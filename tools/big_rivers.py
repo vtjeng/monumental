@@ -289,6 +289,21 @@ def join_seams(line, sea):
     return line
 
 
+def inlet_spans(centre, length):
+    # Start at the two measured crossings. A neighbouring mouth or
+    # road on one bank need not displace the crossing on the other.
+    yield 0,length
+    spans = [(max(0,centre-r),min(length,centre+r)) for r in (.16,.08,.04,.02)]
+    # Prefer a local adjustment to displacing a longer stretch of coast.
+    for start,stop in spans:
+        if start or stop<length:
+            yield start,stop
+    for start,stop in spans:
+        if start and stop<length:
+            yield start,length
+            yield 0,stop
+
+
 def wider_inlets(shore, edge, mouth):
     """Search along a long offset coast, stopping at the first crossings."""
     x,y = mouth.coords[0]
@@ -298,12 +313,8 @@ def wider_inlets(shore, edge, mouth):
         if part.is_empty or part.distance(mouth)>.0002:
             continue
         centre = part.project(mouth)
-        # Try the complete surveyed cut first. Shorten the span when
-        # the cut also contains a road, town or another river mouth.
-        for radius in (part.length,.16,.08,.04,.02):
-            if radius!=part.length and radius>=max(centre,part.length-centre):
-                continue
-            arc = substring(part,max(0,centre-radius),min(part.length,centre+radius))
+        for start,stop in inlet_spans(centre,part.length):
+            arc = substring(part,start,stop)
             if not isinstance(arc,LineString):
                 continue
             a,b = [shore.project(Point(arc.coords[k])) for k in (0,-1)]
@@ -312,13 +323,16 @@ def wider_inlets(shore, edge, mouth):
             length = (b-a)%shore.length
             if not length/2<arc.length<3*length or length>.9:
                 continue
-            mid = (shore.project(mouth)-a)%shore.length
-            if not 0<mid<length:
-                continue
             points = [Point(arc.coords[k]) for k in (0,-1)]
             offsets = [p.distance(local) for p in points]
             if max(offsets)<1e-8:
                 yield arc.simplify(.0001),length
+                continue
+            # Only a tapered join needs to interpolate along the old
+            # coast. Between two real crossings an inlet can double back
+            # beyond the opening and still reach the surveyed mouth.
+            mid = (shore.project(mouth)-a)%shore.length
+            if not 0<mid<length:
                 continue
             at = arc.project(mouth)
             if min(at,arc.length-at)<.001:
@@ -459,9 +473,45 @@ def splice(line, trim, way):
         return result,tail
 
 
-def headlands(shore, survey, tip):
+def complete_inlet(shore, sea, tip, arc):
+    """Follow the survey across the neck to the opposite bank of a folded inlet."""
+    x,y = tip.coords[0]
+    local = clip_by_rect(shore,x-.6,y-.6,x+.6,y+.6)
+    for j in sea.query(tip,predicate='dwithin',distance=.0002):
+        edge = sea.geometries[j]
+        first,last = (Point(arc.coords[k]) for k in (0,-1))
+        if max(edge.distance(first),edge.distance(last))>1e-8:
+            continue
+        a,b = edge.project(first),edge.project(last)
+        if a>b:
+            edge = edge.reverse()
+            a,b = edge.length-a,edge.length-b
+        hits = sorted(edge.project(p) for p in get_parts(edge.intersection(local))
+                      if isinstance(p,Point) and not p.is_empty)
+        before = [t for t in hits if t<a-1e-8]
+        after = [t for t in hits if t>b+1e-8]
+        # Cross the narrow neck, then take the first return to the old coast.
+        spans = []
+        if len(before)>=2:
+            spans.append((before[-2],b))
+        if len(after)>=2:
+            spans.append((a,after[1]))
+        for start,stop in spans:
+            u,v = (shore.project(edge.interpolate(t)) for t in (start,stop))
+            span = (v-u)%shore.length
+            if (0<(shore.project(tip)-u)%shore.length<span<.9 and span/2<stop-start<3*span):
+                return substring(edge,start,stop).simplify(.0001),span
+
+
+def headlands(shore, sea, tip):
     # Preserve the actual mouth between the two surveyed banks.
-    for arc,span in inlet(shore,survey,tip):
+    for arc,span in inlet(shore,sea,tip):
+        a = shore.project(Point(arc.coords[0]))
+        if (shore.project(tip)-a)%shore.length>span:
+            complete = complete_inlet(shore,sea,tip,arc)
+            if not complete:
+                continue
+            arc,span = complete
         if arc.distance(tip)>.0002:
             continue
         at = arc.project(tip)
@@ -470,6 +520,7 @@ def headlands(shore, survey, tip):
         left = substring(arc,0,at)
         right = substring(arc,at,arc.length)
         yield LineString([*left.coords[:-1],tip,*right.coords[1:]]),span
+
 
 def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed, cached):
     """Recover land at a river mouth only where two surveys support it."""
@@ -509,15 +560,19 @@ def restore_headlands(folder, rings, neighbours, rivers, barriers, roads, fixed,
             if not candidate.covers(line) or not candidate.exterior.intersection(line).equals(tip):
                 continue
             extra = candidate.difference(current)
-            # Joining two rounded edges can lose a sliver under one grid step.
-            if (not extra.area or not current.difference(candidate).buffer(-.00001).is_empty
-                    or len(barriers.query(extra,predicate='intersects'))
-                    or any(k!=j for k in rivers.query(extra,predicate='intersects'))):
+            lost = current.difference(candidate)
+            # A rounding sliver is less than one grid step. A real cut at
+            # the neck of an inlet needs independent evidence of water.
+            cut = not lost.buffer(-.00001).is_empty
+            if cut and (lost.area>.01*extra.area or len(roads.query(lost,predicate='intersects'))):
                 continue
-            # Allow narrow channels and differences in tide between
-            # surveys. Never bury a broad stretch of observed water.
-            bounds,water = worldcover.coverage(folder,extra)
-            if extra.difference(bounds).area>1e-10 or extra.intersection(water).area>.25*extra.area:
+            change = extra.union(lost) if cut else extra
+            if (not extra.area or len(barriers.query(change,predicate='intersects'))
+                    or any(k!=j for k in rivers.query(change,predicate='intersects'))):
+                continue
+            bounds,water = worldcover.coverage(folder,change)
+            if (change.difference(bounds).area>1e-10 or extra.intersection(water).area>.25*extra.area
+                    or cut and lost.intersection(water).area<.9*lost.area):
                 continue
             rings[i] = ring
             fixed.add(coast.vertex(tip.coords[0]))
