@@ -211,7 +211,9 @@ def plate_shores(folder, group, routes, rivers, cached):
     _,water = masks(folder,tuple(names))
     mask = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(water)
     edges = survey.shore_parts(mask,names)
-    targets = STRtree([p for p in gaps if mask.covers(p)])
+    # A crossing may include both a real bridge and an approach on
+    # surveyed land. Measure each continuous dry stretch separately.
+    targets = STRtree([q for p in gaps for q in get_parts(p.intersection(mask)) if q.length])
     tips = STRtree([Point(p) for r in rivers for p in degrees([r[0],r[-1]])])
     roads = STRtree(routes)
     for ring in list(group['india']):

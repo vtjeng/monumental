@@ -67,6 +67,25 @@ class WaterEdges(unittest.TestCase):
         self.assertTrue(revised.covers(Point(.005,.0099)))
         self.assertIsNone(sections.harbour_chord(shore,Point(.005,.008)))
 
+    def test_a_real_crossing_can_hide_a_missing_approach(self):
+        old = list(box(0,0,100,100).exterior.coords)
+        # The route leaves the drawn mainland. The survey shows a
+        # headland, then open water along the last part of the route.
+        shore = LineString([(.015,.02),(.015,.095),(.035,.115),(.065,.115),(.085,.095),(.085,.02)])
+        land = box(0,0,.1,.1).union(Polygon(shore.coords))
+        for start in (.035,.076):
+            group = {'coast':[old],'india':[old],'states':{'one':[old]}}
+            road = LineString([(start,.09),(start,.105),(.09,.105)])
+            with patch.object(survey,'radar_tiles',return_value=['tile']), \
+                 patch.object(survey,'tile',return_value=land), \
+                 patch.object(survey,'shore_parts',return_value=STRtree([shore])), \
+                 patch.object(water_edges,'masks',return_value=(None,Polygon())):
+                water_edges.plate_shores(None,group,[road],[],True)
+            for layer in (group['coast'],group['india'],group['states']['one']):
+                result = Polygon(layer[0])
+                self.assertEqual(result.contains(Point(50,105)),start==.035)
+                self.assertFalse(result.contains(Point(89,105)))
+
     def test_include_the_returning_arm_of_an_inlet(self):
         # The trace doubles back between the first two crossings.
         # Stopping at .08 would cut across the second arm.
