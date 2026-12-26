@@ -220,7 +220,7 @@ def along_river(folder, body, roads, banks, land, pins, cached):
             return ring,new
 
 
-def outer_banks(body, source, zone):
+def outer_banks(body, source, zone, keep=None):
     """Keep the far end of a river where both surveys span its full width."""
     old,new = body.exterior,source.exterior
     if old.is_ccw!=new.is_ccw:
@@ -231,7 +231,7 @@ def outer_banks(body, source, zone):
         if p.distance(q)>.005:
             continue
         a,b = old.project(p),old.project(q)
-        if (b-a)%old.length<old.length/2:
+        if not keep and (b-a)%old.length<old.length/2:
             continue
         # Opposite banks. A cut across a meander can contain dry land.
         chord = LineString([p,q])
@@ -239,11 +239,56 @@ def outer_banks(body, source, zone):
             continue
         arc = (substring(old,a,b) if a<b else
                LineString([*substring(old,a,old.length).coords[:-1],*substring(old,0,b).coords]))
+        if keep and not keep.issubset(sections.grid(arc)):
+            continue
         # A cut along one side can leave the entire broken end as a spur.
         if arc.distance(centre)<=body.distance(centre):
             continue
         u,v = new.project(p),new.project(q)
         yield u,v if u<v else v+new.length,arc
+
+
+def estuary_banks(body, gap, banks, island, pins, land, roads):
+    """Trace a displaced mouth between its inland ties and the drawn coast."""
+    if not pins or body.interiors:
+        return
+    # Clip the survey at the map's actual shore. A river may run beside
+    # a sandbar before reaching the sea at several separate openings.
+    zone = gap.buffer(.035)
+    matches = []
+    for j in banks.query(gap,predicate='dwithin',distance=.01):
+        source = banks.geometries[j]
+        if source.intersection(gap).length>.002:
+            continue
+        for channel in get_parts(source.intersection(island)):
+            if not isinstance(channel,Polygon) or not channel.intersects(body):
+                continue
+            if channel.boundary.intersection(island.exterior).length<.0001:
+                continue
+            choices = []
+            for cut in outer_banks(body,channel,zone,keep=pins):
+                coords = sections.join(channel.exterior,[cut])
+                if not coords:
+                    continue
+                ring = list(map(sections.vertex,coords))
+                new = sections.polygon(ring)
+                if not new.is_valid or not zone.covers(new) or new.hausdorff_distance(body)>.01:
+                    continue
+                if (new.intersection(gap).length>.002 or new.intersection(body).area<.5*new.area
+                        or new.boundary.intersection(island.exterior).length<.0001):
+                    continue
+                added = new.difference(body)
+                if len(land.query(added,predicate='intersects')) or dry_length(added,source,roads)>.0005:
+                    continue
+                # Reject a cut across another branch or one that would
+                # cover a river island. The retained tip can taper inland.
+                error = new.difference(channel).area
+                if error<.2*new.area and not any(new.intersects(Polygon(h)) for h in channel.interiors):
+                    choices.append((error,ring,new))
+            if choices:
+                matches.append(min(choices,key=lambda c:c[0])[1:])
+    if len(matches)==1:
+        return matches[0]
 
 
 def continuous_banks(pieces, source, zone, gaps, pins, land, roads):
@@ -334,7 +379,7 @@ def join_fragments(folder, rings, scales, islands, gaps, banks, roads, land, fix
         islands.update(moved)
 
 
-def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(), scales=None):
+def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(), scales=None, shores=()):
     """Check long crossings against radar, then detailed surveyed banks."""
     roads = STRtree(routes)
     missing = set()
@@ -407,6 +452,7 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
                 if b.is_valid and (parts:=crossings(b))}
         join_fragments(folder,rings,scales,islands,gaps,banks,roads,land,fixed,rivers)
     protected = fixed | survey.endpoints(rivers).keys()
+    coast = STRtree([sections.polygon(r) for r in shores])
     for i,body in enumerate(water_bodies(rings,islands)):
         if not body.is_valid:
             continue
@@ -415,6 +461,11 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
             if gap.intersection(body).length<.009:
                 continue
             best = satellite_banks(folder,body,gap,banks,pins,land,roads)
+            if not best:
+                shores_here = [p for p in coast.geometries[coast.query(body)]
+                               if body.intersects(p.exterior) and p.is_valid]
+                if len(shores_here)==1:
+                    best = estuary_banks(body,gap,banks,shores_here[0],pins,land,roads)
             if best:
                 rings[i],body = best
                 if body.interiors:

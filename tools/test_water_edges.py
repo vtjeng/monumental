@@ -364,3 +364,26 @@ class WaterEdges(unittest.TestCase):
         _,revised = attempt(channel,STRtree([channel]))
         self.assertEqual(len(revised.interiors),1)
         self.assertFalse(revised.covers(island.centroid))
+
+    def test_follow_a_surveyed_estuary_through_to_the_coast(self):
+        # A broad mouth follows the road in the old drawing. On the
+        # survey the road crosses a narrow channel just once.
+        shore = box(-1,0,1,1)
+        river = box(-.0005,-.01,.0005,.1)
+        old = Polygon([(0,.025),(-.002,.015),(-.002,.006),
+                       (-.01,.005),(-.01,0),(.002,0),(.002,.015)])
+        road = LineString([(-.03,.003),(.01,.003)])
+        tip = (0,2500)
+        def attempt(*sources,land=(),pins=(tip,)):
+            return water_edges.estuary_banks(old,road.intersection(old),STRtree(sources),
+                                             shore,set(pins),STRtree(land),STRtree([road]))
+        for source in (river,river.reverse()):
+            ring,bank = attempt(source)
+            self.assertIn(tip,ring)
+            self.assertAlmostEqual(bank.intersection(road).length,.001)
+            self.assertAlmostEqual(bank.intersection(shore.boundary).length,.001)
+        unrelated = box(.005,-.01,.006,.1)
+        self.assertIsNone(attempt(unrelated))
+        self.assertIsNone(attempt(river,river))
+        self.assertIsNone(attempt(river.intersection(box(-1,.001,1,1))))
+        self.assertIsNone(attempt(river,pins=(tip,(-1000,500))))
