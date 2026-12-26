@@ -28,9 +28,9 @@ for(const line of [...shores,...lakes,...rivers,...roads]){
  bounds.set(line,[l,t,r,b])
 }
 function inside(x,y,pad=0){return x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad}
-function pathOf(lines,minSize,closed=false){
+function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const path=new Path2D(),k=camera.scale;
- const dashed=lines===rivers&&k>1100;
+ const dashed=river&&k>1100;
  const dx=(w/2+12)/k/east,dy=(h/2+12)/k;
  const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
  for(const line of lines){
@@ -131,31 +131,59 @@ function drawVillages(k,pen){
 // Keep the pen work separate so a stamp can lift the ink beneath it
 // without erasing the paper, coastline or colour of the sea.
 const mapInk=surface(1,1);
-function drawRoutes(k,detailInk,pen){
- const trace=(path,colour,width)=>stroke(path,colour,width,pen);
- const streams=pathOf(rivers,0);
- const breadth=riverWidth(k);
- pen.save();
- const ink=Math.min(1,k/360);
- pen.globalAlpha=ink*detailInk;
- if(detailInk)trace(streams,'#3247416b',breadth+1.2);
- pen.globalAlpha=ink;
- trace(streams,'#3c4d44a1',breadth+.69);
- trace(streams,'#a4bec7',breadth);
- pen.globalAlpha=ink*detailInk;
- if(detailInk)trace(streams,'#dce6eb69',breadth*.65);
- if(k>1100){
-  pen.globalAlpha=reveal(k,1100);
-  pen.setLineDash([3,8,6,9,1,5]);
-  trace(streams,'#32495f94',.6);pen.setLineDash([])
+// Source files can split one river into hundreds of reaches. Keep
+// connected stretches together and combine the fully visible ink so
+// confluences and shared roads do not acquire extra outlines.
+function network(lines,starts){
+ const groups=new Map();
+ for(const [i,line] of lines.entries()){
+  const start=starts[i];
+  if(!groups.has(start))groups.set(start,[]);
+  groups.get(start).push(line)
  }
- pen.restore();
- const ways=pathOf(roads,0);
+ return [...groups].sort(([a],[b])=>a-b)
+}
+const drainage=network(rivers,geography.riverStarts);
+const highways=network(roads,geography.roadStarts);
+function routeFade(k,start){return reveal(k,start,.6)}
+function routePaths(groups,k){
+ const solid=[],paths=[];
+ for(const [start,lines] of groups){
+  const alpha=routeFade(k,start);
+  if(!alpha)break;
+  if(alpha===1)solid.push(...lines);
+  else paths.push({path:pathOf(lines,0,false,groups===drainage),alpha})
+ }
+ if(solid.length)paths.unshift({path:pathOf(solid,0,false,groups===drainage),alpha:1});
+ return paths
+}
+function drawRoutes(k,detailInk,pen){
+ function trace(paths,colour,width,weight=1){
+  if(!weight)return;
+  for(const {path,alpha} of paths){
+   pen.globalAlpha=alpha*weight;
+   stroke(path,colour,width,pen)
+  }
+ }
+ pen.save();
+ const streams=routePaths(drainage,k);
+ const breadth=riverWidth(k);
+ const ink=Math.min(1,.55+k/500);
+ trace(streams,'#3247416b',breadth+1.2,ink*detailInk);
+ trace(streams,'#3c4d44a1',breadth+.69,ink);
+ trace(streams,'#a4bec7',breadth,ink);
+ trace(streams,'#dce6eb69',breadth*.65,ink*detailInk);
+ if(k>1100){
+  pen.setLineDash([3,8,6,9,1,5]);
+  trace(streams,'#32495f94',.6,reveal(k,1100));pen.setLineDash([])
+ }
+ const ways=routePaths(highways,k);
  const width=roadWidth(k);
  trace(ways,'#c181391f',width*1.8);
  trace(ways,'#9353279c',width+Math.min(1.4,k/700));
  trace(ways,'#edc77e',width);
  trace(ways,'#fff3d836',width*.46);
+ pen.restore()
 }
 const dotOutline=new Path2D();
 dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);

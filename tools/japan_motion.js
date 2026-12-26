@@ -31,6 +31,27 @@
   return {viewsChecked,hills}
  }
  const passes=checkPasses();
+ // Capture the actual strokes handed to the pen before viewport clipping.
+ // A staged data file alone cannot catch drawing the whole network at once.
+ function checkNetworks(){
+  const projectPath=pathOf;
+  pathOf=lines=>lines;
+  try{
+   for(const [groups,lines,starts] of [[drainage,rivers,geography.riverStarts],[highways,roads,geography.roadStarts]]){
+    for(const k of [base,85,220,620,1900,maxScale]){
+     const seen=new Map();
+     for(const {path,alpha} of routePaths(groups,k))for(const line of path){
+      if(seen.has(line))throw Error('Duplicate route at '+k);
+      seen.set(line,alpha)
+     }
+     for(const [i,line] of lines.entries()){
+      if((seen.get(line)??0)!==routeFade(k,starts[i]))throw Error('Wrong route order at '+k)
+     }
+    }
+   }
+  }finally{pathOf=projectPath}
+ }
+ checkNetworks();
  // Read actual button images and positions, including partially faded
  // cartouches. Compare their ink to the landscape layer beneath.
  function checkBuildings(){
@@ -84,6 +105,10 @@
  const hills=terrain.relief.filter((_,i)=>i%100===0);
  const sweep=zoomSweep(maxScale/base,(zoom,mark)=>{
   const k=zoom*base,growth=nameScale(k),z=k/growth;
+  // Strokes with the same start share a fade. Check every fade in
+  // both networks, including exact reversal midway through a gesture.
+  for(const [start] of drainage)mark('river '+start,routeFade(k,start));
+  for(const [start] of highways)mark('road '+start,routeFade(k,start));
   for(const pin of plan.pins){
    const {alpha,full}=inscription(z,pin),id=pin.s.num,b=pin.b;
    mark.symbol(id,'dot',alpha,0,0,22,1-full);

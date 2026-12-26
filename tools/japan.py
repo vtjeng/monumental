@@ -1,4 +1,4 @@
-"""Build with python tools/japan.py DIRECTORY (pyshp, shapely, Pillow).
+"""Build with python tools/japan.py DIRECTORY (pyshp, shapely 2, Pillow).
 
 Extract gm-jpn-all_u_2_2.zip and GeoNames JP.zip there. Extract CODH
 edo-road/shape.zip into roads/ and save edo/post/post.geojson as post.json.
@@ -9,14 +9,16 @@ See the Japan reader for dataset links and credits.
 import json
 import math
 import random
-
-from PIL import Image
 import sys
 from pathlib import Path
 
 import shapefile
+from PIL import Image
+from shapely import STRtree
 from shapely.geometry import LineString
 from shapely.ops import linemerge
+
+import river_order
 
 root = Path(sys.argv[1])
 
@@ -39,14 +41,62 @@ def simplify(paths, tolerance):
             yield points(coords)
 
 
+def road_scale(code, length):
+    # CODH R001–R005 are the five highways from Edo. Keep the Tōkaidō
+    # on the opening sheet, followed by the other four, then rank regional
+    # roads and their numbered spurs by the length of the whole route.
+    if code == 'R001':
+        return 0
+    if code in ('R002', 'R003', 'R004', 'R005'):
+        return round(17 + 52 / length)
+    if '-' in code:
+        return round(900 + 390 / (length + .08))
+    return round(55 + 310 / (length + .07))
+
+
+def river_scales(data):
+    # Use the same rounded paths the map draws. A lake as well as the
+    # coast can receive a channel. File direction does not indicate flow.
+    def paths(key):
+        return [LineString(zip(p[::2], p[1::2])) for p in data[key]]
+
+    banks = STRtree(paths('shores') + paths('lakes'))
+    channels = [('', line) for line in paths('rivers')]
+    starts = {}
+    trunks = set()
+    for nodes, graph, lengths in river_order.networks(channels):
+        ends = [v for v in nodes if len(graph[v]) == 1]
+        gap, mouth = min((river_order.ocean_distance(banks, v), v) for v in ends or nodes)
+        reaches = {i for u in nodes for _, i in graph[u]}
+        stem = set()
+        if ends and gap <= 1/115000:
+            stem.update(river_order.trace_stem(mouth, graph, channels, lengths, river_order.OVERVIEW_LIMIT))
+        trunks.update(stem)
+        downstream, distance = river_order.drainage(mouth, graph, lengths)
+        sources = sorted(downstream, key=distance.get, reverse=True)
+        starts.update(river_order.branch_scales(sources, downstream, distance, lengths, reaches, stem, gap))
+
+    # In braided rivers a bypass can be longer than its connection.
+    # Bring the missing link forward before the bypass starts to show.
+    river_order.coastal_reveals([line for _, line in channels], starts, [], banks, trunks, (1/115000,))
+
+    # Japan zooms closer than the archipelago chart. Spread the shortest
+    # headwaters out across the district views without changing their order.
+    ordered = [starts[i] for i in range(len(channels))]
+    return [round(z + z*z/600) for z in ordered]
+
+
 # Join the split shores before filling. Never close an open path across land.
 coast = linemerge(list(lines('coastl')))
 assert all(line.is_closed for line in coast.geoms)
 roads = []
+road_starts = []
 with shapefile.Reader(next((root / 'roads').rglob('edo-road*.shp'))) as src:
-    for road in src.iterShapes():
+    for item in src.iterShapeRecords():
+        road = item.shape
         for a, b in zip(road.parts, [*road.parts[1:], len(road.points)]):
             roads.append(LineString(road.points[a:b]))
+            road_starts.append(road_scale(item.record.numbering, roads[-1].length))
 
 posts = {}
 for feature in json.loads((root / 'post.json').read_text())['features']:
@@ -97,6 +147,8 @@ data = dict(
     peaks=sorted((p for p in peaks if p[2] > 0), key=lambda p: -p[2]),
     posts=list(posts.values()),
 )
+data['roadStarts'] = road_starts
+data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(
     'const geography=' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';\n'
 )
