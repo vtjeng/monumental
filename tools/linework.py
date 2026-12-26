@@ -1,6 +1,7 @@
 """Run /usr/bin/python3 tools/linework.py /path/to/extracted/ne_10m from the
-checkout. Requires pyshp, Shapely 2.1 and node. Preserve the atlas's selected features, ranks
-and clipping, recovering intermediate vertices from Natural Earth 1:10m.
+checkout. Requires pyshp, Shapely 2.1 and node. The first run caches the HydroRIVERS v1.0 Asia survey.
+Preserve the atlas's selected features, ranks and clipping, recovering
+intermediate vertices from Natural Earth 1:10m.
 """
 import base64, collections, json, math, re, subprocess, sys
 from bisect import bisect_left
@@ -10,6 +11,7 @@ import survey
 import roads
 import water_edges
 import river_gaps
+import confluences
 from shapely import LineString, STRtree
 
 root = Path(sys.argv[1])
@@ -160,40 +162,6 @@ def smooth(d,limit):
             out.append(out[0])
         line[:] = out
 
-def join_rivers(layers):
-    # HydroRIVERS v1.0 Asia confirms each pair flows into one NEXT_DOWN
-    # reach. Identify the two Natural Earth lines by their original ends.
-    # Use the HydroRIVERS confluence at the Bhima. In Punjab the two datasets
-    # put the channels kilometres apart, so retain the local river courses.
-    by_start = {line[0]:line for line in lines(layers)}
-    by_end = {line[-1]:line for line in lines(layers)}
-
-    def join(end, receiver, junction=None):
-        branch,main = by_end[end],by_start[receiver]
-        def project(i):
-            x,y = main[i-1]
-            dx,dy = main[i][0]-x,main[i][1]-y
-            t = ((end[0]-x)*dx+(end[1]-y)*dy)/(dx*dx+dy*dy or 1)
-            t = min(1,max(0,t))
-            return x+t*dx,y+t*dy
-        i = min(range(1,len(main)),key=lambda i:math.dist(end,project(i)))
-        p = junction or project(i)
-        # Units are millidegrees. Limit movement of both the old endpoint
-        # and the point where the receiving channel passes closest to it.
-        if math.dist(end,p)>8 or math.dist(project(i),p)>3:
-            raise ValueError(f'Check the river junction at {end}')
-        branch[-1] = p
-        main.insert(i,p)
-        return p
-    return {
-        # Bhima and Krishna, 41283195 + 41283497 → 41283498
-        join((77285,16415),(73796,17992),(77285.4,16410.4)),
-        # Sutlej and Chenab, 40713529 + 40713528 → 40716478
-        join((71022,29367),(72139,31183)),
-        # Panjnad and Indus, 40725764 + 40724776 → 40725554
-        join((70639,29037),(72707,34086))
-    }
-
 # Each vertex uses four bits: pen lift, then its first visible scale.
 # Select nested simplifications on the same conic projection as the viewer.
 # Each straight replacement must lie within 0.21 CSS pixels at that scale.
@@ -296,19 +264,21 @@ def river_timing(layers, waterways):
     # Match before smoothing. Natural Earth's river numbers follow a
     # course through lake centre lines and changes of name.
     fine = layers[-1]
-    by_point = {p:set() for line in fine for p in line}
+    courses = list(lines(layers))
+    by_point = {p:set() for line in courses for p in line}
     with shapefile.Reader(str(root/'ne_10m_rivers_lake_centerlines.shp')) as src:
         for feature in src.iterShapeRecords(fields=['rivernum']):
             for branch in rings(feature.shape):
                 for p in branch:
                     if p in by_point:
                         by_point[p].add(feature.record['rivernum'])
-    group = []
-    for line in fine:
+    numbers = []
+    for line in courses:
         hits = collections.Counter(r for p in line for r in by_point[p])
-        if not hits:
-            raise ValueError(f'Unmatched river at {line[0]}')
-        group.append(hits.most_common(1)[0][0])
+        numbers.append(hits.most_common(1)[0][0] if hits else None)
+    group = numbers[-len(fine):]
+    if None in group:
+        raise ValueError(f'Unmatched river at {fine[group.index(None)][0]}')
 
     # Carry the same fade through shared ends even when the river
     # number changes, as on the Zayü and Luhit.
@@ -340,7 +310,7 @@ def river_timing(layers, waterways):
         hits = [starts[i] for i,line in enumerate(fine) if len(points.intersection(line))>=2]
         if hits:
             names[name] = max(hits)
-    return starts,names
+    return starts,names,numbers
 
 result = {}
 coastal_keys = set()
@@ -358,7 +328,7 @@ for keys,files,tol,limit in [
         # between them, leaving the mapped loops of real channels intact.
         streams = group['rivers'][2]
         streams.remove([(77223,28694),(77223,28689),(77223,28695),(77223,28694)])
-        starts,names = river_timing(group['rivers'],data['waterways'])
+        starts,names,numbers = river_timing(group['rivers'],data['waterways'])
     if 'railPaths' in group:
         tracks = [(tier,line) for tier,layer in enumerate(group['railPaths']) for line in layer]
         ranks = roads.connected_ranks([LineString(line) for _,line in tracks],[k for k,_ in tracks])
@@ -382,7 +352,12 @@ for keys,files,tol,limit in [
         junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))
     if 'rivers' in group:
         streams_drawn = list(lines(group))
-        junctions = join_rivers(group['rivers'])
+        reveal = [0]*(len(streams_drawn)-len(starts))+starts
+        confluences.seams(streams_drawn,numbers,reveal)
+        joins = confluences.join(streams_drawn,reveal,root)
+        print('Junctions verified with HydroRIVERS:',len(joins))
+        # This also pins older tributaries ending on an interior vertex.
+        junctions = {line[end] for line in streams_drawn for end in (0,-1)}
     print(keys,old,detailed,count(),flush=True)
     result.update(group)
 

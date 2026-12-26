@@ -1,0 +1,187 @@
+"""Identify split courses and confluences on Natural Earth millidegree plates."""
+from bisect import bisect_left
+from collections import defaultdict
+from math import dist, floor
+from urllib.request import urlretrieve
+
+import shapefile
+from shapely import LineString, Point, STRtree, distance, line_interpolate_point
+from shapely.ops import substring
+
+from coastal_sections import vertices
+
+
+def seams(lines, numbers, starts):
+    """Two loose ends of a single numbered river can straddle a sheet seam."""
+    refs = [(j,e) for j,line in enumerate(lines) if len(line)>1 for e in (0,-1)]
+    points = [Point(lines[j][e]) for j,e in refs]
+    ends = STRtree(points)
+    for i,p in enumerate(points):
+        hits = ends.query(p,predicate='dwithin',distance=8)
+        if len(hits)!=2:
+            continue
+        j = next(k for k in hits if k!=i)
+        a,u = refs[i]
+        b,v = refs[j]
+        if j<=i or a==b or p.equals(points[j]):
+            continue
+        if not numbers[a] or numbers[a]!=numbers[b] or starts[a]!=starts[b]:
+            continue
+        if len(ends.query(points[j],predicate='dwithin',distance=8))!=2:
+            continue
+        # Reject parallel arms of the same river. The two reaches must
+        # approach their shared endpoint from different directions.
+        middle = LineString([p,points[j]]).interpolate(.5,normalized=True)
+        x,y = [LineString(lines[k]).interpolate(-15 if e else 15) for k,e in ((a,u),(b,v))]
+        if x.distance(y)<.75*(x.distance(middle)+y.distance(middle)):
+            continue
+        lines[a][u] = lines[b][v] = middle.coords[0]
+
+
+def candidates(lines, starts):
+    index = STRtree([LineString(line) if len(line)>1 else LineString() for line in lines])
+    for i,line in enumerate(index.geometries):
+        if line.length<200:
+            continue
+        for end in (0,-1):
+            tip = Point(line.coords[end])
+            # One isolated tip close to the interior of an earlier or
+            # simultaneous stroke. Do not choose a branch at a fork.
+            near = [j for j in index.query(tip,predicate='dwithin',distance=8) if j!=i]
+            if len(near)!=1 or starts[near[0]]>starts[i]:
+                continue
+            j = near[0]
+            main = index.geometries[j]
+            at = main.project(tip)
+            if min(at,main.length-at)<200 or main.distance(tip)<1:
+                continue
+            yield i,end,j,tip
+
+
+def network(folder, tips):
+    """Read the HydroRIVERS v1.0 Asia reaches near prospective junctions."""
+    path = folder/'HydroRIVERS_v10_as_shp.zip'
+    if not path.exists():
+        partial = path.with_suffix('.part')
+        urlretrieve('https://data.hydrosheds.org/file/HydroRIVERS/'+path.name,partial)
+        partial.replace(path)
+
+    # Restrict the large survey to cells within reach of the sampled arms.
+    def cells(x,y,u,v):
+        for i in range(floor(5*x),floor(5*u)+1):
+            for j in range(floor(5*y),floor(5*v)+1):
+                yield i,j
+
+    search = set()
+    for p in tips:
+        x,y = p.x/1000,p.y/1000
+        search.update(cells(x-.35,y-.35,x+.35,y+.35))
+    reaches = {}
+    with shapefile.Reader(str(path)) as src:
+        for shape in src.iterShapes():
+            if search.isdisjoint(cells(*shape.bbox)):
+                continue
+            row = src.record(shape.oid,fields=['HYRIV_ID','NEXT_DOWN','UPLAND_SKM'])
+            course = LineString([(1000*x,1000*y) for x,y in shape.points])
+            reaches[row.HYRIV_ID] = row.NEXT_DOWN,row.UPLAND_SKM,course
+    return reaches
+
+
+def arm(network, upstream, key, down=False):
+    # Follow the largest catchment through intermediate tributaries.
+    points = []
+    length = 0
+    while key in network and length<320:
+        following,_,line = network[key]
+        points.extend(line.coords if down else line.coords[::-1])
+        length += line.length
+        if not down and not upstream[key]:
+            break
+        key = following if down else max(upstream[key],key=lambda k:network[k][1])
+    return LineString(points)
+
+
+def placements(network, upstream, key, approaches):
+    # The two inflows must lead to the same NEXT_DOWN reach. Check the
+    # receiving river in either orientation, since the drawing is undirected.
+    # Ignore minor side channels when comparing arms tens of kilometres
+    # long. UPLAND_SKM is the upstream catchment area in square kilometres.
+    branches = [k for k in upstream[key] if network[k][1]>=300]
+    if len(branches)<2:
+        return
+    outlet = arm(network,upstream,key,True)
+    tributary,left,right = approaches
+    paths = {k:arm(network,upstream,k) for k in branches}
+    for i,branch in paths.items():
+        for j,trunk in paths.items():
+            if i==j:
+                continue
+            for before,after in ((left,right),(right,left)):
+                errors = [distance(path,samples).mean() for path,samples in
+                          ((branch,tributary),(trunk,before),(outlet,after))]
+                if max(errors)<=40:
+                    yield sum(errors),key
+
+
+def join(lines, starts, folder):
+    """Pin a confluence only when all three arms have a unique survey match."""
+    targets = list(candidates(lines,starts))
+    if not targets:
+        return set()
+    survey = network(folder,[p for _,_,_,p in targets])
+    upstream = defaultdict(list)
+    for key,(down,_,_) in survey.items():
+        upstream[down].append(key)
+    forks = sorted(k for k in survey if len(upstream[k])>=2)
+    locations = STRtree([Point(survey[k][-1].coords[0]) for k in forks])
+    fixed = set()
+    for i,end,j,tip in targets:
+        branch = LineString(lines[i] if end else lines[i][::-1])
+        main = LineString(lines[j])
+        at = main.project(tip)
+        # Compare roughly 5–22 km of each approach so local meanders and
+        # systematic differences in the two surveys do not decide the match.
+        samples = range(50,201,30)
+        approaches = [line_interpolate_point(branch,[-d for d in samples])]
+        for sign in (-1,1):
+            approaches.append(line_interpolate_point(main,[at+d*sign for d in samples]))
+        nearby = locations.query(tip,predicate='dwithin',distance=150)
+        matches = sorted(m for n in nearby for m in placements(survey,upstream,forks[n],approaches))
+        if not matches or (len(matches)>1 and matches[1][0]-matches[0][0]<20):
+            continue
+        vertex = survey[matches[0][1]][-1].coords[0]
+        point = main.interpolate(at)
+        # An overshoot already supplies the junction. Trim only a short,
+        # unbranched tail beyond a single crossing.
+        if main.intersects(branch):
+            point = main.intersection(branch)
+            if not isinstance(point,Point):
+                continue
+            stop = branch.project(point)
+            if branch.length-stop>10:
+                continue
+            branch = substring(branch,0,stop)
+            at = main.project(point)
+        elif dist(vertex,tip.coords[0])<=8 and dist(vertex,point.coords[0])<=3:
+            point = Point(vertex)
+        xy = point.coords[0]
+        coords,offsets = vertices(main)
+        k = bisect_left(offsets,at)
+        # A projected tie and an existing bend can encode to the same vertex.
+        def grid(p):
+            return tuple(round(v*10) for v in p)
+        for v in (coords[k-1],coords[k]):
+            if grid(v)==grid(xy):
+                xy = v
+                break
+        else:
+            coords.insert(k,xy)
+        revised = [*branch.coords[:-1],xy]
+        if not isinstance(LineString(revised).intersection(LineString(coords)),Point):
+            continue
+        if not LineString(revised).is_simple and branch.is_simple:
+            continue
+        lines[i][:] = revised if end else revised[::-1]
+        lines[j][:] = coords
+        fixed.add(xy)
+    return fixed

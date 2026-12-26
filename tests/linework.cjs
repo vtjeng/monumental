@@ -41,6 +41,12 @@ function check(){
    }
   }
  }
+ for(const path of water)for(const {points:q,flags} of segments.get(path)){
+  // Every tributary tied to an interior vertex needs that vertex on
+  // the main stroke even at the coarsest level of simplification.
+  for(let j=1;j<flags.length-1;j++)if(ends.has(q[2*j]+','+q[2*j+1]))
+   assert.equal(flags[j]>>1,0,'tributary junction lost at overview scale')
+ }
  // A shared mouth must survive every simplification of the coast.
  for(const {points:q,flags} of segments.get(land)){
   for(let j=0;j<flags.length;j++)if(ends.has(q[2*j]+','+q[2*j+1]))
