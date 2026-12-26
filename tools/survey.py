@@ -14,6 +14,7 @@ from shapely import (LineString, MultiLineString, Point, Polygon, box, build_are
                      get_parts, is_ccw, line_merge, linestrings, node, set_precision, STRtree, union_all)
 from shapely.ops import substring
 
+from river_order import connections
 from shore import swbd_archive
 import big_coast
 import coastal_sections
@@ -165,13 +166,36 @@ def chart_points(sites):
     return STRtree(land),STRtree(water)
 
 
+def gains_approach(extra, roads):
+    return any(r.intersection(extra).length>.009 for r in
+               roads.geometries[roads.query(extra,predicate='intersects')])
+
+
 def island_outline(island, original, land, water, roads, tips):
     # Keep towns on land and harbours at sea. Do not lose an existing
     # approach road to a discrepancy between the surveys.
     sources = island if original is None else island.union(original)
     dry = set(land.query(sources,predicate='contains'))
-    if dry-set(land.query(island,predicate='covers')) or len(water.query(island,predicate='contains')):
+    if dry-set(land.query(island,predicate='covers')):
         return
+    marine = water.query(island,predicate='contains')
+    if len(marine):
+        # The port symbol may be just inland on both surveys. Consider
+        # another simplification only to recover a missing approach road.
+        if original is None or len(marine)!=1:
+            return
+        if not gains_approach(island.difference(original),roads):
+            return
+        point = water.geometries[marine[0]]
+        if island.exterior.distance(point)>.00042:
+            return
+        simplified = coastal_sections.harbour_chord(island,point)
+        if simplified is None:
+            # A broader bend may already preserve the port at chart scale.
+            simplified = island.simplify(.001)
+            if simplified.covers(point):
+                return
+        island = simplified
     # The source is generalised to .00015 degrees. Keep that precision
     # beside coastal settlements and surveyed river mouths.
     coastal = land.geometries[land.query(island.exterior,predicate='dwithin',distance=.00015)]
@@ -482,7 +506,8 @@ def refine_coasts(folder, rings, neighbours, protected, links, sites, rivers, ba
             j, = (k for k in hits if k!=i)
             if j>=len(base):
                 continue
-            if not len(land.query(island.difference(original),predicate='contains')):
+            extra = candidate.difference(original)
+            if not len(land.query(extra,predicate='contains')) and not gains_approach(extra,roads):
                 continue
             # Keep the matching island and the shore across the strait
             # together. Neither replacement is safe on its own.
@@ -541,6 +566,53 @@ def extend_outlets(rings, reaches, approaches, revised, fixed):
         river,end = reaches[vertex(tip.coords[0])][0]
         crossing = Point(mouth.x*100000,mouth.y*100000)
         river[end] = pin(rings[i],crossing,fixed)
+
+
+def complete_outlets(coasts, banks, rivers, fixed):
+    """Extend an isolated component only along a single clear approach to sea."""
+    land = STRtree(list(map(polygon,coasts)))
+    edges = STRtree([p.exterior for p in land.geometries])
+    water = STRtree(list(map(polygon,banks)))
+    lines = STRtree([LineString([(x/1e5,y/1e5) for x,y in line]) for line in rivers])
+    graph = connections(lines,.0002)
+    unseen = set(range(len(rivers)))
+    while unseen:
+        component = [unseen.pop()]
+        possible = []
+        drains = False
+        for j in component:
+            line = rivers[j]
+            for k in graph[j] & unseen:
+                unseen.remove(k)
+                component.append(k)
+            for end in (0,-1):
+                key = line[end]
+                tip = Point(key[0]/1e5,key[1]/1e5)
+                if (len(edges.query(tip,predicate='dwithin',distance=.0002)) or
+                    len(water.query(tip,predicate='dwithin',distance=.0002)) or
+                    not len(land.query(tip,predicate='within'))):
+                    drains = True
+                if drains or len(lines.query(tip,predicate='dwithin',distance=.0002))!=1:
+                    continue
+                hits = edges.query(tip,predicate='dwithin',distance=.003)
+                if len(hits)!=1:
+                    continue
+                i, = hits
+                prev = Point(lines.geometries[j].coords[1 if end==0 else -2])
+                mouth = coastal_sections.extension(edges.geometries[i],tip,prev)
+                if mouth is None:
+                    continue
+                tail = LineString([prev,mouth])
+                if tail.difference(land.geometries[i]).length>1e-8:
+                    continue
+                if len(water.query(tail,predicate='intersects')):
+                    continue
+                if any(k!=j for k in lines.query(LineString([tip,mouth]),predicate='intersects')):
+                    continue
+                possible.append((i,line,end,mouth))
+        if not drains and len(possible)==1:
+            i,line,end,mouth = possible[0]
+            line[end] = pin(coasts[i],Point(mouth.x*1e5,mouth.y*1e5),fixed)
 
 
 def outlet(island, other, tip):

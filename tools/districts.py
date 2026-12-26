@@ -1,4 +1,4 @@
-"""Build close-scale detail with GDAL from the GeoNames IN.zip and Natural
+"""Build close-scale detail with pyshp and Shapely from the GeoNames IN.zip and Natural
 Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
@@ -66,16 +66,20 @@ def towns(path):
             selected.append(reviewed_place(geoname_id,town))
     return selected
 def roads(path):
-    from osgeo import ogr
-    ogr.UseExceptions()
-    src=ogr.Open('/vsizip/'+str(Path(path).resolve())+'/ne_10m_roads.shp')
-    layer=src.GetLayer()
-    layer.SetSpatialFilterRect(66,5,99,37)
-    for f in layer:
-        g=f.GetGeometryRef().Simplify(.0006)
-        if f['type']=='Track' or g.GetPointCount()<2:continue
-        yield [0 if f['type']=='Major Highway' else 1 if f['type']=='Road' else 2,
-               [round(a,4) for xy in g.GetPoints() for a in xy[:2]]]
+    import shapefile
+    from shapely import LineString
+    from roads import connected_ranks
+    lines,ranks = [],[]
+    with shapefile.Reader(str(path)) as src:
+        for feature in src.iterShapeRecords(bbox=(66,5,99,37)):
+            kind = feature.record['type']
+            if kind=='Track' or len(feature.shape.parts)!=1:
+                continue
+            line = LineString(feature.shape.points).simplify(.0006,preserve_topology=False)
+            lines.append(LineString([(round(x,4),round(y,4)) for x,y in line.coords]))
+            ranks.append(0 if kind=='Major Highway' else 1 if kind=='Road' else 2)
+    for rank,line in zip(connected_ranks(lines,ranks),lines):
+        yield [rank,[v for point in line.coords for v in point]]
 
 if __name__ == '__main__':
     target=out/'districts.tmp'

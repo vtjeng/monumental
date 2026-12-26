@@ -1,14 +1,16 @@
 """Run /usr/bin/python3 tools/linework.py /path/to/extracted/ne_10m from the
-checkout. Requires GDAL, pyshp, Shapely 2.1 and node. Preserve the atlas's selected features, ranks
+checkout. Requires pyshp, Shapely 2.1 and node. Preserve the atlas's selected features, ranks
 and clipping, recovering intermediate vertices from Natural Earth 1:10m.
 """
 import base64, collections, json, math, re, subprocess, sys
 from bisect import bisect_left
 from pathlib import Path
-from osgeo import ogr
+import shapefile
 import survey
+import roads
+import water_edges
+from shapely import LineString
 
-ogr.UseExceptions()
 root = Path(sys.argv[1])
 india = Path('india')
 source = '\n'.join((india/name).read_text() for name in ('geography.js','network.js','waterways.js'))
@@ -19,11 +21,9 @@ def vertex(x,y):
     return round(x*1000),round(y*1000)
 
 def rings(g):
-    if g.GetGeometryCount():
-        for child in g:
-            yield from rings(child)
-    else:
-        yield [vertex(x,y) for x,y,*_ in g.GetPoints()]
+    cuts = list(g.parts)+[len(g.points)]
+    for start,end in zip(cuts,cuts[1:]):
+        yield [vertex(x,y) for x,y in g.points[start:end]]
 
 def read(d):
     if isinstance(d, dict):
@@ -73,14 +73,12 @@ def expand(d, files, tolerance):
     index = collections.defaultdict(list)
     wanted = {p for line in lines(d) for p in line if 60000<p[0]<104000 and 2000<p[1]<42000}
     for name in files:
-        db = ogr.Open(str(root/('ne_10m_'+name+'.shp')))
-        layer = db.GetLayer()
-        layer.SetSpatialFilterRect(60,2,104,42)
-        for f in layer:
-            for pts in rings(f.GetGeometryRef()):
-                for j,p in enumerate(pts):
-                    if p in wanted:
-                        index[p].append((pts,j,name))
+        with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
+            for shape in src.iterShapes(bbox=(60,2,104,42)):
+                for pts in rings(shape):
+                    for j,p in enumerate(pts):
+                        if p in wanted:
+                            index[p].append((pts,j,name))
     coast_edges = {frozenset((a,b)) for line in d.get('coast',[]) for a,b in zip(line,line[1:])}
     def arc(a,b):
         x,y = a
@@ -298,13 +296,12 @@ def river_timing(layers, waterways):
     # course through lake centre lines and changes of name.
     fine = layers[-1]
     by_point = {p:set() for line in fine for p in line}
-    db = ogr.Open(str(root/'ne_10m_rivers_lake_centerlines.shp'))
-    for feature in db.GetLayer():
-        river = feature.GetField('rivernum')
-        for branch in rings(feature.GetGeometryRef()):
-            for p in branch:
-                if p in by_point:
-                    by_point[p].add(river)
+    with shapefile.Reader(str(root/'ne_10m_rivers_lake_centerlines.shp')) as src:
+        for feature in src.iterShapeRecords(fields=['rivernum']):
+            for branch in rings(feature.shape):
+                for p in branch:
+                    if p in by_point:
+                        by_point[p].add(feature.record['rivernum'])
     group = []
     for line in fine:
         hits = collections.Counter(r for p in line for r in by_point[p])
@@ -360,13 +357,26 @@ for keys,files,tol,limit in [
         streams = group['rivers'][2]
         streams.remove([(77223,28694),(77223,28689),(77223,28695),(77223,28694)])
         starts,names = river_timing(group['rivers'],data['waterways'])
+    if 'railPaths' in group:
+        tracks = [(tier,line) for tier,layer in enumerate(group['railPaths']) for line in layer]
+        ranks = roads.connected_ranks([LineString(line) for _,line in tracks],[k for k,_ in tracks])
+        group['railPaths'] = [[line for rank,(_,line) in zip(ranks,tracks) if rank==k]
+                              for k in range(len(group['railPaths']))]
     old = count()
     expand(group,files,tol)
     detailed = count()
     smooth(group,limit)
     if 'lakePath' in group or 'coast' in group:
         survey.plate(root, group)
+    if 'railPaths' in group:
+        routes = [LineString([(x/1000,y/1000) for x,y in line]) for line in lines(group) if len(line)>1]
+    if 'coast' in group:
+        road_data = (india/'districts.js').read_text().split('const roadLines=')[1]
+        for _,p in json.JSONDecoder().raw_decode(road_data)[0]:
+            routes.append(LineString(list(zip(p[::2],p[1::2]))))
+        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv)
     if 'rivers' in group:
+        streams_drawn = list(lines(group))
         junctions = join_rivers(group['rivers'])
     print(keys,old,detailed,count(),flush=True)
     result.update(encode(group, "coast" in keys))

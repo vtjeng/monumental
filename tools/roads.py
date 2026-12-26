@@ -114,6 +114,18 @@ def through_roads(lines, major):
                 i = a if i==b else b
 
 
+def connected_ranks(lines, ranks):
+    """Reveal through links with the routes at both ends, tier by tier."""
+    result = list(ranks)
+    for tier in sorted(set(ranks))[:-1]:
+        visible = [r<=tier for r in result]
+        through_roads(lines,visible)
+        for i,show in enumerate(visible):
+            if show and result[i]>tier:
+                result[i] = tier
+    return result
+
+
 def network(root):
     lines = [LineString(path) for path in PADANG]
     major = [True]*len(lines)

@@ -14,7 +14,8 @@ import shapefile
 from shore import shorelines
 import survey
 import roads
-from river_order import reaches, main_stems, river_links, zoom
+import water_edges
+from river_order import reaches, main_stems, river_links, zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
 
@@ -294,6 +295,18 @@ for (group,index),(source,road) in road_sections.items():
     if refined is not road:
         points = survey.grid(refined)
         out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]
+shown = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
+survey.complete_outlets(out[1],out[6],shown,fixed)
+protected = fixed | set(survey.endpoints(reaches_drawn))
+water_edges.refine_banks(root,out[6],bank_islands,road_lines+drawing,
+                         survey.chart_points(sites)[0],protected,'--cached-alternatives' in sys.argv)
+# Independent rounding of a common mouth can leave the coastal vertex
+# one grid step away. Keep the pen from rounding off that contact.
+near_tips = {(x+dx,y+dy) for x,y in survey.endpoints(shown)
+             for dx in range(-2,3) for dy in range(-2,3) if dx*dx+dy*dy<=4}
+for ring in out[0]+out[1]:
+    fixed.update(near_tips.intersection(ring))
+final_reveals(out,scales)
 pins = junctions(out[2::2]) | mouths
 
 encoded = [encode(group[:counts.get(i)],fixed) for i,group in enumerate(out[:6])]

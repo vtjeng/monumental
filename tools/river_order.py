@@ -352,3 +352,58 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
     surfaces = [(bodies[j][0].exterior, surface_zoom[j]) for j in sorted(shown_banks)]
     surfaces = coastal_reveals(channels, starts, surfaces, coast, major)
     return major, starts, surfaces
+
+
+def connections(lines, tolerance):
+    """Join reaches at endpoints, including branches ending mid-channel."""
+    graph = defaultdict(set)
+    for i,line in enumerate(lines.geometries):
+        for xy in (line.coords[0],line.coords[-1]):
+            for j in lines.query(Point(xy),predicate='dwithin',distance=tolerance):
+                if i!=j:
+                    graph[i].add(j)
+                    graph[j].add(i)
+    return graph
+
+
+def final_reveals(groups, scales):
+    """Advance only the missing links to an outlet on the finished drawing."""
+    # Coastal edits can change the best outlet after initial ranking. Use
+    # the actual contacts here, never an assumed flow direction or a
+    # nearby but disconnected mouth. Coordinates are in chart grid units.
+    shores = STRtree([LineString(r) for r in groups[0]+groups[1]])
+    banks = STRtree([Polygon(r) for r in groups[6]])
+    ids = [(k,j) for k in (2,4) for j,z in enumerate(scales[k]) if z]
+    lines = STRtree([LineString(groups[k][j]) for k,j in ids])
+    graph = connections(lines,20)
+    queue = []
+    for i,line in enumerate(lines.geometries):
+        for xy in (line.coords[0],line.coords[-1]):
+            p = Point(xy)
+            if len(shores.query(p,predicate='dwithin',distance=20)):
+                heappush(queue,(0,0,i,i))
+            for j in banks.query(p,predicate='dwithin',distance=20):
+                heappush(queue,(scales[6][j],0,i,i))
+
+    # Prefer the path that is already visible earliest. Breaking ties by
+    # hops avoids advancing an entire basin for one short missing link.
+    receiver = {}
+    while queue:
+        at,hops,i,parent = heappop(queue)
+        if i in receiver:
+            continue
+        receiver[i] = parent
+        k,j = ids[i]
+        for other in graph[i]:
+            if other not in receiver:
+                heappush(queue,(max(at,abs(scales[k][j])),hops+1,other,i))
+    for i in reversed(receiver):
+        k,j = ids[i]
+        z = abs(scales[k][j])
+        a,b = ids[receiver[i]]
+        if z<abs(scales[a][b]):
+            scales[a][b] = z if scales[a][b]>0 else -z
+        line = lines.geometries[i]
+        for xy in (line.coords[0],line.coords[-1]):
+            for body in banks.query(Point(xy),predicate='dwithin',distance=20):
+                scales[6][body] = min(scales[6][body],z)

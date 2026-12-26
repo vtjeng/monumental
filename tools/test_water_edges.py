@@ -1,0 +1,106 @@
+"""Guard the inferred connections with small, independent drawings."""
+import unittest
+from unittest.mock import patch
+
+from shapely import LineString, Point, Polygon, STRtree, box
+
+import coastal_sections as sections
+import river_order
+import roads
+import survey
+import water_edges
+
+
+class Timing(unittest.TestCase):
+    def test_unbranched_link_and_spur(self):
+        lines = [LineString([(x,0),(x+1,0)]) for x in range(4)]
+        lines.append(LineString([(4,0),(5,0)]))
+        self.assertEqual(roads.connected_ranks(lines,[0,2,2,1,2]),[0,1,1,1,2])
+        lines.append(LineString([(2,0),(2,1)]))
+        self.assertEqual(roads.connected_ranks(lines,[0,2,2,1,2,2]),[0,2,2,1,2,2])
+
+    def test_only_the_missing_reaches_advance(self):
+        # A branch joins mid-channel. The sign selects the drawing pen.
+        parts = {0:[],1:[[(0,0),(0,1000)]],2:[[(0,300),(600,300)]],
+                 4:[[(300,300),(300,500)],[(600,300),(700,400)],[(800,200),(800,500)]],6:[]}
+        scales = {2:[-60],4:[20,70,10],6:[]}
+        river_order.final_reveals(parts,scales)
+        self.assertEqual(scales,{2:[-20],4:[20,70,10],6:[]})
+
+
+class WaterEdges(unittest.TestCase):
+    def test_only_a_single_unambiguous_mouth(self):
+        for end,expected in [(3000,0),(9900,100)]:
+            # If either end might meet the sea, leave both for review.
+            shore = list(box(0,0,10000,10000).exterior.coords)
+            reach = [(100,5000),(end,5000)]
+            survey.complete_outlets([shore],[],[reach],set())
+            self.assertEqual(reach[0][0],expected)
+            self.assertEqual(reach[-1][0],end)
+            if expected==0:
+                self.assertIn(reach[0],shore)
+
+    def test_no_second_outlet_upstream_of_a_junction(self):
+        shore = list(box(0,0,10000,10000).exterior.coords)
+        branch = [(100,5000),(7000,5000)]
+        survey.complete_outlets([shore],[],[branch,[(5000,5000),(5000,0)]],set())
+        self.assertEqual(branch[0],(100,5000))
+
+    def test_port_only_within_drawing_precision(self):
+        shore = Polygon([(0,0),(.01,0),(.01,.01),(.006,.01),(.005,.0104),(.004,.01),(0,.01)])
+        port = Point(.005,.0102)
+        revised = sections.harbour_chord(shore,port)
+        self.assertFalse(revised.covers(port))
+        self.assertTrue(revised.covers(Point(.005,.0099)))
+        self.assertIsNone(sections.harbour_chord(shore,Point(.005,.008)))
+
+    def test_include_the_returning_arm_of_an_inlet(self):
+        # The trace doubles back between the first two crossings.
+        # Stopping at .08 would cut across the second arm.
+        shore = LineString([(0,0),(.12,0)])
+        trace = LineString([(.02,-.01),(.02,.02),(.08,.02),(.08,-.01),
+                            (.06,-.01),(.06,.01),(.04,.01),(.04,-.02),
+                            (.1,-.02),(.1,.01)])
+        for source in (trace,trace.reverse()):
+            a,b,arc = water_edges.whole_inlet(shore,source,.02,.08)
+            self.assertAlmostEqual(a,.02)
+            self.assertAlmostEqual(b,.1)
+            self.assertTrue(arc.intersects(Point(.04,.01)))
+
+    def test_estuary_includes_islands_on_all_three_layers(self):
+        old = list(box(0,0,100,100).exterior.coords)
+        group = {'coast':[old],'india':[old],'states':{'one':[old]}}
+        inlet = LineString([(.02,.1),(.025,.08),(.035,.08),(.04,.1)])
+        island = box(.028,.085,.032,.091)
+        water_edges.splice_plate(group,inlet,[island])
+        for layer in [group['coast'],group['india'],group['states']['one']]:
+            mainland,restored = map(Polygon,layer)
+            self.assertTrue(restored.contains(Point(30,88)))
+            self.assertTrue(mainland.disjoint(restored))
+
+    def test_leave_a_disputed_state_boundary_alone(self):
+        old = list(box(0,0,100,100).exterior.coords)
+        group = {'coast':[old],'india':[old],'states':{'one':[old],'two':[old]}}
+        inlet = LineString([(.02,.1),(.03,.08),(.04,.1)])
+        water_edges.splice_plate(group,inlet,[])
+        self.assertEqual(group['coast'],[old])
+        self.assertEqual(group['india'],[old])
+
+    def test_move_both_banks_and_keep_true_crossings(self):
+        # A road follows the old channel for 2 km. The second survey
+        # places the channel just east of the road.
+        road = LineString([(0,-.01),(0,.01)])
+        original = sections.grid(box(-.001,-.08,.001,.08).exterior)
+        moved = box(.002,-.08,.004,.08)
+        def draw(water,towns=()):
+            rings = [original]
+            with patch.object(survey,'radar_tiles',return_value=[]), \
+                 patch.object(water_edges,'masks',return_value=(box(-1,-1,1,1),water)):
+                water_edges.refine_banks(None,rings,{},[road],STRtree(towns),set(),False)
+            return sections.polygon(rings[0])
+        revised = draw(moved)
+        self.assertTrue(revised.disjoint(road))
+        self.assertTrue(revised.contains(Point(.003,0)))
+        for other in [Polygon(),sections.polygon(original),moved.union(box(-.004,-.08,-.003,.08))]:
+            self.assertEqual(draw(other),sections.polygon(original))
+        self.assertEqual(draw(moved,[Point(.003,0)]),sections.polygon(original))

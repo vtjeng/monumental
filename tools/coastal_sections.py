@@ -472,6 +472,40 @@ def fit(shore, options, blocked, neighbours, roads=None):
         return form(usable),usable
 
 
+def harbour_chord(island, point):
+    """Keep a port at sea within the chart's existing simplification error."""
+    shore = island.exterior
+    if shore.distance(point)>.00042:
+        return
+    vertices = list(shore.coords)[:-1]
+    # Rotate the ring so the port cannot sit on the indexing seam.
+    k = min(range(len(vertices)),key=lambda i:dist(vertices[i],point.coords[0]))
+    offset = (k-len(vertices)//2)%len(vertices)
+    q = vertices[offset:]+vertices[:offset]
+    k = len(q)//2
+    # Prefer the least displacement between actual surveyed vertices.
+    # Restrict the search to a local bend. A long chord across a bay
+    # could hide a genuine harbour or a neighbouring headland.
+    options = []
+    for i in range(k,-1,-1):
+        if dist(q[i],q[k])>.006:
+            break
+        for j in range(max(k+1,i+2),len(q)):
+            if dist(q[j],q[k])>.006:
+                break
+            chord = LineString([q[i],q[j]])
+            if chord.distance(point)<.00002:
+                continue
+            segment = LineString(q[i:j+1])
+            cost = segment.hausdorff_distance(chord)
+            if cost<=.0015 and Polygon(q[i:j+1]).contains(point):
+                options.append((cost,i,j))
+    for _,i,j in sorted(options):
+        shape = Polygon(q[:i+1]+q[j:])
+        if shape.is_valid and not shape.covers(point):
+            return shape
+
+
 def facing_shore(original, island, surveys, blocked, neighbours, evidence, ties):
     """Open a strait where a generalised shore overlaps a surveyed island."""
     shore = original.exterior

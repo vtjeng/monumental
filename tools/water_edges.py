@@ -1,0 +1,241 @@
+"""Compare route crossings with surveyed coasts, lake margins and riverbanks."""
+from functools import lru_cache
+from itertools import permutations
+from math import dist
+
+from shapely import LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge, node, union_all
+from shapely.ops import substring
+
+import coastal_sections as sections
+import survey
+
+
+@lru_cache(maxsize=32)
+def masks(folder, names):
+    bounds = union_all([survey.tile_bounds(n) for n in names])
+    inland = union_all([survey.tile(folder,n,code) for n in names for code in ('BH080','BH140')])
+    return bounds,inland
+
+
+def spans(line, zone):
+    return list(get_parts(line_merge(line.intersection(zone))))
+
+
+def bank_patch(body, source, zone):
+    """Trace both banks together, or one edge of a lake. Reject forks."""
+    shore = body.exterior
+    old = spans(shore,zone)
+    new = spans(source.boundary,zone)
+    if len(old)!=len(new) or len(old) not in (1,2):
+        return
+    # Same side of the water at both ends. The survey can run in either
+    # direction. Never match one bank to the opposite bank across a bend.
+    options = []
+    for order in permutations(new):
+        parts = []
+        error = 0
+        for before,after in zip(old,order):
+            a,b = before.coords[0],before.coords[-1]
+            if dist(a,after.coords[-1])<dist(a,after.coords[0]):
+                after = after.reverse()
+            gap = max(dist(a,after.coords[0]),dist(b,after.coords[-1]))
+            if gap>.006 or after.hausdorff_distance(before)>.01:
+                break
+            error += gap**2
+            u,v = shore.project(Point(a)),shore.project(Point(b))
+            if v<u:
+                v += shore.length
+            if abs(v-u-before.length)>.00001 or min(before.length,after.length)<.005:
+                break
+            parts.append((u,v,transition(before,after)))
+        if len(parts)==len(old):
+            options.append((error,parts))
+    for _,parts in sorted(options,key=lambda option:option[0]):
+        coords = sections.join(shore,parts)
+        if coords and Polygon(coords).is_valid:
+            return coords
+
+
+def transition(before,after):
+    # Fade the offset between surveys over the approaches. Never draw
+    # the straight edge of a survey tile or a clipping window.
+    start,end = before.coords[0],before.coords[-1]
+    pts = [start]
+    for p in list(after.simplify(.00015).segmentize(after.length/6).coords)[1:-1]:
+        t = after.project(Point(p))/after.length
+        f = min(1,5*t,5*(1-t))
+        old = before.interpolate(t,normalized=True).coords[0]
+        pts.append(tuple(x*f+y*(1-f) for x,y in zip(p,old)))
+    return LineString([*pts,end])
+
+
+def refine_banks(folder, rings, islands, routes, land, protected, cached):
+    """Compare each long overwater route with a second survey of the water."""
+    roads = STRtree(routes)
+    missing = set()
+    for i,ring in enumerate(rings):
+        holes = [[(x/1e5,-y/1e5) for x,y in zip(h[::2],h[1::2])] for h in islands.get(i,[])]
+        body = Polygon(sections.polygon(ring).exterior,holes)
+        if not body.is_valid:
+            continue
+        links = roads.geometries[roads.query(body,predicate='intersects')]
+        gaps = [p for road in links for p in get_parts(road.intersection(body)) if p.length>.009]
+        pins = protected.intersection(ring)
+        for gap in sorted(gaps,key=lambda p:-p.length):
+            if gap.intersection(body).length<.009:
+                continue
+            names = tuple(survey.radar_tiles(folder,[gap],False))
+            if cached and any(not (folder/(name+'.zip')).exists() for name in names):
+                missing.update(name for name in names if not (folder/(name+'.zip')).exists())
+                continue
+            bounds,water = masks(folder,names)
+            if water.is_empty or water.intersects(gap):
+                continue
+            # Compare different lengths of approach. A good match at
+            # the road can still displace a bend farther downstream.
+            best = None
+            gain = 0
+            for margin in range(4,21):
+                zone = gap.buffer(margin/1000)
+                if not bounds.contains(zone):
+                    continue
+                coords = bank_patch(body,water,zone)
+                if not coords:
+                    continue
+                revised = list(map(sections.vertex,coords))
+                if not pins.issubset(revised):
+                    continue
+                candidate = Polygon(sections.polygon(revised).exterior,holes)
+                if not candidate.is_valid or candidate.intersection(gap).length>.0005:
+                    continue
+                added = candidate.difference(body)
+                if len(land.query(added,predicate='intersects')):
+                    continue
+                removed = body.difference(candidate)
+                if any(r.intersection(added).length-r.intersection(removed).length>.0005 for r in
+                       roads.geometries[roads.query(added,predicate='intersects')]):
+                    continue
+                # The new water must agree more closely with actual mapped
+                # water, including the opposite bank of a displaced channel.
+                if candidate.intersection(zone).symmetric_difference(water.intersection(zone)).area >= \
+                        body.intersection(zone).symmetric_difference(water.intersection(zone)).area:
+                    continue
+                # Count the improvement along the whole route, excluding
+                # lengths which the survey also places in water.
+                saved = dry_length(removed,water,roads)-dry_length(added,water,roads)
+                if saved>gain:
+                    best = revised,candidate
+                    gain = saved
+            if best:
+                rings[i],body = best
+    if missing:
+        print('Skipping uncached bank tiles:',*sorted(missing))
+
+
+def dry_length(change, water, roads):
+    dry = change.difference(water)
+    return sum(r.intersection(dry).length for r in
+               roads.geometries[roads.query(dry,predicate='intersects')])
+
+
+def whole_inlet(shore,trace,a,b):
+    # Crossing one bank several times is common in estuaries. Find
+    # adjacent ties on either side that enclose the same arms on both
+    # outlines, including any channel doubling back between the ties.
+    window = substring(shore,max(a-.2,0),min(b+.2,shore.length))
+    ties = sorted((shore.project(p),trace.project(p)) for p in get_parts(window.intersection(trace))
+                  if p.geom_type=='Point')
+    for i in reversed(range(len(ties))):
+        u,x = ties[i]
+        if u>a+1e-7:
+            continue
+        for j in range(i+1,len(ties)):
+            v,y = ties[j]
+            if v<b-1e-7:
+                continue
+            if abs(y-x)>4*(v-u) or abs(y-x)<(v-u)/3:
+                continue
+            lo,hi = sorted((x,y))
+            if all((lo<=z<=hi)==(u<=w<=v) for w,z in ties):
+                return u,v,substring(trace,x,y)
+
+
+def plate_shores(folder, group, routes, rivers, cached):
+    """Keep the land mask, national border and state washes on the same shore."""
+    def degrees(ring):
+        return [(x/1000,y/1000) for x,y in ring]
+
+    islands = [Polygon(degrees(r)) for r in group['india']]
+    home = STRtree([p if p.is_valid else p.buffer(0) for p in islands])
+    sea = STRtree([LineString(degrees(r)) for r in group['coast'] if len(r)>1])
+    gaps = []
+    for route in routes:
+        for i in home.query(route,predicate='intersects'):
+            gap = route.difference(home.geometries[i])
+            gaps.extend(p for p in get_parts(gap) if .009<p.length<.25 and
+                        len(sea.query(p,predicate='dwithin',distance=.001)))
+    names = survey.radar_tiles(folder,[p.buffer(.02) for p in gaps],cached)
+    if not names:
+        return
+    _,water = masks(folder,tuple(names))
+    mask = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(water)
+    edges = survey.shore_parts(mask,names)
+    targets = STRtree([p for p in gaps if mask.covers(p)])
+    tips = STRtree([Point(p) for r in rivers for p in degrees([r[0],r[-1]])])
+    roads = STRtree(routes)
+    for ring in list(group['india']):
+        shore = LineString(degrees(ring))
+        if not len(targets.query(shore,predicate='dwithin',distance=.001)):
+            continue
+        for a,b,trace in sections.stretches(shore,edges):
+            if b>shore.length:
+                continue
+            old = substring(shore,a,b)
+            area = Polygon([*trace.coords,*list(old.coords)[-2:0:-1]])
+            if not area.is_valid or not survey.gains_approach(area,targets):
+                continue
+            source = edges.geometries[edges.nearest(trace.interpolate(.5,normalized=True))]
+            inlet = whole_inlet(shore,source,a,b)
+            if not inlet:
+                continue
+            u,v,arc = inlet
+            old = substring(shore,u,v)
+            new = arc.simplify(.00042)
+            if not new.is_simple or new.length>1.6:
+                continue
+            # Only the changed parts of the estuary need checking.
+            delta = Polygon([*new.coords,*list(old.coords)[-2:0:-1]])
+            edits = build_area(node(delta.boundary))
+            if len(tips.query(edits,predicate='dwithin',distance=.001)):
+                continue
+            # A railway across a real channel can gain a short bridge.
+            # Require a net improvement on every affected route.
+            removed = edits.difference(mask)
+            added = edits.intersection(mask)
+            if any(r.intersection(removed).length-r.intersection(added).length>.0005 for r in
+                   roads.geometries[roads.query(removed,predicate='intersects')]):
+                continue
+            # An inlet can cut through the old mainland and leave
+            # islands between its arms. Keep the enclosed land too.
+            islands = [p for p in get_parts(mask) if p.area>.000001 and edits.contains(p)
+                       and len(home.query(p,predicate='within'))==1]
+            splice_plate(group,new,islands)
+
+
+def splice_plate(group,new,islands):
+    def coords(path):
+        return [(round(x*10000)/10,round(y*10000)/10) for x,y in path.coords]
+
+    line = LineString(coords(new))
+    # All three outlines must agree on both ties.
+    x,y = Point(line.coords[0]),Point(line.coords[-1])
+
+    def matches(r):
+        path = LineString(r)
+        return max(path.distance(x),path.distance(y))<.2
+
+    states = [state for state in group['states'].values() if any(matches(r) for r in state)]
+    if len(states)==1 and any(matches(r) for r in group['coast']):
+        for layer in (group['coast'],group['india'],states[0]):
+            survey.splice(layer,line,1000)
+            layer.extend(coords(p.exterior.simplify(.00015)) for p in islands)
