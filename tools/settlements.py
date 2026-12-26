@@ -1,4 +1,6 @@
 """Check village samples and apply reviewed GeoNames positions."""
+import re
+
 from shapely import Point, STRtree, get_parts, set_precision, union_all
 
 from global_water import occurrence
@@ -91,12 +93,21 @@ def nearby(folder, conflicts):
         yield tags.get('name'),round(node['lon'],4),round(node['lat'],4)
 
 
+def compact_name(label):
+    return ''.join((label or '').casefold().split())
+
+
+def indonesian_names(label):
+    # Check the full spelling too. An administrative prefix in one
+    # record may be written as part of the name in another.
+    stem = re.sub(r'^(kota|desa|kelurahan) | (city|kota)$', '', label.casefold())
+    return {compact_name(label),compact_name(stem)}
+
+
 def replacement(town, candidates, regional):
     name,x,y = town
-    def key(label):
-        return ''.join((label or '').casefold().split())
     def matches(rows):
-        return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and key(other)==key(name)}
+        return {(u,v) for other,u,v in rows if max(abs(u-x),abs(v-y))<.08 and compact_name(other)==compact_name(name)}
 
     local,official = matches(candidates),matches(regional)
     # A cluster of survey markers can describe one village. Use the

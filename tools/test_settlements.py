@@ -14,6 +14,15 @@ class VillagePositions(unittest.TestCase):
         self.history = record.start()
         self.addCleanup(record.stop)
 
+    def test_compare_full_place_names_as_well_as_local_stems(self):
+        # A prefix can also be part of the same name written as one word.
+        def matches(a,b):
+            return bool(settlements.indonesian_names(a) & settlements.indonesian_names(b))
+        self.assertTrue(matches('Kota Baru','Kotabaru'))
+        self.assertTrue(matches('Desa Baru','Baru'))
+        self.assertFalse(matches('Kota Baru','Kota Baru Timur'))
+        self.assertFalse(matches('Bād','Bad'))
+
     def test_discover_unnamed_lakes_across_tile_edges(self):
         # No lake gazetteer entry. The position falls exactly on the seam.
         lake = box(.95,.1,1.05,.5)

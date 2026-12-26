@@ -12,7 +12,7 @@ import json, math, re, sys, unicodedata
 from pathlib import Path
 from zipfile import ZipFile
 import big_coast
-from settlements import check_positions, village_population, reviewed_place
+from settlements import check_positions, indonesian_names, village_population, reviewed_place
 
 LOCAL_GAP = 1.18
 # These records in the Indonesia dump plot in Malaysia or Timor-Leste.
@@ -63,11 +63,11 @@ def sample(candidates, existing):
     grid = defaultdict(list)
     def add(row, gap):
         name,x,y = row[:3]
-        stem = re.sub(r'^(kota|desa|kelurahan) | (city|kota)$', '', name.lower()).replace(' ','')
+        names = indonesian_names(name)
         for u,v,other in around(grid,x,y):
-            if 111*math.hypot(x-u,y-v) < (max(18,gap) if other == stem else gap):
+            if 111*math.hypot(x-u,y-v) < (max(18,gap) if names & other else gap):
                 return False
-        grid[key(x,y)].append((x,y,stem))
+        grid[key(x,y)].append((x,y,names))
         return True
     for row in existing:
         add(row,0)
