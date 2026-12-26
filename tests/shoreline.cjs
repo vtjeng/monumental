@@ -4,9 +4,10 @@ const read=name=>fs.readFileSync('indonesia/'+name+'.js','utf8');
 let pathCount=0;
 class Path {
  constructor(base){pathCount++;this.base=base;this.points=[];this.bends=0}
- moveTo(x,y){this.points.push(x,y)}
+ moveTo(x,y){(this.moves??=new Set()).add(this.points.length);this.points.push(x,y)}
  lineTo(x,y){this.points.push(x,y)}
  quadraticCurveTo(x,y,u,v){this.bends++;this.points.push(u,v)}
+ addPath(p){(this.parts??=[]).push(p)}
  closePath(){}
  arc(){}
 }
@@ -39,11 +40,20 @@ for(const line of coast){
  // shore at both ends of a chunk, including around small islands.
  const ink=strokeLayers(line,256);
  for(const {path} of ink.ribbons){
-  const q=path.points;
-  for(const [index,v] of [[q.length/2,brush[0]],[q.length-2,brush.at(-1)]]){
-   const x=q[index]-v.ox,y=q[index+1]-v.oy;
-   assert(x*v.u+y*v.v>=-1e-12&&Math.hypot(x,y)*256<1.71,'brush left the shoreline')
+  const parts=path.parts||[path];
+  let first=0,n=0;
+  for(let i=1;i<=brush.length;i++){
+   if(i<brush.length&&!line.openings?.has(i))continue;
+   if(i>first+1){
+    const q=parts[n++].points;
+    for(const [index,v] of [[q.length/2,brush[first]],[q.length-2,brush[i-1]]]){
+     const x=q[index]-v.ox,y=q[index+1]-v.oy;
+     assert(x*v.u+y*v.v>=-1e-12&&Math.hypot(x,y)*256<1.71,'brush left the shoreline')
+    }
+   }
+   first=i
   }
+  assert.equal(n,parts.length,'wash bridges a river mouth')
  }
  curves+=p.bends;
  for(let i=1;i<brush.length;i++){
@@ -299,6 +309,59 @@ for(const {p:{points:q},start} of paths[6]){
   u.bank=true
  }
 }
+// A shared edge closes the water fill, but neither bank nor coast should
+// draw a bar across it. Discover the edges from the full survey paths.
+function edgeKey(q,i){
+ const a=q[i-2]+','+q[i-1],b=q[i]+','+q[i+1];
+ return a<b?a+' '+b:b+' '+a
+}
+const banksByEdge=new Map(),mouthEdges=new Map();
+for(const bank of paths[6]){
+ const q=bank.p.points;
+ for(let i=2;i<q.length;i+=2)banksByEdge.set(edgeKey(q,i),bank)
+}
+for(const line of coast){
+ const q=line.p.points;
+ for(let i=2;i<q.length;i+=2){
+  const key=edgeKey(q,i),bank=banksByEdge.get(key);
+  if(bank)mouthEdges.set(key,{line,bank})
+ }
+}
+assert(mouthEdges.size,'no shared mouths to check');
+const openingLines=[...new Set([...mouthEdges.values()].map(m=>m.line))];
+const openingBanks=[...new Set([...mouthEdges.values()].map(m=>m.bank))];
+const bars=new Map(),fills=new Set(),fullInk=new Set();
+function edges(path,record){
+ for(let p=path;p;p=p.base){
+  for(let i=2;i<p.points.length;i+=2)if(!p.moves?.has(i))record(edgeKey(p.points,i))
+ }
+}
+const openMap=painter({
+ save(){},restore(){},translate(){},scale(){},beginPath(){},moveTo(){},arc(){},
+ createRadialGradient(){return {addColorStop(){}}},
+ fill(path,rule){if(rule==='evenodd')fills.add(path.base||path)},
+ stroke(path){
+  edges(path,key=>{
+   if(mouthEdges.has(key))bars.set(key,(bars.get(key)||0)+this.globalAlpha);
+   else if(frame.s===chartLimit)fullInk.add(key)
+  })
+ }
+},[[],openingLines,[],[],[],[],openingBanks]);
+const frame={x:0,y:0,mx:0,my:0,left:-Infinity,right:Infinity,top:-Infinity,bottom:Infinity};
+for(const s of [8,32,64,128,256,chartLimit,64]){
+ bars.clear();fills.clear();
+ openMap(Object.assign(frame,{s}));
+ for(const [key,{bank}] of mouthEdges){
+  const t=Math.max(0,Math.min(1,(s/bank.start-1)/1.06));
+  assert.equal(fills.has(bank.p),t>0,'lost the closed water fill');
+  assert(Math.abs((bars.get(key)||0)-(1-t*t*(3-2*t)))<1e-8,'wrong ink across '+key+' at '+s)
+ }
+}
+for(const line of [...openingLines,...openingBanks]){
+ edges(atScale(line,chartLimit).p,key=>assert(mouthEdges.has(key)||fullInk.has(key),'lost bank or island at '+key))
+}
+console.log(mouthEdges.size+' shared edges across '+openingBanks.length+' water polygons');
+
 // A half-kilometre tolerance accounts for independent shoreline surveys.
 function reachesSea({x,y}){
  return coast.some(({l,r,t,b,samples:q})=>{

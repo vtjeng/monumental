@@ -126,7 +126,17 @@ function brushPass(x,y,nx,ny,reach,ribbons,inside){
 // Sample the shared survey path once. Only its position and direction
 // are common to the pen and the brush.
 function strokeLayers(line,unit,pen=shorePen){
- const coast=!!line.brush,brush=line.brush||line.trace();
+ const coast=!!line.brush;
+ if(!line.openings)return strokeRun(line.brush||line.trace(),coast,unit,pen);
+ const merged=strokeRun([],coast,unit,pen);
+ for(const brush of openWater(line).runs){
+  const {edge,ribbons}=strokeRun(brush,coast,unit,pen);
+  if(edge)merged.edge.addPath(edge);
+  ribbons.forEach((r,i)=>merged.ribbons[i].path.addPath(r.path))
+ }
+ return merged
+}
+function strokeRun(brush,coast,unit,pen){
  const bands=!pen.green||!pen.spread?[]:unit<64?pen.fine:unit<512?pen.medium:pen.full;
  const ribbons=bands.map(([width,density])=>({path:new Path2D(),width,density}));
  const edge=unit>=128?new Path2D():null;
@@ -212,6 +222,24 @@ function penEdge(ctx,{edge},alpha,pen=shorePen){
  if(!edge)return;
  ctx.globalAlpha=alpha*pen.opacity;ctx.fillStyle=pen.edge;ctx.fill(edge);ctx.globalAlpha=1
 }
+// Fade the river tint into the paper within one mouth width. A circle
+// encloses even a crooked opening without running a gradient through
+// unrelated bends upstream. Keep the tint on lagoons and wide deltas
+// where one such circle would cover most of the water.
+const bankTint='#4e888452';
+function estuaryWash(ctx,line){
+ const points=openWater(line).rim;
+ if(!points)return bankTint;
+ const xs=points.map(v=>v.x),ys=points.map(v=>v.y);
+ const x=(Math.min(...xs)+Math.max(...xs))/2,y=(Math.min(...ys)+Math.max(...ys))/2;
+ const r=Math.max(...points.map(v=>Math.hypot(v.x-x,v.y-y)));
+ // Keep the radius of the wash below a quarter of the channel's span.
+ if(3*r>=Math.hypot(line.r-line.l,line.b-line.t)/4)return bankTint;
+ const tint=ctx.createRadialGradient(x,y,r,x,y,3*r);
+ tint.addColorStop(0,'#4e888400');tint.addColorStop(1,bankTint);
+ return tint
+}
+
 // Even when two layers of pigment crossfade, draw the coastline once.
 function inkCoast(ctx,path,s,accent,pen=shorePen){
  ctx.strokeStyle=pen.ink;
@@ -219,11 +247,11 @@ function inkCoast(ctx,path,s,accent,pen=shorePen){
 }
 // A speck belongs to one point on the full curve, regardless of which
 // approximation is used for the wash. Store its offset in CSS pixels.
-function shoreMarks(brush){
+function shoreMarks(brush,openings){
  const marks=[];
  for(let i=1;i<brush.length;i++){
   const {x,y,ix,iy,ox,oy,u,v,dot,radius}=brush[i];
-  if(dot>=.27)continue;
+  if(dot>=.27||openings?.has(i))continue;
   const prev=brush[i-1],length=Math.hypot(x-prev.x,y-prev.y);
   marks.push({x:(ix+2*x+ox)/4,y:(iy+2*y+oy)/4,dx:1.8*u,dy:1.8*v,radius,start:5*dot/length})
  }

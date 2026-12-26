@@ -71,7 +71,7 @@ function paintLand(p,ctx=c){
    const opacity=a.start?reveal(s,a.start,1.06):base;
    if(!opacity)continue;
    const pen=linePen(group,a.start);
-   const {p:path}=atScale(a,scale);
+   const level=atScale(a,scale),path=level.p;
    // Finish both levels of the wash before applying the darker edge.
    let first,second;
    for(const layer of p.washes){
@@ -93,8 +93,10 @@ function paintLand(p,ctx=c){
     ctx.strokeStyle='#fff8ea';ctx.lineWidth=(group===3?1:.68)/s;ctx.stroke(path);continue
    }
    if(group===6){
-    ctx.fillStyle='#4e888452';ctx.fill(path,'evenodd');
-    ctx.strokeStyle='#32676398';ctx.lineWidth=.72/s;ctx.stroke(path);continue
+    ctx.fillStyle=level.outline?(level.tint??=estuaryWash(ctx,a)):bankTint;
+    ctx.fill(path,'evenodd');
+    ctx.strokeStyle='#32676398';ctx.lineWidth=.72/s;
+    ctx.stroke(level.outline||path);continue
    }
    if(group===2||group===4){
     ctx.strokeStyle=group===2?'#346767b8':'#437b798f';
@@ -103,7 +105,12 @@ function paintLand(p,ctx=c){
    }
    if(coast){
     stipple(ctx,a.marks,s);
-    inkCoast(ctx,path,s,accent);
+    const ink=level.openings?openWater(level):level;
+    inkCoast(ctx,ink.p,s,accent);
+    if(ink.mouths)for(const [start,gap] of ink.mouths){
+     ctx.globalAlpha=1-reveal(s,start,1.06);
+     if(ctx.globalAlpha)inkCoast(ctx,gap,s,accent)
+    }
     continue
    }
    if(accent){

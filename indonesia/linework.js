@@ -20,7 +20,7 @@ class DetailLine{
  get p(){return (this.curve??=this.build()).p}
  get samples(){return (this.curve??=this.build()).samples}
 }
-function* readLines(data,group){
+function* readLines(data,group,shores){
  const bytes=atob(data);
  let cursor=0;
  function read(){
@@ -127,6 +127,20 @@ function* readLines(data,group){
     for(let i=start;i<stop;i++)points.push(vertex(i===end?0:i,true));
     return points
    };
+   // Only identical, pinned edges survive at every scale. A single
+   // shared vertex or a nearby shore is not a river opening.
+   if(coast||group===6)for(let i=start+1;i<stop;i++){
+    if(!fixed[i-1]||!fixed[i])continue;
+    const a=coords[2*i-2]+','+coords[2*i-1],b=coords[2*i]+','+coords[2*i+1];
+    const key=a<b?a+' '+b:b+' '+a;
+    if(coast)shores.set(key,{line,i:i-start});
+    else{
+     const shore=shores.get(key);
+     if(!shore)continue;
+     (shore.line.openings??=new Map()).set(shore.i,line.start);
+     (line.openings??=new Map()).set(i-start,line.start)
+    }
+   }
    if(brush)line.marks=shoreMarks(brush);
    if(group<4)line.levels=new Map();
    lines.push(line);
@@ -138,13 +152,46 @@ function* readLines(data,group){
 }
 // Keep islands in the same fill and stroke as their river. The original
 // outer bank remains available for tracing the river network.
-function withIslands(line){
- const p=new Path2D(line.p);
- for(const ring of line.islands){
+function addIslands(p,islands){
+ for(const ring of islands){
   p.moveTo(ring[0]/100000,ring[1]/100000);
   for(let j=2;j<ring.length;j+=2)p.lineTo(ring[j]/100000,ring[j+1]/100000)
  }
- return {p}
+ return p
+}
+
+// Keep the closed survey path for fills and geometry checks. Split only
+// the ink and wash at mouths, leaving the coastal stroke until the river
+// has faded in. Each opening is indexed by its last vertex.
+function openWater(line){
+ if(line.ink)return line.ink;
+ const brush=line.brush||line.trace(),p=new Path2D(),mouths=new Map(),runs=[],rim=[];
+ p.moveTo(brush[0].ox,brush[0].oy);
+ let from=0;
+ for(let i=1;i<brush.length;i++){
+  const v=brush[i],start=line.openings.get(i);
+  if(start===undefined){
+   p.lineTo(v.ix,v.iy);
+   if(v.cut)p.quadraticCurveTo(v.x,v.y,v.ox,v.oy);
+   continue
+  }
+  if(line.brush){
+   if(!mouths.has(start))mouths.set(start,new Path2D());
+   const gap=mouths.get(start),prev=brush[i-1];
+   gap.moveTo(prev.ox,prev.oy);gap.lineTo(v.ix,v.iy)
+  }else rim.push(brush[i-1],v);
+  p.moveTo(v.ox,v.oy);
+  if(i>from+1)runs.push(brush.slice(from,i));
+  from=i
+ }
+ if(brush.length>from+1)runs.push(brush.slice(from));
+ if(line.islands)addIslands(p,line.islands);
+ // A ring can start halfway across its mouth. Count breaks cyclically.
+ let outlets=0;
+ if(!line.brush)for(const i of line.openings.keys()){
+  if(!line.openings.has(i===1?brush.length-1:i-1))outlets++
+ }
+ return line.ink={p,mouths,runs,rim:outlets===1?rim:null}
 }
 
 function lineSplit(pts,a,b,worst){
@@ -162,17 +209,22 @@ function lineSplit(pts,a,b,worst){
 // per quadratic cost at most .002*128/4 = .064 px. Allow another .15 px
 // for replacing almost-collinear runs. Never skip a junction.
 function atScale(line,unit){
- if(line.islands)return line.compound??=withIslands(line);
+ if(line.islands||(!line.brush&&line.openings))return line.compound??={
+  p:line.islands?addIslands(new Path2D(line.p),line.islands):line.p,
+  outline:line.openings?openWater(line).p:null
+ };
  if(unit>128||!line.samples)return line;
  if(line.levels.has(unit))return line.levels.get(unit);
  const pts=line.samples,last=pts.length-3;
  const p=new Path2D(),brush=line.brush?[]:null;
  p.moveTo(pts[0],pts[1]);
+ const openings=line.openings?new Map():null;
  const keep=i=>{
   const x=pts[i],y=pts[i+1];
   if(i)p.lineTo(x,y);
   if(brush){
-   const {u,v}=line.brush[Math.abs(pts[i+2])-1];
+   const id=Math.abs(pts[i+2])-1,{u,v}=line.brush[id];
+   if(openings&&line.openings.has(id))openings.set(brush.length,line.openings.get(id));
    brush.push({x,y,u,v,ox:x,oy:y,ix:x,iy:y})
   }
  };
@@ -185,7 +237,7 @@ function atScale(line,unit){
  for(let i=3;i<=last;i+=3)if(pts[i+2]<0||i===last){
   trace(start,i);start=i
  }
- const reduced={p,brush};
+ const reduced={p,brush,openings};
  line.levels.set(unit,reduced);
  return reduced
 }
@@ -194,10 +246,11 @@ const paths=coasts.map(()=>[]);
 // Allow the reader to respond even partway through a long coastline.
 // Keep survey order across groups since a river can change pens.
 async function prepareLines(){
+ const shores=new Map();
  const budget=typeof document==='undefined'?Infinity:8;
  let deadline=performance.now()+budget;
  for(const [group,data] of coasts.entries()){
-  const decoder=readLines(data,group);
+  const decoder=readLines(data,group,shores);
   while(!decoder.next().done){
    if(performance.now()<deadline)continue;
    // A normal-priority task also gives timers and painting a turn
@@ -206,5 +259,7 @@ async function prepareLines(){
    deadline=performance.now()+budget
   }
  }
+ shores.clear();
+ for(const line of paths[1])if(line.openings)line.marks=shoreMarks(line.brush,line.openings)
 }
 const linesReady=prepareLines();
