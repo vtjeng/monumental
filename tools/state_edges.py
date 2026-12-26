@@ -1,10 +1,12 @@
 """Compare detached state territories with the Survey of India, in millidegrees."""
+from math import dist
 import subprocess
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from shapely import LineString, Point, Polygon, STRtree, line_merge, set_precision, union_all
+from shapely import LineString, Point, Polygon, STRtree, line_merge, set_precision, transform, union_all
 
+import inlets
 import survey
 
 
@@ -54,8 +56,13 @@ def coastal_district(group, host, region, pieces, routes):
     waterline = line_merge(district.boundary.difference(region))
     if not isinstance(waterline,LineString) or waterline.is_empty or waterline.is_closed:
         return
-    coast = host.exterior
-    start,end = Point(waterline.coords[0]),Point(waterline.coords[-1])
+    # A polygon union can put the ring start halfway along the district.
+    # Cut the ring well away from the waterfront before projecting.
+    coords = list(host.exterior.coords)[:-1]
+    first = waterline.coords[0]
+    k = max(range(len(coords)),key=lambda i:dist(coords[i],first))
+    coast = LineString(coords[k:]+coords[:k+1])
+    start,end = Point(first),Point(waterline.coords[-1])
     u,v = coast.project(start),coast.project(end)
     if u>v:
         u,v,waterline = v,u,waterline.reverse()
@@ -92,10 +99,31 @@ def coastal_district(group, host, region, pieces, routes):
         return
     rest = new.difference(district)
     if isinstance(rest,Polygon) and rest.is_valid:
-        return layers[0],layers[1],[list(h.coords) for h in (rest.exterior,*rest.interiors)]
+        return layers[0],layers[1],[list(h.coords) for h in (rest.exterior,*rest.interiors)],new
 
 
-def reconcile(group, reference, routes):
+def candidates(parts, reference):
+    missing = list(displaced(parts,reference))
+    if len(missing)==1:
+        yield missing[0],None
+    # Match a severely truncated district in both directions. A state
+    # survey may group several coastal islands under a single outline.
+    index = STRtree(reference)
+    drawn = STRtree(parts)
+    for i,part in enumerate(parts):
+        if part.area<=40 or not part.is_valid:
+            continue
+        ids = index.query(part,predicate='intersects')
+        if len(ids)!=1:
+            continue
+        district = reference[ids[0]]
+        if (district.is_valid and district.area>2*part.area
+                and len(drawn.query(district,predicate='intersects'))==1
+                and district.intersection(part).area>part.area/2):
+            yield i,district
+
+
+def reconcile(folder, group, reference, routes):
     """Move an isolated district only with agreement on its sole neighbour."""
     states = group['states']
     if missing:=states.keys()-reference.keys():
@@ -105,10 +133,10 @@ def reconcile(group, reference, routes):
         if len(rings)<2:
             continue
         parts = [Polygon(r) if len(r)>=4 else Polygon() for r in rings]
-        missing = list(displaced(parts,reference[name]))
-        if len(missing)!=1:
+        options = list(candidates(parts,reference[name]))
+        if len(options)!=1:
             continue
-        i, = missing
+        (i,district), = options
         old = parts[i]
         if not old.is_valid:
             continue
@@ -122,17 +150,29 @@ def reconcile(group, reference, routes):
         host = near.union(old)
         if not isinstance(host,Polygon) or host.interiors:
             continue
-        matches = [p for p in reference.get(owner,[]) if p.contains(old.representative_point())
-                   and p.intersection(old).area>.9*old.area]
+        if district is None:
+            matches = [p for p in reference[owner] if p.contains(old.representative_point())
+                       and p.intersection(old).area>.9*old.area]
+            pieces = [set_precision(reference[name][k],.1) for k in displaced(reference[name],parts)
+                      if near.contains(reference[name][k])]
+        else:
+            matches = [p for p in reference[owner] if p.boundary.intersection(district.boundary).length]
+            pieces = [set_precision(district,.1)]
         if len(matches)!=1:
             continue
-        pieces = [set_precision(reference[name][k],.1) for k in displaced(reference[name],parts)
-                  if near.contains(reference[name][k])]
         if not pieces or any(not isinstance(p,Polygon) or p.interiors for p in pieces):
             continue
         plan = coastal_district(group,host,set_precision(matches[0],.1),pieces,paths)
         if plan:
-            group['coast'],group['india'],adjacent = plan
+            coast,india,adjacent,new = plan
+            if district is not None:
+                # A state boundary can include tidal waters. Check both
+                # the land gained and the land lost before adopting it.
+                change = new.symmetric_difference(host)
+                if change.is_empty or not inlets.confirmed(folder,transform(host,lambda p:p/1000),
+                                                          transform(change,lambda p:p/1000)):
+                    continue
+            group['coast'],group['india'] = coast,india
             states[owner][j:j+1] = adjacent
             rings[i:i+1] = [list(p.exterior.coords) for p in pieces]
             print('Reconciled detached territory:',name,'within',owner)

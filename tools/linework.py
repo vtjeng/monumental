@@ -374,7 +374,7 @@ for keys,files,tol,limit in [
         paths = [LineString([(1000*x,1000*y) for x,y in r.coords]) for r in routes]
         paths.extend(LineString(q) for q in streams_drawn if len(q)>1)
         borders = state_edges.boundaries(root)
-        state_edges.reconcile(group,borders,paths)
+        state_edges.reconcile(root,group,borders,paths)
         water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
                                  displaced,borders)
         sites = [Point(x,y) for _,x,y,kind,*_ in data['places']
