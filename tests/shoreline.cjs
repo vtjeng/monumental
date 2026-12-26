@@ -19,7 +19,7 @@ const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('func
 const {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
   '\nreturn {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
-// A fitted sheet needs only borders and coastlines for its label layout.
+// Choosing a label position should not trace inland pen paths.
 // Request the simplified road first, then zoom in and back out.
 assert.equal(pathCount,paths[0].length+coast.length,'traced inland detail during decode');
 const road=paths[3][0],smallRoad=atScale(road,32).p;
@@ -232,6 +232,24 @@ assert.deepEqual(shores(offset,label,16,17),{first:16,last:17});
 assert.deepEqual(shores(offset,label,19,22),{first:Infinity,last:19});
 assert.deepEqual(shores(offset,label,20,30),{first:22,last:30});
 assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
+
+// An inland bank can pass through the preferred town name well after
+// first paint. Choose the clear side at the same scale, but ignore a
+// bank that will only be drawn after the word has cleared it.
+const planTown=new Function('paths','word','chartLimit',fs.readFileSync('shared/zoom.js','utf8')+
+ '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
+ const chartBase=60;
+ const cities=[['Town',0,0]],labels=[],coastalNames=[],peaks=[];
+ const lettering=()=>word,note=()=>null;
+ const plan=planNames({base:chartBase});
+ plan.extend(chartBase);
+ return plan.names[0]`);
+function beside(start){
+ return planTown([[],[],[],[],[],[],[{bank:[-.1,-.01,.1,-.01],start}]],label,chartLimit)
+}
+const early=beside(100),late=beside(2000);
+assert(early.dy>0&&late.dy<0,'town did not choose the clear side of a visible bank');
+assert.equal(early.start,late.start,'town waited for the riverbank to clear');
 
 // Sample the drawn strokes on either side of each Bali confluence.
 // The chart stores negated latitude. Allow .002 degrees for curved bends.

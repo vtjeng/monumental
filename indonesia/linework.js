@@ -75,8 +75,7 @@ function* readLines(data,group,shores){
    // close a chunk with a fictitious chord across the water.
    const stop=Math.min(count,start+stride+1);
    const head=last,brush=coast?[head]:null;
-   // Only the coast and borders participate in name placement. For
-   // everything else, index the bounds now and trace visible lines later.
+   // Index the bounds now and trace inland curves only when visible.
    let l=head.ox,r=head.ox,t=head.oy,b=head.oy;
    for(let i=start+1;i<stop;i++){
     const x=coords[i*2],y=coords[i*2+1];
@@ -112,7 +111,12 @@ function* readLines(data,group,shores){
    // Preserve the shape of a bend even when a shortcut would cross another bank.
    if(group<2)for(const i of shoreDetail[group][line.index]||[])
     line.samples[3*i+2]=-Math.abs(line.samples[3*i+2]);
-   if(group===6)line.islands=bankIslands[line.index];
+   if(group===6){
+    // Let the label planner inspect the banks without tracing every
+    // inland curve or allocating a second set of coordinates.
+    line.bank=coords;
+    line.islands=bankIslands[line.index]
+   }
    line.l=Math.min(l,tail.ox);line.r=Math.max(r,tail.ox);
    line.t=Math.min(t,tail.oy);line.b=Math.max(b,tail.oy);
    if(starts){

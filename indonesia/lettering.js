@@ -31,18 +31,20 @@ function inkStamp(item){
 }
 // Index short runs from the pen paths. Both banks of a shared border
 // matter, as do small islands that a generalised outline might omit.
-function borderIndex(){
- // Each triple is a vertex. Group 16 consecutive segments per run.
+function borderIndex(groups=[paths[0],paths[1]]){
+ // Group 16 consecutive segments per run. Bank vertices are pairs,
+ // while coast samples carry a third value for simplification.
  const grid=new Map();
- for(const group of [paths[0],paths[1]])for(const {samples:p} of group){
-  for(let k=0;k<p.length-3;k+=48){
-   const end=Math.min(k+48,p.length-3);
+ for(const group of groups)for(const line of group){
+  const p=line.bank||line.samples,stride=line.bank?2:3;
+  for(let k=0;k<p.length-stride;k+=16*stride){
+   const end=Math.min(k+16*stride,p.length-stride);
    let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
-   for(let i=k;i<=end;i+=3){
+   for(let i=k;i<=end;i+=stride){
     l=Math.min(l,p[i]);r=Math.max(r,p[i]);
     t=Math.min(t,p[i+1]);b=Math.max(b,p[i+1])
    }
-   const run={l,r,t,b,p,k,end};
+   const run={l,r,t,b,p,k,end,stride,start:line.start||0};
    for(let i=Math.floor(4*l);i<=4*r;i++)for(let j=Math.floor(4*t);j<=4*b;j++){
     const key=i*1024+j;
     if(!grid.has(key))grid.set(key,[]);
@@ -52,11 +54,10 @@ function borderIndex(){
  }
  return grid
 }
-let borders,borderPass=0;
+let borders,banks,borderPass=0;
 // A fixed word can cross several islands with clear water in between.
 // Keep the individual scale intervals so a later fit may start in a gap.
-function borderContacts(b,word,start,end){
- borders??=borderIndex();
+function borderContacts(b,word,start,end,grid=borders??=borderIndex()){
  const id=++borderPass;
  const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
  const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+1.5,h=word.height+1.5;
@@ -77,16 +78,16 @@ function borderContacts(b,word,start,end){
   return lo<hi
  }
  for(let i=Math.floor(4*left);i<=4*right;i++)for(let j=Math.floor(4*top);j<=4*bottom;j++){
-  const runs=borders.get(i*1024+j);
+  const runs=grid.get(i*1024+j);
   if(!runs)continue;
   for(const run of runs){
    if(run.visit===id||run.r<left||run.l>right||run.t>bottom||run.b<top)continue;
    run.visit=id;
-   const {p,k,end:stop}=run;
+   const {p,k,end:stop,stride}=run;
    let u=(p[k]-x)*cos+(p[k+1]-y)*sin,v=(p[k+1]-y)*cos-(p[k]-x)*sin;
-   for(let n=k+3;n<=stop;n+=3){
+   for(let n=k+stride;n<=stop;n+=stride){
     const r=(p[n]-x)*cos+(p[n+1]-y)*sin,t=(p[n+1]-y)*cos-(p[n]-x)*sin;
-    lo=start;hi=end;
+    lo=Math.max(start,run.start);hi=end;
     if(overlaps(Math.min(u,r),Math.max(u,r),cx-a,cx+a)&&
        overlaps(Math.min(v,t),Math.max(v,t),cy-h,cy+h)){
      const nx=t-v,ny=u-r,d=u*nx+v*ny,m=cx*nx+cy*ny,pad=Math.abs(nx)*a+Math.abs(ny)*h;
@@ -142,10 +143,10 @@ function planNames(p){
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
  function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,feature=null,region=false}={}){
-  let score=Infinity,start,choice;
+  let score=Infinity,bankEnd=Infinity,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
-   if(s>=Math.min(score,end))continue;
+   if(s>score||s>=end)continue;
    const {first,last}=borderClearance(b,word,s,end);
    let cost=last,show=last;
    if(region){
@@ -161,10 +162,17 @@ function planNames(p){
     cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
     show=s
    }
-   if(show<=nameFade.lastStart&&cost<score){
-    choice=b;start=show;score=cost;
-    if(cost===at)break
+   if(show>nameFade.lastStart||cost>score)continue;
+   // Break ties between equally early town labels in favour of the side
+   // that clears the water first. Never wait for a bank to clear.
+   let wetUntil=0;
+   if(dot&&!feature){
+    const hits=borderContacts(b,word,show,end,banks??=borderIndex([paths[6]]));
+    for(let i=1;i<hits.length;i+=2)wetUntil=Math.max(wetUntil,hits[i])
    }
+   if(cost===score&&wetUntil>=bankEnd)continue;
+   choice=b;start=show;score=cost;bankEnd=wetUntil;
+   if(cost===at&&!wetUntil)break
   }
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);
