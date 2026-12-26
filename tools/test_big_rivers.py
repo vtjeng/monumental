@@ -75,6 +75,24 @@ class RiverSurvey(unittest.TestCase):
             self.assertEqual(path.coords[-1],(.51,0))
         self.assertIsNone(self.match(bend,rival))
 
+    def test_find_the_approach_between_two_displaced_bends(self):
+        # Only the middle five kilometres align. Moving the comparison
+        # upstream by another bend would miss the common approach.
+        line = LineString([(.5,.12),(.5,.005)])
+        way = LineString([(.52,.11),(.5,.068),(.5,.018),(.508,0)])
+        sea = STRtree([self.shore])
+        course = big_rivers.match(line,STRtree([way]),sea,self.empty,offshore=True)
+        self.assertIsNotNone(course)
+        self.assertEqual(course[1].coords[-1],(.508,0))
+        # Two genuine outlets sharing that approach remain ambiguous.
+        other = LineString([(.5,.068),(.5,.018),(.492,0)])
+        self.assertIsNone(big_rivers.match(line,STRtree([way,other]),sea,self.empty,offshore=True))
+
+    def test_duplicate_surveys_do_not_create_a_fork(self):
+        points = [(0,0),(0,.01),(.01,.02)]
+        rows = {i:{'geometry':{'paths':[path]}} for i,path in enumerate([points,points[::-1]])}
+        self.assertEqual(list(big_rivers.network(rows)),[LineString(points)])
+
     def test_inlet_that_bends_back_past_its_opening(self):
         # The nearest point on the old straight shore lies west of both
         # crossings. Only the complete surveyed arc has two real ties.

@@ -47,9 +47,15 @@ def banks(folder, gaps):
 
 def network(rows):
     # Join exact seams inside one recorded feature, never across a fork.
+    seen = set()
     for row in rows.values():
         paths = [p for p in (row.get('geometry') or {}).get('paths',[]) if len(p)>1]
-        yield from get_parts(line_merge(MultiLineString(paths)))
+        for way in get_parts(line_merge(MultiLineString(paths))):
+            # Two object IDs can describe the same surveyed channel.
+            key = way.normalize()
+            if key not in seen:
+                seen.add(key)
+                yield way
 
 
 def river_tail(index, j, tip, sea):
@@ -66,13 +72,15 @@ def river_tail(index, j, tip, sea):
     return substring(receiver,at,mouths[0])
 
 
-def upstream_matches(line, index, sea):
+def upstream_matches(line, index, sea, offshore):
     """Check the approach farther inland when the last bends have moved."""
     # Sample about every 110 m, up to 11 km. Require close agreement
     # over the inland 4 km and the same direction along the whole course.
     count = min(100,int(line.length*1000))
-    if count<55:
+    minimum = 55
+    if count<minimum:
         return
+    stops = range(count,minimum-1,-1) if offshore else (count,)
     samples = line_interpolate_point(line,[line.length-k/1000 for k in range(count)])
     for j in index.query(samples[count//2],predicate='dwithin',distance=.005):
         reach = index.geometries[j]
@@ -82,19 +90,25 @@ def upstream_matches(line, index, sea):
                 continue
             course = reach if not end else reach.reverse()
             errors = distance(course,samples)
-            inland = errors[-40:]
-            if errors.mean()>.003 or inland.mean()>.0015 or max(inland)>.0035:
+            # Where independent water observations will verify the
+            # replacement, look for the shared approach between bends.
+            # Use the longest matching stretch of each course.
+            for stop in stops:
+                inland = errors[stop-40:stop]
+                if errors[:stop].mean()<=.003 and inland.mean()<=.0015 and max(inland)<=.0035:
+                    break
+            else:
                 continue
-            offsets = line_locate_point(course,samples)
-            if offsets[-1]-offsets[0]<.0006*count:
+            offsets = line_locate_point(course,samples[:stop])
+            if offsets[-1]-offsets[0]<.0006*stop:
                 continue
-            tie = min(range(count-40,count),key=lambda k:errors[k])
+            tie = min(range(stop-40,stop),key=lambda k:errors[k])
             trim = tie/1000
             if .5*trim<offsets[tie]<3*(trim+mouth.distance(samples[0])):
                 yield trim,substring(course,offsets[tie],0),True
 
 
-def match(line, survey, sea, banks):
+def match(line, survey, sea, banks, *, offshore=False):
     """Return a single supported downstream course, oriented towards the mouth."""
     tip = Point(line.coords[-1])
     # Sample up to 2 km of the approach. A nearby mouth on its own is
@@ -152,7 +166,7 @@ def match(line, survey, sea, banks):
     if not candidates:
         # A continuous survey of the same approach takes precedence
         # over a detour down a side channel and back into the main river.
-        upstream = list(upstream_matches(line,survey,sea))
+        upstream = list(upstream_matches(line,survey,sea,offshore))
         if upstream:
             return upstream[0] if len(upstream)==1 else None
         candidates = joined
@@ -669,7 +683,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         line = lines.geometries[j]
         if end==0:
             line = line.reverse()
-        choice = match(line,network_lines,sea,banks)
+        choice = match(line,network_lines,sea,banks,offshore=offshore)
         if not choice:
             continue
         trim,way,coastal = choice
