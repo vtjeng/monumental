@@ -31,6 +31,17 @@
   return {viewsChecked,hills}
  }
  const passes=checkPasses();
+ // A village may recur elsewhere on the sheet, but never beside its twin.
+ const seen=Array.from({length:villageCount},()=>reservations(.2,maxScale));
+ const variants=new Set();
+ for(const {lon,lat,start,drawing} of terrain.settlements){
+  const mark=box(lon,lat,70,52);
+  if(seen[drawing].clearFrom(mark,start)>start)throw Error('Repeated village at '+lon+','+lat);
+  seen[drawing].reserve(mark,start);
+  variants.add(drawing)
+ }
+ if(variants.size!==villageCount)throw Error('Unused village drawing');
+ if(new Set(plan.boats.map(b=>b.drawing)).size!==4)throw Error('Expected four different boats');
  // Capture the actual strokes handed to the pen before viewport clipping.
  // A staged data file alone cannot catch drawing the whole network at once.
  function checkNetworks(){
@@ -109,6 +120,9 @@
   // both networks, including exact reversal midway through a gesture.
   for(const [start] of drainage)mark('river '+start,routeFade(k,start));
   for(const [start] of highways)mark('road '+start,routeFade(k,start));
+  for(const boat of plan.boats){
+   mark('boat '+boat.drawing,boatInk(z,boat.start),0,0,boat.width*growth)
+  }
   for(const pin of plan.pins){
    const {alpha,full}=inscription(z,pin),id=pin.s.num,b=pin.b;
    mark.symbol(id,'dot',alpha,0,0,22,1-full);

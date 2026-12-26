@@ -121,11 +121,11 @@ function landscape(){
 }
 function drawVillages(k,pen){
  if(k<=550)return;
- for(const {lon,lat,seed,start} of hamlets()){
+ for(const {lon,lat,drawing,start} of hamlets()){
   const [x,y]=project(lon,lat);
   if(!inside(x,y,40))continue;
   pen.globalAlpha=reveal(k,start,.25);
-  if(pen.globalAlpha)village(x,y,seed,Math.min(1.2,.46+k/12600),pen)
+  if(pen.globalAlpha)scene(pen,4+drawing,x,y,40*Math.min(1.2,.46+k/12600))
  }
 }
 // Keep the pen work separate so a stamp can lift the ink beneath it
@@ -265,13 +265,11 @@ function markSites(controls){
   write(c,name,size*growth,Math.round(100*lon),major?'#603822':'#503b29');c.restore()
  }
  if(scale<125){
-  for(const [lon,lat] of [[135,39.6],[141.1,32],[131,28.8],[144.5,37.8]]){
-   const [x,y]=project(lon,lat);
-   c.globalAlpha=reveal(scale,0,.18,125)*edgeInk(x,y,32,24,controls);
-   if(c.globalAlpha){
-    const width=small?32:56,height=width*boat.height/boat.width;
-    c.drawImage(boat,x-width/2,y-height/2,width,height)
-   }
+  c.globalCompositeOperation='source-over';
+  for(const {lon,lat,width,drawing,start} of plan.boats){
+   const [x,y]=project(lon,lat),size=width*growth;
+   c.globalAlpha=boatInk(z,start)*edgeInk(x,y,size/2,size/3,controls);
+   if(c.globalAlpha)scene(c,drawing,x,y,size)
   }
  }
  c.restore()
@@ -287,7 +285,7 @@ function paint(){
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }
-Promise.all([document.fonts.load('24px Brush'),portraits.decode(),boat.decode()]).then(()=>{
+Promise.all([document.fonts.load('24px Brush'),portraits.decode(),scenes.decode()]).then(()=>{
  measure();
  frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');

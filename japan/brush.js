@@ -125,19 +125,11 @@ function dotStamp(site){
  return site.dot
 }
 
-function village(x,y,seed,scale,c){
- const random=brush(seed);
- c.save();c.translate(x,y);c.scale(scale,scale);
- c.strokeStyle='#49352cb0';c.lineWidth=.69;
- const n=2+Math.floor(random()*4);
- for(let j=0;j<n;j++){
-  const a=(j-(n-1)*.5)*8,b=random()*6;
-  c.beginPath();
-  c.moveTo(a-4,b);c.lineTo(a-3,b+4);c.lineTo(a+4,b+3.4);c.lineTo(a+4,b-1);
-  c.fillStyle='#f7eedc';c.fill();c.stroke();
-  c.beginPath();c.moveTo(a-5,b);c.lineTo(a-2,b-4);c.lineTo(a+4,b-5+random());
-  c.lineTo(a+6,b-.7);c.lineTo(a-5,b);c.lineTo(a+1,b-4);
-  c.fillStyle=random()<.5?'#ad956e9e':'#89827294';c.fill();c.stroke()
- }
- c.restore()
+// The first row of scenes.webp holds four boats. The other five
+// hold villages, all centred on the same 144 by 96 cell.
+const villageCount=20;
+function scene(pen,index,x,y,width){
+ const height=width*96/144;
+ pen.drawImage(scenes,index%4*144,Math.floor(index/4)*96,144,96,
+  x-width/2,y-height/2,width,height)
 }

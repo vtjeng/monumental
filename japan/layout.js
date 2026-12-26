@@ -74,16 +74,28 @@ function planLandscape(){
  }
  for(const [lon,lat,value] of geography.peaks)profile(lon,lat,value,false);
  for(const [lon,lat,value] of geography.ridges)profile(lon,lat,value,true);
+ // Choose a drawing once, on the whole sheet. Keep identical rooflines
+ // apart at the first scale where both villages can be seen.
+ const copies=Array.from({length:villageCount},()=>reservations(.2,maxScale));
  for(const [lon,lat] of geography.villages){
   const place=box(lon,lat,27,15);
-  // Five roofs at maximum magnification span 53 pixels. Keep room
+  // The widest village spans 48 pixels at full scale. Keep room
   // for the wash and the wandering edge of the road or river.
   const clear=clearPasses(lon,lat,40,40,19,19,550);
   if(clear>=maxScale)continue;
   const start=houses.clearFrom(place,clear);
   if(start>=maxScale)continue;
   houses.reserve(place,start);
-  settlements.push({lon,lat,start,seed:Math.round(lon*100000+lat*1e6)})
+  const nearby=box(lon,lat,70,52);
+  const random=brush(Math.round(lon*1e5+lat*1e6));
+  const first=Math.floor(random()*villageCount);
+  let drawing;
+  for(let i=0;i<villageCount;i++){
+   drawing=(first+i)%villageCount;
+   if(copies[drawing].clearFrom(nearby,start)===start)break
+  }
+  copies[drawing].reserve(nearby,start);
+  settlements.push({lon,lat,start,drawing})
  }
  return {relief,settlements}
 }
@@ -146,7 +158,13 @@ function planNames(order,small,controls){
  for(const [lon,lat,name] of geography.posts){
   if(name!=='京都'&&!towns.some(t=>t[2]===name))nameAt(lon,lat,name,16,false)
  }
- return {pins,names}
+ // Fit the boats around the inscriptions, including ones just out of view.
+ const width=small?48:84;
+ const boats=[[133,40.8],[146.5,36.8],[141.7,31.2],[132,27.7]].map(([lon,lat],drawing)=>{
+  const hull=box(lon,lat,width/2,width/3);
+  return {lon,lat,drawing,width,start:layout.clearFrom(hull,5)}
+ });
+ return {pins,names,boats}
 }
 
 // Keep the dot through the handover. Its own arrival can still be
@@ -156,6 +174,7 @@ function inscription(z,{start,dot}){
  const full=dot<start?reveal(z,start):1;
  return {alpha,full}
 }
+function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
 function nameScale(scale){return Math.min(1,.62+.38*Math.sqrt(scale/3200))}
 function reliefScale(scale){return Math.min(1,.44+.56*Math.sqrt(scale/3200))}
 
