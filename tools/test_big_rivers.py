@@ -9,6 +9,7 @@ from shapely import LineString, Point, STRtree, box
 import big_rivers
 import coastal_sections as coast
 import river_gaps
+import roads
 import survey
 
 
@@ -54,7 +55,7 @@ class RiverSurvey(unittest.TestCase):
             pins = set()
             with patch('big_rivers.windows',return_value={1:record}), \
                  patch('big_coast.coastlines',return_value=[edge]):
-                count = big_rivers.recover(None,groups,{2:[1],4:[]},pins,self.empty,roads)
+                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},pins,self.empty,roads)
             self.assertEqual(count,int(not blocked))
             land = STRtree([coast.polygon(groups[1][0])])
             gaps = list(survey.isolated(land,self.empty,river_gaps.drawing(groups[2])))
@@ -63,6 +64,55 @@ class RiverSurvey(unittest.TestCase):
                 mouth = groups[2][0][-1]
                 self.assertIn(mouth,groups[1][0])
                 self.assertIn(mouth,pins)
+
+    def test_long_offset_shore_with_an_obstruction_beyond_the_mouth(self):
+        # The two coasts meet far beyond the search around the mouth.
+        # A town in the western part of the cut rules out using all of it.
+        shore = box(0,0,1,1).exterior
+        edge = LineString([(.24,-.01),(.26,.01),(.74,.01),(.76,-.01)])
+        mouth = Point(.5,.01)
+        town = Point(.29,.005)
+        approach = LineString([(.5,.06),(.5,.015)])
+        record = {'geometry':{'paths':[[[.5,.01],[.5,.06]]]}}
+        for protected in (False,True):
+            groups = [[],[coast.grid(shore)],[coast.grid(approach)],[],[],[],[]]
+            places = STRtree([town]) if protected else self.empty
+            with patch('big_rivers.windows',return_value={1:record}), \
+                 patch('big_coast.coastlines',return_value=[edge]):
+                count,changes = big_rivers.recover(None,groups,{2:[1],4:[]},set(),places,self.empty)
+            self.assertEqual(count,1)
+            land = coast.polygon(groups[1][0])
+            self.assertEqual(land.contains(town),protected)
+            self.assertTrue(land.boundary.covers(mouth))
+            self.assertTrue(shore.covers(changes.geometries[0].boundary))
+
+    def test_meander_does_not_double_back_at_the_join(self):
+        # The first part of the national reach overlaps the approach
+        # upstream of the nominal tie by about a hundred metres.
+        approach = LineString([(0,.04),(0,.01)])
+        course = LineString([(.0001,.01),(-.0003,.011),(.001,.012),(.002,0)])
+        change = big_rivers.splice(approach,0,course)
+        self.assertIsNotNone(change)
+        self.assertTrue(change[0].is_simple)
+        self.assertEqual(change[0].coords[-1],(.002,0))
+
+    def test_one_rounding_seam_but_never_a_fork(self):
+        left = LineString([(0,0),(.25,0)])
+        right = LineString([(.5,0),(.250004,0)])
+        branch = LineString([(.25,0),(.35,.02)])
+        for ways in ([left,right,branch],[left,branch]):
+            self.assertEqual(big_rivers.join_seams(left,STRtree(ways)),left)
+        joined = big_rivers.join_seams(left,STRtree([left,right]))
+        self.assertEqual(list(joined.coords),[(0,0),(.25,0),(.5,0)])
+
+    def test_rounding_cannot_cut_a_corner_across_an_inlet(self):
+        # The straight road segments stay dry. A curve through their
+        # midpoints could shortcut the right angle and enter the bay.
+        stroke = [(0,0),(1000,0),(1000,1000)]
+        bay = LineString([(.008,.004),(.009,.001),(.006,.004)])
+        pins = list(roads.shore_bends(stroke,STRtree([bay])))
+        self.assertEqual(pins,[stroke[1]])
+        self.assertFalse(list(roads.shore_bends(stroke,self.empty)))
 
     def test_stop_at_the_visible_bank(self):
         # The surveyed centreline continues across a lake. Only its

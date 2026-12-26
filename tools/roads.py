@@ -4,7 +4,7 @@ import json
 import subprocess
 from urllib.parse import urlencode
 
-from shapely import LineString, Point, STRtree
+from shapely import LineString, Point, Polygon, STRtree
 from shapely.ops import substring
 
 SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
@@ -184,3 +184,15 @@ def coastal_bends(source, sketch, islands):
         result.append(a)
         start = end
     return LineString([*result,points[-1]])
+
+
+def shore_bends(points, shores):
+    """Pin a road corner if rounding it could take the stroke over water."""
+    for a,b,c in zip(points,points[1:],points[2:]):
+        # linework.js rounds within half of each adjoining segment.
+        # The entire quadratic lies inside this triangle.
+        x,y = b
+        triangle = Polygon([((x+a[0])/2e5,(y+a[1])/2e5),(x/1e5,y/1e5),
+                            ((x+c[0])/2e5,(y+c[1])/2e5)])
+        if triangle.area and len(shores.query(triangle,predicate='intersects')):
+            yield b

@@ -88,6 +88,8 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                     add(2,part)
 
 road_lines, arterial = roads.network(root)
+# Keep unsimplified domestic roads for the final shoreline checks.
+routes = STRtree([*road_lines,*river_gaps.drawing(out[3]+out[5]).geometries])
 road_sections = {}
 for group,source,road in roads.trace(road_lines,arterial,local):
     index = len(out[group])
@@ -291,12 +293,6 @@ survey.river_mouths(out[1], reaches_drawn, fixed, sections)
 survey.trim_outlets(islands, reaches_drawn, fixed)
 survey.trim_outlets(out[1], reaches_drawn, fixed, sections)
 fixed.update(mouths)
-land = STRtree(list(map(survey.polygon,out[1])))
-for (group,index),(source,road) in road_sections.items():
-    refined = roads.coastal_bends(source,road,land)
-    if refined is not road:
-        points = survey.grid(refined)
-        out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]
 shown = [line for k in (2,4) for line,z in zip(out[k],scales[k]) if z]
 survey.complete_outlets(out[1],out[6],shown,fixed)
 protected = fixed | set(survey.endpoints(reaches_drawn))
@@ -312,9 +308,17 @@ drawn = {i for i,z in starts.items() if z}
 links = river_gaps.restore(root,out,scales,channels,drawn,water,sites,road_lines,
                            fixed,'--cached-alternatives' in sys.argv)
 fixed.update(links)
-routes = STRtree([*road_lines,*river_gaps.drawing(out[3]+out[5]).geometries])
-recovered = big_rivers.recover(root,out,scales,fixed,survey.chart_points(sites)[0],routes)
+recovered,changes = big_rivers.recover(root,out,scales,fixed,survey.chart_points(sites)[0],routes)
 print('Outlets traced along BIG rivers:',recovered)
+# A surveyed bend may be needed only after restoring a river mouth.
+land = STRtree(list(map(survey.polygon,out[1])))
+for (group,index),(source,road) in road_sections.items():
+    refined = roads.coastal_bends(source,road,land)
+    if refined is not road:
+        points = survey.grid(refined)
+        out[group][index] = [p for j,p in enumerate(points) if not j or p!=points[j-1]]
+    if len(changes.query(refined,predicate='dwithin',distance=.002)):
+        fixed.update(roads.shore_bends(out[group][index],changes))
 final_reveals(out,scales)
 pins = junctions(out[2::2]) | mouths | links
 

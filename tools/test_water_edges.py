@@ -19,6 +19,19 @@ class Timing(unittest.TestCase):
         lines.append(LineString([(2,0),(2,1)]))
         self.assertEqual(roads.connected_ranks(lines,[0,2,2,1,2,2]),[0,2,2,1,2,2])
 
+    def test_lake_with_an_outlet_and_a_closed_lake(self):
+        # The first lake has a newly mapped outlet. The second has
+        # no route to sea, so its tributary only needs the lake itself.
+        # Grid units are about a metre. Keep both lakes well outside
+        # the 500-unit coastal tolerance, with only the outlet inside.
+        parts = {0:[],1:[[(0,0),(0,1000)]],2:[[(300,300),(1200,300)]],
+                 4:[[(1200,300),(1400,300)],[(1600,300),(1700,300)],[(1500,800),(1700,800)]],
+                 6:[list(box(1400,200,1600,300).exterior.coords),
+                    list(box(1400,700,1500,800).exterior.coords)]}
+        scales = {2:[-80],4:[60,90,50],6:[20,70]}
+        river_order.final_reveals(parts,scales)
+        self.assertEqual(scales,{2:[-20],4:[20,90,50],6:[20,50]})
+
     def test_only_the_missing_reaches_advance(self):
         # A branch joins mid-channel. The sign selects the drawing pen.
         parts = {0:[],1:[[(0,0),(0,1000)]],2:[[(0,300),(600,300)]],

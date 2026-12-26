@@ -222,7 +222,7 @@ def branch_scales(ordered, downstream, distance, lengths, shown, major, gap):
     return starts
 
 
-def coastal_reveals(channels, starts, surfaces, coast, major):
+def coastal_reveals(channels, starts, surfaces, coast, major, tolerances=(.005,.025)):
     """Give every seaward course a visible route out from its first frame."""
     # A broad channel or reservoir is one drawable feature, regardless
     # of the number of reaches entering it. Use negative IDs for banks.
@@ -230,7 +230,7 @@ def coastal_reveals(channels, starts, surfaces, coast, major):
     contacts = defaultdict(set)
     outlets = {}
     for i in scale:
-        line = channels[i][1]
+        line = channels[i]
         contacts[line.coords[0]].add(i)
         contacts[line.coords[-1]].add(i)
     for j, (ring, z) in enumerate(surfaces):
@@ -255,7 +255,7 @@ def coastal_reveals(channels, starts, surfaces, coast, major):
     # can drain through a side canal while its own mouth is still blank.
     # Use more distant outlets only for networks without a closer one.
     receiver = {}
-    for tolerance in (.005, .025):
+    for tolerance in tolerances:
         queue = []
         for i, gap in outlets.items():
             if gap <= tolerance and i not in receiver:
@@ -359,7 +359,7 @@ def river_links(channels, shores, detail, local, features, selected, trunks):
                         shown_banks.add(j)
                         surface_zoom[j] = min(surface_zoom[j], starts[i])
     surfaces = [(bodies[j][0].exterior, surface_zoom[j]) for j in sorted(shown_banks)]
-    surfaces = coastal_reveals(channels, starts, surfaces, coast, major)
+    surfaces = coastal_reveals([line for _,line in channels], starts, surfaces, coast, major)
     return major, starts, surfaces
 
 
@@ -416,3 +416,15 @@ def final_reveals(groups, scales):
         for xy in (line.coords[0],line.coords[-1]):
             for body in banks.query(Point(xy),predicate='dwithin',distance=20):
                 scales[6][body] = min(scales[6][body],z)
+
+    # A lake can acquire a route to sea when an inlet is restored.
+    # Recheck shared vertices against the finished coast, using the
+    # same half-kilometre tolerance as the atlas shoreline check.
+    starts = {i:abs(scales[k][j]) for i,(k,j) in enumerate(ids)}
+    major = {i for i,(k,j) in enumerate(ids) if (k==2)==(scales[k][j]>0)}
+    surfaces = [(body.exterior,z) for body,z in zip(banks.geometries,scales[6])]
+    domestic = STRtree([LineString(r) for r in groups[1]])
+    ordered = coastal_reveals(lines.geometries,starts,surfaces,domestic,major,(500,))
+    for i,(k,j) in enumerate(ids):
+        scales[k][j] = starts[i] if scales[k][j]>0 else -starts[i]
+    scales[6][:] = [z for _,z in ordered]

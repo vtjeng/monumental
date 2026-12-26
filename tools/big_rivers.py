@@ -117,7 +117,86 @@ def match(line, survey, sea, banks):
         return candidates[0][1:]
 
 
-def inlet(shore, sea, mouth):
+def join_seams(line, sea):
+    """Bridge only unambiguous endpoint rounding errors within one chart unit."""
+    if line.is_closed:
+        return line
+    for _ in range(2):
+        tip = Point(line.coords[-1])
+        links = []
+        nearby = sea.query(tip,predicate='dwithin',distance=.00001)
+        # The source itself and a single continuation must be present.
+        if len(nearby)!=2:
+            line = line.reverse()
+            continue
+        for k in nearby:
+            other = sea.geometries[k]
+            if other.is_closed or other.distance(tip)==0:
+                continue
+            for end in (0,-1):
+                if Point(other.coords[end]).distance(tip)<=.00001:
+                    links.append(other if end==0 else other.reverse())
+        if len(links)==1:
+            line = LineString([*line.coords,*links[0].coords[1:]])
+        line = line.reverse()
+    return line
+
+
+def wider_inlets(shore, edge, mouth):
+    """Search along a long offset coast, stopping at the first crossings."""
+    x,y = mouth.coords[0]
+    bounds = x-.6,y-.6,x+.6,y+.6
+    local = clip_by_rect(shore,*bounds)
+    for part in get_parts(clip_by_rect(edge,*bounds).difference(local)):
+        if part.is_empty or part.distance(mouth)>.0002:
+            continue
+        centre = part.project(mouth)
+        # Try the complete surveyed cut first. Shorten the span when
+        # the cut also contains a road, town or another river mouth.
+        for radius in (part.length,.16,.08,.04,.02):
+            if radius!=part.length and radius>=max(centre,part.length-centre):
+                continue
+            arc = substring(part,max(0,centre-radius),min(part.length,centre+radius))
+            if not isinstance(arc,LineString):
+                continue
+            a,b = [shore.project(Point(arc.coords[k])) for k in (0,-1)]
+            if (b-a)%shore.length>shore.length/2:
+                a,b,arc = b,a,arc.reverse()
+            length = (b-a)%shore.length
+            if not length/2<arc.length<3*length or length>.9:
+                continue
+            mid = (shore.project(mouth)-a)%shore.length
+            if not 0<mid<length:
+                continue
+            points = [Point(arc.coords[k]) for k in (0,-1)]
+            offsets = [p.distance(local) for p in points]
+            if max(offsets)<1e-8:
+                yield arc.simplify(.0001),length
+                continue
+            at = arc.project(mouth)
+            if min(at,arc.length-at)<.001:
+                continue
+            if any(d>.4*span for d,span in zip(offsets,(at,arc.length-at))):
+                continue
+            # Keep the mouth and nearby bends on the survey. Where the
+            # outlines run parallel, ease the outer ends back to the chart.
+            coords,distances = coast.vertices(arc.segmentize(.001))
+            blend = []
+            for xy,t in zip(coords,distances):
+                side = int(t>at)
+                ratio = (t-at)/(arc.length-at) if side else 1-t/at
+                if offsets[side]<1e-8 or ratio<=.4:
+                    blend.append(xy)
+                else:
+                    z = (ratio-.4)/.6
+                    weight = z*z*(3-2*z)
+                    u = mid+ratio*(length-mid) if side else mid*(1-ratio)
+                    old = shore.interpolate((a+u)%shore.length)
+                    blend.append(tuple(v+weight*(w-v) for v,w in zip(xy,old.coords[0])))
+            yield LineString(blend).simplify(.0001),length
+
+
+def local_inlet(shore, sea, mouth):
     """Fit a surveyed inlet between two nearby sections of the same coast."""
     gap = shore.distance(mouth)
     for j in sea.query(mouth,predicate='dwithin',distance=.0002):
@@ -175,6 +254,13 @@ def inlet(shore, sea, mouth):
             yield LineString(coords),(b-a)%shore.length
 
 
+def inlet(shore, sea, mouth):
+    yield from local_inlet(shore,sea,mouth)
+    for j in sea.query(mouth,predicate='dwithin',distance=.0002):
+        edge = join_seams(sea.geometries[j],sea)
+        yield from wider_inlets(shore,edge,mouth)
+
+
 def outlet(way, shore, coastal=True):
     # Stop at first contact with the drawing. Do not run through a
     # headland or cut across an inlet to reach a different shore.
@@ -203,6 +289,21 @@ def splice(line, trim, way):
     head = substring(line,0,at-offset*3)
     tail = LineString([head.coords[-1],*way.simplify(.00012).coords])
     result = LineString([*head.coords[:-1],*tail.coords])
+    if not result.is_simple:
+        # At a meander the two surveys can cross repeatedly just
+        # upstream of the tie. Take their first common point, but
+        # never trim a distant loop to make an outlet fit.
+        hits = [p for p in get_parts(head.intersection(way))
+                if isinstance(p,Point) and not p.is_empty]
+        if not hits:
+            return
+        tie = min(hits,key=head.project)
+        a,b = head.project(tie),way.project(tie)
+        if not a or b>=way.length or max(head.length-a,b)>.002:
+            return
+        head = substring(head,0,a)
+        tail = substring(way,b,way.length).simplify(.00012)
+        result = LineString([*head.coords[:-1],*tail.coords])
     if result.is_simple:
         return result,tail
 
@@ -218,6 +319,7 @@ def recover(folder, groups, scales, fixed, places, roads):
     sea = STRtree(big_coast.coastlines(folder))
     neighbours = list(map(coast.polygon,groups[0]))
     added = []
+    shore_changes = []
     solved = set()
     for i,j,end,_ in tips:
         if j in solved:
@@ -276,7 +378,8 @@ def recover(folder, groups, scales, fixed, places, roads):
         replacement[end] = survey.pin(updated,Point(contact.x*1e5,contact.y*1e5),fixed)
         if updated is not ring:
             groups[1][i] = updated
+            shore_changes.append(arc)
         rivers[j][:] = replacement
         added.append(part)
         solved.update(next(group for group in isolated if j in group))
-    return len(added)
+    return len(added),STRtree(shore_changes)
