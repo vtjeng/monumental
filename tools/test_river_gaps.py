@@ -1,0 +1,70 @@
+"""Exercise outlet discovery on drawings independent of the review inventory."""
+import unittest
+from unittest.mock import patch
+
+from shapely import LineString, Point, Polygon, STRtree, box
+
+import coastal_sections as coast
+import river_gaps
+import survey
+
+
+class OutletDiscovery(unittest.TestCase):
+    def inlet(self, places=(), roads=()):
+        # The chart runs straight across the bay. A survey fixes its head
+        # almost exactly at a river ending well inside the old mainland.
+        island = Polygon([(0,0),(0,1),(1,1),(1,0)])
+        arc = LineString([(.1,1.1),(.5,.96),(.9,1.1)])
+        rivers = [[(50000,76000),(50000,95996)]]
+        rings = [coast.grid(island.exterior)]
+        fixed = set()
+        lines = river_gaps.drawing(rivers)
+        land = STRtree([island])
+        empty = STRtree([])
+        groups = list(survey.isolated(land,empty,lines))
+        with patch('big_coast.coastlines',return_value=[arc]), \
+             patch('survey.radar_shores',return_value=empty):
+            river_gaps.recover_shores(None,rings,[],rivers,fixed,land,lines,groups,
+                                      empty,STRtree(places),STRtree(roads),True)
+        return rivers[0][-1],rings[0],fixed
+
+    def test_share_one_fixed_vertex(self):
+        tip,ring,fixed = self.inlet()
+        self.assertEqual(tip,(50000,96000))
+        self.assertIn(tip,ring)
+        self.assertIn(tip,fixed)
+
+    def test_preserve_towns_and_routes_beside_the_inlet(self):
+        for p in (Point(.5,.98),Point(.5,1.002)):
+            self.assertFalse(self.inlet(places=[p])[2])
+        self.assertFalse(self.inlet(roads=[LineString([(.4,.99),(.6,.99)])])[2])
+
+    def recover(self, start=.4999, other=.5001, fork=False, outlet=True):
+        # The two middle reaches are below the chart's selection threshold.
+        parts = [[(.3,.8),(start,.7)],[(other,.7),(.6,.6)],[(.6,.6),(.7,.4)],[(.7,.4),(.8,0)]]
+        if fork:
+            parts.append([(.5002,.7001),(.6,.8)])
+        channels = [('',LineString(line)) for line in parts]
+        shown = [0,3] if outlet else [0]
+        rivers = [coast.grid(channels[j][1]) for j in shown]
+        return list(river_gaps.recover_links(channels,set(shown),[],rivers,[[0]],
+                                             STRtree([box(0,0,1,1)]),STRtree([]),[]))
+
+    def test_restore_only_the_unique_path_to_an_outlet(self):
+        path,body,_ = self.recover()[0]
+        self.assertEqual(len(path),3)
+        self.assertIsNone(body)
+        self.assertFalse(self.recover(fork=True))
+        self.assertFalse(self.recover(outlet=False))
+        self.assertFalse(self.recover(.45,.4502))  # Not on a sheet boundary.
+        self.assertFalse(self.recover(other=.502))
+
+    def test_require_an_unobstructed_surface_to_sea(self):
+        sea = STRtree([box(0,0,1,1)])
+        bank = box(.49,0,.51,.3)
+        def match(water,obstacles=()):
+            return river_gaps.missing_bank((.5,.3001),STRtree([water]),sea,obstacles)
+        self.assertTrue(match(bank).equals(bank))
+        self.assertIsNone(match(box(.49,.1,.51,.3)))
+        self.assertIsNone(match(bank,[STRtree([Point(.5,.1)])]))
+        self.assertIsNone(match(Polygon(bank.exterior,[box(.495,.1,.505,.2).exterior])))

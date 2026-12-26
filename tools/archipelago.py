@@ -15,6 +15,7 @@ from shore import shorelines
 import survey
 import roads
 import water_edges
+import river_gaps
 from river_order import reaches, main_stems, river_links, zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
@@ -306,8 +307,12 @@ near_tips = {(x+dx,y+dy) for x,y in survey.endpoints(shown)
              for dx in range(-2,3) for dy in range(-2,3) if dx*dx+dy*dy<=4}
 for ring in out[0]+out[1]:
     fixed.update(near_tips.intersection(ring))
+drawn = {i for i,z in starts.items() if z}
+links = river_gaps.restore(root,out,scales,channels,drawn,water,sites,road_lines,
+                           fixed,'--cached-alternatives' in sys.argv)
+fixed.update(links)
 final_reveals(out,scales)
-pins = junctions(out[2::2]) | mouths
+pins = junctions(out[2::2]) | mouths | links
 
 encoded = [encode(group[:counts.get(i)],fixed) for i,group in enumerate(out[:6])]
 Path('indonesia/coasts.js').write_text(

@@ -568,31 +568,45 @@ def extend_outlets(rings, reaches, approaches, revised, fixed):
         river[end] = pin(rings[i],crossing,fixed)
 
 
+def isolated(land, water, lines):
+    """Find whole components with no visible outlet, in geographic degrees."""
+    edges = STRtree([p.exterior for p in land.geometries])
+    graph = connections(lines,.0002)
+    unseen = set(range(len(lines.geometries)))
+    while unseen:
+        component = [unseen.pop()]
+        drains = False
+        for j in component:
+            for k in graph[j] & unseen:
+                unseen.remove(k)
+                component.append(k)
+            if not drains:
+                line = lines.geometries[j]
+                for xy in (line.coords[0],line.coords[-1]):
+                    tip = Point(xy)
+                    if (len(edges.query(tip,predicate='dwithin',distance=.0002)) or
+                        len(water.query(tip,predicate='dwithin',distance=.0002)) or
+                        not len(land.query(tip,predicate='within'))):
+                        drains = True
+                        break
+        if not drains:
+            yield component
+
+
 def complete_outlets(coasts, banks, rivers, fixed):
     """Extend an isolated component only along a single clear approach to sea."""
     land = STRtree(list(map(polygon,coasts)))
     edges = STRtree([p.exterior for p in land.geometries])
     water = STRtree(list(map(polygon,banks)))
     lines = STRtree([LineString([(x/1e5,y/1e5) for x,y in line]) for line in rivers])
-    graph = connections(lines,.0002)
-    unseen = set(range(len(rivers)))
-    while unseen:
-        component = [unseen.pop()]
+    for component in isolated(land,water,lines):
         possible = []
-        drains = False
         for j in component:
             line = rivers[j]
-            for k in graph[j] & unseen:
-                unseen.remove(k)
-                component.append(k)
             for end in (0,-1):
                 key = line[end]
                 tip = Point(key[0]/1e5,key[1]/1e5)
-                if (len(edges.query(tip,predicate='dwithin',distance=.0002)) or
-                    len(water.query(tip,predicate='dwithin',distance=.0002)) or
-                    not len(land.query(tip,predicate='within'))):
-                    drains = True
-                if drains or len(lines.query(tip,predicate='dwithin',distance=.0002))!=1:
+                if len(lines.query(tip,predicate='dwithin',distance=.0002))!=1:
                     continue
                 hits = edges.query(tip,predicate='dwithin',distance=.003)
                 if len(hits)!=1:
@@ -610,7 +624,7 @@ def complete_outlets(coasts, banks, rivers, fixed):
                 if any(k!=j for k in lines.query(LineString([tip,mouth]),predicate='intersects')):
                     continue
                 possible.append((i,line,end,mouth))
-        if not drains and len(possible)==1:
+        if len(possible)==1:
             i,line,end,mouth = possible[0]
             line[end] = pin(coasts[i],Point(mouth.x*1e5,mouth.y*1e5),fixed)
 

@@ -73,7 +73,7 @@ def trace_stem(mouth, graph, channels, lengths, limit):
     return stem
 
 
-def networks(channels):
+def channel_graph(channels):
     graph = defaultdict(list)
     lengths = []
     for i, (_, line) in enumerate(channels):
@@ -81,7 +81,10 @@ def networks(channels):
         graph[a].append((b, i))
         graph[b].append((a, i))
         lengths.append(line.length)
+    return graph,lengths
 
+
+def components(graph):
     seen = set()
     for seed in graph:
         if seed in seen:
@@ -93,6 +96,12 @@ def networks(channels):
                 if v not in seen:
                     nodes.append(v)
                     seen.add(v)
+        yield nodes
+
+
+def networks(channels):
+    graph,lengths = channel_graph(channels)
+    for nodes in components(graph):
         yield nodes, graph, lengths
 
 
