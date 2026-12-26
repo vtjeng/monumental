@@ -30,14 +30,6 @@ def rings(g):
     for start,end in zip(cuts,cuts[1:]):
         yield [vertex(x,y) for x,y in g.points[start:end]]
 
-def read(d):
-    if isinstance(d, dict):
-        return {k: read(v) for k,v in d.items()}
-    if isinstance(d, list):
-        return [read(v) for v in d]
-    return [[tuple(map(int,p.split(','))) for p in part.rstrip('Z').split()]
-            for part in d.split('M')[1:]]
-
 def lines(d):
     if isinstance(d, dict):
         for v in d.values():
@@ -50,7 +42,7 @@ def lines(d):
 
 # Test the original coast against river ends, before any smoothing.
 # A short chord across a narrow inlet can strand a river far inland.
-river_ends = sorted({p for line in lines(read(data['rivers'])) for p in (line[0],line[-1])})
+river_ends = sorted({p for line in lines(survey.plate_paths(data['rivers'])) for p in (line[0],line[-1])})
 
 def inlet(path):
     # Millidegrees. Allow for rounding in the two surveys. A mouth
@@ -322,7 +314,7 @@ for keys,files,tol,limit in [
     (['lakePath'],['lakes'],16,1.6),
     (['coast','india','states','countries'],['admin_1_states_provinces','admin_0_countries','coastline','land'],14,1.4)
 ]:
-    group = {k:read(data[k]) for k in keys}
+    group = {k:survey.plate_paths(data[k]) for k in keys}
     def count():
         return sum(len(l) for l in lines(group))
     if 'rivers' in group:

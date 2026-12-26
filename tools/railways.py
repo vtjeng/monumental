@@ -1,14 +1,11 @@
 """Check coastal railway alignments against SWBD and OpenStreetMap."""
-from hashlib import sha256
-import json
-import subprocess
-
 from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_parts,
                      line_merge, union_all)
-from shapely.ops import nearest_points, substring
+from shapely.ops import substring
 
 import coastal_sections as sections
 import survey
+import transport
 
 
 def main_tracks(folder, gaps, approaches):
@@ -22,24 +19,11 @@ def main_tracks(folder, gaps, approaches):
         bounds = ','.join(f'{p:.2f}' for p in (y,x,v,u))
         clauses.append(f'node["railway"="station"]({bounds});')
         clauses.append(f'way["railway"="rail"][!"service"]({bounds});')
-    query = ('[out:json][timeout:60][date:"2026-12-01T00:00:00Z"];('
-             + ''.join(sorted(clauses))+');out geom;')
-    path = folder/('rail-'+sha256(query.encode()).hexdigest()[:12]+'.json')
-    if path.exists():
-        raw = path.read_bytes()
-    else:
-        raw = subprocess.check_output([
-            'curl','-fsSLG','--max-time','100','-A','Monumental-Atlas/1.0 (cartography verification)',
-            '--data-urlencode','data='+query,'https://overpass-api.de/api/interpreter'])
-    data = json.loads(raw)
-    if data.get('remark') or not data.get('elements'):
-        raise ValueError('Incomplete railway survey: '+str(data.get('remark')))
+    data = transport.osm(folder,'rail','('+''.join(sorted(clauses))+');')
     # Merge only unbranched sections. Never change tracks at a fork.
     lines = MultiLineString([[(p['lon'],p['lat']) for p in way['geometry']]
-                             for way in data['elements'] if way['type']=='way'])
-    stations = STRtree([Point(n['lon'],n['lat']) for n in data['elements'] if n['type']=='node'])
-    if not path.exists():
-        path.write_bytes(raw)
+                             for way in data if way['type']=='way'])
+    stations = STRtree([Point(n['lon'],n['lat']) for n in data if n['type']=='node'])
     return STRtree(get_parts(line_merge(lines))),stations
 
 
@@ -70,37 +54,6 @@ def correction(line, track, sea):
         return a,b,new
 
 
-def terminus(line, track, sea):
-    """Match an isolated station along an unbranched approach from inland."""
-    if min(track.length,line.length)<.10:
-        return
-    # Seek an inland tie beyond the crossing. Where two parallel
-    # drawings never meet, blend a small offset over the last dry km.
-    tail = substring(track,.08,min(track.length,.45))
-    p,q = nearest_points(tail,substring(line,.05,line.length-.01))
-    a,b = line.project(q),track.project(p)
-    offset = p.distance(q)
-    if offset>.003 or not .75<a/b<1.25:
-        return
-    original = substring(line,0,a)
-    approach = substring(track,0,b)
-    if original.hausdorff_distance(approach)>.02:
-        return
-    # A loop or an out-and-back spur can occupy the same corridor.
-    positions = [line.project(approach.interpolate(i/20,normalized=True)) for i in range(21)]
-    if any(x>y for x,y in zip(positions,positions[1:])):
-        return
-    revised = approach.simplify(.00008)
-    if offset>1e-10:
-        a += offset*4
-        if a>=line.length or substring(line,a-offset*4,a).intersects(sea):
-            return
-        revised = LineString([*revised.coords,line.interpolate(a)])
-    wet = original.intersection(sea).length
-    if wet>.009 and revised.intersection(sea).length<wet/2 and revised.is_simple:
-        return a,revised
-
-
 def terminal_edits(line, network, sea, stations):
     for reverse in (False,True):
         old = line.reverse() if reverse else line
@@ -118,7 +71,7 @@ def terminal_edits(line, network, sea, stations):
                 if not any(track.distance(stations.geometries[k])<.001
                            for k in stations.query(stop,predicate='dwithin',distance=.005)):
                     continue
-                change = terminus(old,track,sea)
+                change = transport.terminus(old,track,sea)
                 if change:
                     a,new = change
                     yield (line.length-a,line.length,new.reverse()) if reverse else (0,a,new)

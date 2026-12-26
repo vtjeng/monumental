@@ -746,6 +746,16 @@ def river_mouths(coasts, rivers, fixed, sections):
         connect(reaches,area,vertex(endpoint),trim,tail)
 
 
+def plate_paths(data):
+    """Decode the Indian plate's source paths in millidegrees."""
+    if isinstance(data,dict):
+        return {k:plate_paths(v) for k,v in data.items()}
+    if isinstance(data,list):
+        return [plate_paths(v) for v in data]
+    return [[tuple(map(int,p.split(','))) for p in part.rstrip('Z').split()]
+            for part in data.split('M')[1:]]
+
+
 def plate(folder, group):
     def coords(line):
         return [(round(x*10000)/10,round(y*10000)/10) for x,y in line.coords]

@@ -387,3 +387,19 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(attempt(river,river))
         self.assertIsNone(attempt(river.intersection(box(-1,.001,1,1))))
         self.assertIsNone(attempt(river,pins=(tip,(-1000,500))))
+
+    def test_recover_an_island_joined_to_the_mainland_by_the_old_outline(self):
+        # A spur of the old mainland includes both the bridge and island.
+        # Most of the island is in the spur. The surveyed tip extends beyond it.
+        spur = box(0,-.02,.16,.02)
+        shore = LineString([(0,-.02),(0,.02)])
+        island = box(.02,-.01,.17,.01)
+        rail = LineString([(-.1,0),(.08,0)])
+        road = LineString([(-.1,.001),(.15,.001)])
+        def attempt(routes=(rail,road),ends=(),pieces=(island,)):
+            return water_edges.bridged_island(spur,shore,STRtree(pieces),STRtree(routes),
+                                               STRtree(ends),STRtree([box(-1,-1,.16,1)]))
+        self.assertEqual(attempt(),island)
+        self.assertIsNone(attempt(ends=[Point(.01,.001)]))
+        self.assertIsNone(attempt(routes=[rail,LineString([(-.1,.001),(.01,.001)])]))
+        self.assertIsNone(attempt(pieces=[island,box(.007,0,.009,.008)]))

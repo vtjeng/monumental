@@ -669,6 +669,36 @@ def paired_banks(ties,trace,a,b):
         return options[0]
 
 
+def bridged_island(spur, shore, land, routes, tips, home):
+    """Separate a surveyed island that the old coast joins to the mainland."""
+    owners = home.query(spur,predicate='intersects')
+    # Interpolated ties can lie a fraction of a grid step outside.
+    if (len(owners)!=1 or spur.difference(home.geometries[owners[0]]).area>1e-10
+            or len(tips.query(spur,predicate='intersects'))):
+        return
+    pieces = [land.geometries[i] for i in land.query(spur,predicate='intersects')
+              if land.geometries[i].intersection(spur).area>.000001]
+    if len(pieces)!=1:
+        return
+    island, = pieces
+    if (island.intersection(spur).area<.8*island.area or shore.intersects(island)
+            or len(home.query(island,predicate='intersects'))!=1):
+        return
+    # Each route must cross the same narrow channel between the two
+    # surveyed shores. Exclude dead ends and routes following the sea.
+    channel = spur.difference(island)
+    crossings = []
+    for i in routes.query(channel,predicate='intersects'):
+        wet = routes.geometries[i].intersection(channel)
+        span = max(get_parts(wet),key=lambda p:p.length)
+        if (wet.length-span.length>.002 or span.length>.03 or span.length<.005
+                or span.distance(shore)>.0001 or span.distance(island)>.0001):
+            return
+        crossings.append(span)
+    if len(crossings)>=2 and all(p.hausdorff_distance(crossings[0])<.005 for p in crossings):
+        return island
+
+
 def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
@@ -687,7 +717,8 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
     if not names:
         return
     _,water = masks(folder,tuple(names))
-    mask = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(water)
+    dry = union_all([survey.tile(folder,n,'BA040') for n in names])
+    mask = dry.difference(water)
     edges = survey.shore_parts(mask,names)
     # A crossing may include both a real bridge and an approach on
     # surveyed land. Measure each continuous dry stretch separately.
@@ -697,6 +728,26 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=()):
                       + list(displaced))
     tips = STRtree([Point(p) for r in rivers for p in degrees([r[0],r[-1]])])
     roads = STRtree(routes)
+    # An island hidden inside the mainland is a long detour between
+    # two close ties. Check these separately from estuary corrections.
+    if displaced:
+        coast = survey.shore_parts(dry,names)
+        land = STRtree([Polygon(p) for p in coast.geometries if p.is_ring])
+        for ring in list(group['india']):
+            shore = LineString(degrees(ring))
+            if not len(targets.query(shore,predicate='dwithin',distance=.035)):
+                continue
+            for a,b,trace in sections.crossings(shore,coast):
+                if b>shore.length or not 3*trace.length<=b-a<=1.6:
+                    continue
+                old = substring(shore,a,b)
+                spur = Polygon([*trace.coords,*list(old.coords)[-2:0:-1]])
+                if not spur.is_valid or not survey.gains_approach(spur,targets):
+                    continue
+                island = bridged_island(spur,trace,land,roads,tips,home)
+                if island:
+                    splice_plate(group,[trace.simplify(.00015)],[island])
+                    break
     for ring in list(group['india']):
         shore = LineString(degrees(ring))
         if not len(targets.query(shore,predicate='dwithin',distance=.035 if displaced else .001)):

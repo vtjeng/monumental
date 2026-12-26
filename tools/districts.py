@@ -67,7 +67,9 @@ def towns(path):
     return selected
 def roads(path):
     import shapefile
-    from shapely import LineString
+    from shapely import LineString, MultiLineString
+    import island_roads
+    import survey
     from roads import connected_ranks
     lines,ranks = [],[]
     with shapefile.Reader(str(path)) as src:
@@ -78,13 +80,20 @@ def roads(path):
             line = LineString(feature.shape.points).simplify(.0006,preserve_topology=False)
             lines.append(LineString([(round(x,4),round(y,4)) for x,y in line.coords]))
             ranks.append(0 if kind=='Major Highway' else 1 if kind=='Road' else 2)
+    # Use the plate only to locate coastal ends. Radar determines
+    # whether the road ends beyond a separate island.
+    geo = json.loads((out/'geography.js').read_text().split('=',1)[1].strip().rstrip(';'))
+    def edges(key):
+        return MultiLineString([[(x/1000,y/1000) for x,y in path]
+                                for path in survey.plate_paths(geo[key])])
+    island_roads.restore(Path(path).parent,lines,edges('coast'),edges('india'))
     for rank,line in zip(connected_ranks(lines,ranks),lines):
         yield [rank,[v for point in line.coords for v in point]]
 
 if __name__ == '__main__':
     target=out/'districts.tmp'
     with target.open('w') as dest:
-        dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads.\n')
+        dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n')
         for name,items in [('localTowns',towns(sys.argv[1])),('roadLines',list(roads(sys.argv[2])))]:
             print(name,len(items))
             dest.write('const '+name+'=[\n'+',\n'.join(json.dumps(i,ensure_ascii=False,separators=(',',':')) for i in items)+'];\n')
