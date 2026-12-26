@@ -32,7 +32,7 @@ function tick(now){
 }
 function zoomTo(z,x,y){
  if(!readyToPrint||!base)return;
- const to=Math.min(24,Math.max(1,z));
+ const to=Math.min(plateLimit,Math.max(1,z));
  const start=goal||requestedView()||{x:cx,y:cy,z:level};
  if(start.z===to)return;
  const pointer=x==null?null:[(x-w/2)/(.93*base),(h/2-y)/base];
@@ -49,13 +49,13 @@ function restore(){zoomTo(1)}
 // targets the visible pin, including its offset from a crowded site.
 function centreTarget(marker){
  const [u,v]=conic(marker.s.lon,marker.s.lat);
- let z=Math.min(24,Math.max(level,4.5,85/base));
+ let z=Math.min(plateLimit,Math.max(level,4.5,85/base));
  for(;;){
   const offset=inkRatio(z)/(base*z);
   const x=u+marker.dx*offset/.93,y=v-marker.dy*offset;
   const target=limitCamera(x,y,z);
-  if(z===24||target.x===x&&target.y===y)return target;
-  z=Math.min(24,z*1.08)
+  if(z===plateLimit||target.x===x&&target.y===y)return target;
+  z=Math.min(plateLimit,z*1.08)
  }
 }
 function findPlace(q){
@@ -71,7 +71,7 @@ function findPlace(q){
 function showPlace({lon,lat,detail}){
  stopMotion();zoomAnchor=null;
  // Small landmarks have later label thresholds than the main towns.
- const z=detail?24:Math.min(24,Math.max(9,180/base));
+ const z=detail?plateLimit:Math.min(plateLimit,Math.max(9,180/base));
  goal=limitCamera(...conic(lon,lat),z);
  motion=requestAnimationFrame(tick)
 }
@@ -93,7 +93,7 @@ bindMapGestures({
  },
  pan(g,{x,y,dist}){
   if(!readyToPrint||!base)return;
-  const z=Math.min(24,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
+  const z=Math.min(plateLimit,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
   const view=limitCamera(g.cx+((g.x-w/2)/g.z-(x-w/2)/z)/(.93*base),
     g.cy-((g.y-h/2)/g.z-(y-h/2)/z)/base,z);
   if(inkReady)sendView(view);
@@ -116,7 +116,7 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>
  if(returning?.view&&!view)({cx,cy,level}=returning.view);
  if(view?.length===3&&view.every(Number.isFinite)){
   const [lat,lon,z]=view;
-  if(lat>=6&&lat<=37&&lon>=67&&lon<=98&&z>1&&z<=24){
+  if(lat>=6&&lat<=37&&lon>=67&&lon<=98&&z>1&&z<=plateLimit){
    [cx,cy]=conic(lon,lat);level=z;
    small=frame.clientWidth<570||frame.clientHeight<520;
    constrain()

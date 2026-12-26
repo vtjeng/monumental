@@ -1,4 +1,6 @@
 'use strict';
+// Finest drawing scale, in CSS pixels per degree.
+const chartLimit=5900;
 // Use a single geographic curve for every zoom, including the coloured
 // edge of the brush. Start and end each bend on the original tangents.
 function bend(x,y,px,py,nx,ny,fixed,limit){

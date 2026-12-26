@@ -5,7 +5,7 @@ const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=19;
 let sheet=null,scheduled=0;
-const chartLimit=5000,home={x:118.1,y:-2.7,z:1};
+const home={x:118.1,y:-2.7,z:1};
 const paper='#fffefa',ink='#35291e',red='#91351e';
 
 function segment(x,y,u,v,color,width=1){

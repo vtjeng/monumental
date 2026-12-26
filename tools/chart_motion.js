@@ -10,7 +10,7 @@
   switchView('java',false);
   // These tests jump between widely separated scales without a frame
   // for idle work. Inspect the complete layout in its normal priority order.
-  sheet.layout.extend(5000);
+  sheet.layout.extend(chartLimit);
   const words=sheet.names;
   const sample=label=>words.find(n=>n.word.label===label);
   const island=sample('Jawa'),sea=sample('Laut Jawa'),strait=sample('Selat Bali');
@@ -25,7 +25,7 @@
    check(item?.color===sea.color&&item.word.angle===angle,'wrong marine lettering for '+name);
    check(item.lon===x&&item.lat===y&&item.end===Infinity,'lost water anchor for '+name);
    const box=block(x,y,0,0,item.word.a,item.word.b);
-   check(borderClearance(box,item.word,item.start+.001,5000).first===Infinity,name+' crosses a coast')
+   check(borderClearance(box,item.word,item.start+.001,chartLimit).first===Infinity,name+' crosses a coast')
   }
   const drawnKinds=new Set();
   for(const item of words){
@@ -83,7 +83,7 @@
    profile=(x,y,half,height)=>{
     if(x===sheet.mx&&y===sheet.my)matched=half===shape.half&&height===shape.height
    };
-   paintRelief({...sheet,s:5000,x:lon,y:lat});
+   paintRelief({...sheet,s:chartLimit,x:lon,y:lat});
    check(matched,'incorrect silhouette for '+name)
   }
   check(peakShape(404).height<peakShape(2997).height&&peakShape(2997).height<peakShape(4000).height&&
@@ -92,7 +92,7 @@
   // vanished between 183 and 234 px/degree. Names alone are not unique.
   const panorama={...sheet,x:0,y:0,mx:0,my:0,left:-Infinity,right:Infinity,top:-Infinity,bottom:Infinity};
   let priorPeaks=new Map();
-  for(const s of [18,40,80,100,150,183,200,234,300,400,800,1600,3200,5000]){
+  for(const s of [18,40,80,100,150,183,200,234,300,400,800,1600,3200,chartLimit]){
    const visiblePeaks=new Map();
    profile=(x,y)=>{
     const anchor=[(x/s).toFixed(4),(-y/s).toFixed(4)].join(',');
@@ -142,7 +142,7 @@
   check(widths.every(a=>new Set(a).size>1),
         'missing river weights in central Java');
   // The lightest main stem must still outweigh the largest tributary.
-  for(const s of [310,585,1400,5000]){
+  for(const s of [310,585,1400,chartLimit]){
    widths[0].length=widths[1].length=0;
    paintLand({...p,s,x:115.28258,y:-8.47973});
    check(widths.every(a=>a.length)&&Math.min(...widths[0])>Math.max(...widths[1]),
@@ -219,11 +219,11 @@
   }
   check(wobble<.22,'small wheel reversals caused a flash: '+wobble);
   results.wobble=+wobble.toFixed(4);
-  const counts=new Map([400,900,1800,3200,5000].map(s=>[s,[]]));
+  const counts=new Map([400,900,1800,3200,chartLimit].map(s=>[s,[]]));
   let captions=0;
   for(const view of ['all','java']){
    switchView(view,false);
-   sheet.layout.extend(5000);
+   sheet.layout.extend(chartLimit);
    const cam=sheet;
    for(const site of sites.filter(s=>s.isInset===(view==='java'))){
     for(const [s,list] of counts){
@@ -232,7 +232,7 @@
      for(const [item,at] of names){
       if(at.alpha<.5)continue;
       if(item.dot&&!item.feature)towns++;
-      if(s===5000&&item.site===site)captions++
+      if(s===chartLimit&&item.site===site)captions++
      }
      list.push(towns)
     }

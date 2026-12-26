@@ -75,7 +75,7 @@ function decode(volume,mapData,root){
  const html=read('index.html');
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
-  // compression as the pen. One pixel at 24× with a 42 px/degree base.
+  // compression as the pen. Allow one unit of rounding in the source.
   const places=localTowns=>require('../tools/india-places.cjs')(read,localTowns);
   return new Function('Path2D','document','places',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
    function lines(path){
@@ -135,7 +135,7 @@ function decode(volume,mapData,root){
   quadraticCurveTo(x,y,u,v){
    const a=this.points.at(-2),b=this.points.at(-1);
    // Four chords keep the error of a .002 degree bend below one
-   // pixel at the chart's maximum scale of 5,000 pixels per degree.
+   // pixel even at 6,000 pixels per degree.
    for(let i=1;i<=4;i++){
     const t=i/4,s=1-t;
     this.points.push(s*s*a+2*t*s*x+t*t*u,s*s*b+2*t*s*y+t*t*v)

@@ -1,7 +1,7 @@
 // Both volumes must wait out future collisions, even during a clear spell.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const {reservations,reveal}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
- ';return {reservations,reveal}')();
+const {reservations,reveal,labelFade}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
+ ';return {reservations,reveal,labelFade}')();
 const {reserve,clearFrom}=reservations(1,24);
 const box=(x,dx)=>({x,y:0,dx,dy:0,rx:1,ry:1});
 // The moving box crosses the first at scales 2–6 and the second at
@@ -16,6 +16,17 @@ for(const scale of [1,4,8,12]){
 assert.equal(clearFrom(moving,15),15);
 // An overview name that retires before the second crossing fits in the gap.
 assert.equal(clearFrom(moving,8,24,9),8);
+
+// Check the last admissible name, including an overview label that
+// retires earlier. An opening label needs no fade.
+for(const width of [.145,.18]){
+ const {lastStart,opacity}=labelFade(28,width);
+ assert.equal(opacity(1,0),1);
+ assert.equal(opacity(lastStart,lastStart),0);
+ assert(Math.abs(opacity((lastStart+28)/2,lastStart)-.5)<1e-10);
+ assert.equal(opacity(28,lastStart),1);
+ assert.equal(opacity(28,2,20),0)
+}
 
 // Sample in both directions. A permanent feature only gains ink. An
 // overview feature may retire once, and must stay gone thereafter.

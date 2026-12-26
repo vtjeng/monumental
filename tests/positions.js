@@ -17,7 +17,7 @@ function clutterArea(g){
  }}
 }
 function clutterScales(){
- const limit=seaChart?chartLimit/sheet.base:24;
+ const limit=seaChart?chartLimit/sheet.base:plateLimit;
  const scales=new Set([limit]);
  for(let z=1;z<limit;z*=1.06)scales.add(z);
  // A group of pins can fade in over the last 8% before a shortcut.

@@ -50,7 +50,8 @@ const smallRegions=[
 ];
 const faces={cap:'AtlasBold',city:'AtlasBold',town:'AtlasRoman',italic:'AtlasSloped',country:'AtlasRoman'};
 const fontLoads=Array.from(new Set(Object.values(faces)),f=>'13px '+f);
-const maxT=24/inkRatio(24);
+const maxT=plateLimit/inkRatio(plateLimit);
+const nameFade=labelFade(maxT,.145);
 // The frame and its fixed controls move only on resize or fold. Keep
 // these measurements out of the animation loop, after pin transforms.
 let furnitureCache=null;
@@ -127,7 +128,8 @@ function composeNames(inBatches=false){
     if(X+b.rx>block.left&&X-b.rx<block.right&&Y+b.ry>block.top&&Y-b.ry<block.bottom){min=1.02;break}
    }
   }
-  return clearFrom(b,min,limit)
+  const start=clearFrom(b,min,limit);
+  return start<=nameFade.lastStart?start:maxT
  }
  function sizeOf(text,font){
   const k=font+'|'+text;
@@ -136,7 +138,7 @@ function composeNames(inBatches=false){
  }
  const fontOf=(face,size)=>size+'px '+faces[face]+',serif';
  function add(item,boxes,t=1){
-  if(t>=maxT)return false;
+  if(t>nameFade.lastStart)return false;
   item.t=t;placed.push(item);for(const b of boxes)reserve(b,t);
   return true
  }
@@ -549,7 +551,7 @@ function composeNames(inBatches=false){
   for(const cut of cuts){
    if(!localWidths.has(cut.font))localWidths.set(cut.font,new Float32Array(localTowns.length));
   }
-  const maxScale=base*maxT;
+  const maxScale=base*nameFade.lastStart;
   // Admit lower-ranked places more slowly than the visible area grows.
   // Keep the spacing independent of pans and the direction of zoom.
   const narrow=smooth((25-base)/12);
@@ -743,7 +745,7 @@ function printNames(){
    if(Math.max(x,x+u+pad)<inset-6||Math.min(x,x+u-pad)>w-inset+6||
       Math.max(y,y+v+17)<inset-6||Math.min(y,y+v-17)>h-inset+6)continue
   }else if(x<-280||y<-150||x>w+280||y>h+150)continue;
-  let opacity=reveal(t,item.t===1?0:item.t,.145);
+  let opacity=nameFade.opacity(t,item.t===1?0:item.t);
   // Retain the major cities and the fitted state names on the opening plate.
   if(item.secondary)opacity*=smooth((level-1.12)/1.04);
   if(item.pin&&item.pin.s.button.hidden)continue;

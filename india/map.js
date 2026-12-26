@@ -7,7 +7,7 @@ let rulerWidth=0;
 function saveCamera(){return {cx,cy,level}}
 const titleBlock=$('#titleBlock'),ruler=$('#ruler');
 // Plan the plate once in the coordinates of the opening view.
-const principal=21.45;
+const plateLimit=28,principal=21.45;
 const centreLon=()=>small&&w/h<1.2?82.7:meridian;
 const planProjected=(u,v)=>[w/2+(u-centreLon())*base*.93,h/2+(principal-v)*base];
 const planPoint=(lon,lat)=>planProjected(...conic(lon,lat));
@@ -139,7 +139,7 @@ function draw(ink){
  c.save();c.beginPath();c.rect(inset,inset,w-inset*2,h-inset*2);c.clip();
  leaders();printNames();c.restore();
  scaleBar();
- zoomStatus(level,24);syncLocation();
+ zoomStatus(level,plateLimit);syncLocation();
  frame.toggleAttribute('data-painted',!resizePlan&&(level>1.9?matches(detail)&&covers(detail)&&!words.pending:matches(overview)&&!overview.preview));
 }
 // Print coordinates at the actual intersections of the projected graticule

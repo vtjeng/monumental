@@ -8,6 +8,15 @@ function reveal(scale,start,width=.18,end=Infinity){
  return end===Infinity?opacity:opacity*(1-smooth((scale/(end*.8)-1)/.25))
 }
 
+// Leave room for the last name to finish fading. Reservations still
+// extend to the camera limit so later collisions remain visible to the planner.
+function labelFade(limit,width=.18){
+ return {
+  lastStart:limit/(1+width),
+  opacity:(scale,start,end=Infinity)=>reveal(scale,start,width,end)
+ }
+}
+
 // Give each form of a place its own named drawing function. To change
 // form, draw both at the same anchor with weights 1-t and t from reveal().
 // Keep the place's own fade independent of the transition between forms.

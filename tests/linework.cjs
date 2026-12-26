@@ -15,7 +15,7 @@ function check(){
   return mode+' '+start+' '+(a<b?a+' '+b:b+' '+a)
  }
  function record(mode,start,q){
-  assert(Number.isFinite(start)&&start>=0&&start<24,'unreachable '+mode+' detail');
+  assert(Number.isFinite(start)&&start>=0&&start<plateLimit,'unreachable '+mode+' detail');
   for(let i=2;i<q.length;i+=2){
    const key=edge(mode,start,q[i-2],q[i-1],q[i],q[i+1]);
    expected.set(key,(expected.get(key)||0)+1)
@@ -79,7 +79,7 @@ function check(){
  const blocks=penPaths();
  const rivers=blocks.filter(b=>b.network==='river');
  // Count the arms meeting at the exact projected dot on every simplified
- // drawing. A tiny separation in the source can span several pixels at 24×.
+ // drawing. A tiny separation in the source can span several pixels at full zoom.
  for(const [name,lon,lat] of [
   ['Bhima–Krishna',77.2854,16.4104],['Sutlej–Chenab',71.0161,29.3679],['Panjnad–Indus',70.6372,29.0424]
  ]){
@@ -159,9 +159,9 @@ function check(){
   base=Math.max(5.5,Math.min((w-2*inset-16)/28.25,(h-2*inset-9)/29.55));
   pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
   layout();
-  for(level of [1,9,24])for(const m of markers){
+  for(level of [1,9,plateLimit])for(const m of markers){
    const {x,y,z}=centreTarget(m);
-   assert(z>=level&&z<=24);
+   assert(z>=level&&z<=plateLimit);
    const X=m.a*z+w/2*(1-z)+(centreLon()-x)*base*z*.93+m.dx*inkRatio(z);
    const Y=m.b*z+h/2*(1-z)+(y-principal)*base*z+m.dy*inkRatio(z);
    assert(Math.hypot(X-w/2,Y-h/2)<.001,m.s.name);

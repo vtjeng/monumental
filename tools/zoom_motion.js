@@ -33,6 +33,10 @@ maxGapEm=>{
   };
   c.drawImage=(item,x,y,width,height)=>{
    const id=names.get(item);
+   // With margins and controls removed, globalAlpha measures the fade.
+   // Lighter lettering gets its colour in the bitmap itself.
+   if(closest&&Math.round(c.globalAlpha*255)<255)
+    throw Error(id+' still fading at maximum zoom ('+c.globalAlpha+')');
    if(item.dot&&!item.peak){
     if(!mark.hasSymbol(id))throw Error('Missing settlement symbol for '+id);
     symbols.add(item)
@@ -106,9 +110,9 @@ maxGapEm=>{
    if(!roads.has(path))roads.set(path,'road '+roads.size);
    line(roads.get(path),c.globalAlpha,c.lineWidth*scale)
   };
-  return zoomSweep(24,(z,emit)=>{
+  return zoomSweep(plateLimit,(z,emit)=>{
    mark=emit;
-   closest=z===24;
+   closest=z===plateLimit;
    level=layoutZoom=z;scale=base*z;ratio=inkRatio(z);
    movePins();
    for(const {s,x,y,X,Y} of markers)if(!s.button.hidden)pin(s,X-x,Y-y,1,pinBase*ratio);

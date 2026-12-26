@@ -15,8 +15,8 @@ const src=[read('monuments'),read('coasts'),read('river-links'),read('river-bank
            paper.slice(paper.indexOf('const shorePen=')),read('linework'),
            fs.readFileSync('shared/zoom.js','utf8')].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
-const {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
-  '\nreturn {paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
+const {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
+  '\nreturn {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
 // A fitted sheet needs only borders and coastlines for its label layout.
 // Request the simplified road first, then zoom in and back out.
@@ -57,7 +57,7 @@ for(const line of coast){
   if(v.fixed)assert.equal(v.cut,0);
   // Java, Madura and Bali. Measure remaining straight runs in CSS pixels.
   if(v.x>105.25&&v.x<115.75&&v.y>6&&v.y<9){
-   runs.push(5000*Math.hypot(v.ix-u.ox,v.iy-u.oy))
+   runs.push(chartLimit*Math.hypot(v.ix-u.ox,v.iy-u.oy))
   }
  }
  // Finer paths insert detail between the same bends. Even the coarsest
@@ -180,6 +180,7 @@ const draw=painter({
 },[[],[sample]]);
 const camera={x:sample.l,y:-sample.t,mx:0,my:0,left:0,top:0,right:600,bottom:400};
 const scales=[8,16,32,64,128,256,512,1024,2048,4096].flatMap(s=>[s*.999,s,s*1.001,s*1.25]);
+scales.push(chartLimit);
 const frames=new Map();
 for(const s of [...scales,...scales.slice().reverse()]){
  dots.length=0;

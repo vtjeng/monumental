@@ -1,4 +1,5 @@
 'use strict';
+const nameFade=labelFade(chartLimit);
 function clearance(p,x,y,a,b,margin=12,rects=p.fixed){
  let gap=Math.min(x-a-p.left,p.right-x-a,y-b-p.top,p.bottom-y-b);
  for(const [l,t,r,d,opacity=1] of rects){
@@ -160,7 +161,7 @@ function planNames(p){
     cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
     show=s
    }
-   if(cost<score){
+   if(show<=nameFade.lastStart&&cost<score){
     choice=b;start=show;score=cost;
     if(cost===at)break
    }
@@ -383,7 +384,7 @@ function paintWords(p){
   if(preview&&markers.some(({X,Y})=>
    Math.abs(l-X)<word.a+pinSize/2&&Math.abs(t-Y)<word.b+pinSize/2))continue;
   const x=l-dx,y=t-dy;
-  let alpha=reveal(p.s,start<=base?0:start,.18,end);
+  let alpha=nameFade.opacity(p.s,start<=base?0:start,end);
   if(item.site){
    const button=item.site.button;
    if(!markers.some(m=>m.s===item.site))continue;

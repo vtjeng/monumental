@@ -13,7 +13,7 @@ sites=>{
    // Blue ink (12,96,154) over white, weighted by pixel opacity.
    return 100*alpha/(255*W*H)*(1-(12+96+154)/765)
   }
-  const scales=[...Array.from({length:91},(_,i)=>1+i/20),6,7,8,9,10,12,14,16,18,20,22,24,3,2,1];
+  const scales=[...Array.from({length:91},(_,i)=>1+i/20),6,7,8,9,10,12,14,16,18,20,22,24,26,plateLimit,3,2,1];
   return checkRiverInk(sites,scales,sample,{maxJump:.20})
  }finally{strokes=all}
 }
