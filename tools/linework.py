@@ -394,16 +394,20 @@ for keys,files,tol,limit in [
         labels = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind=='lake']
         def degrees(ring):
             return [(x/1000,y/1000) for x,y in ring]
+        # Join short river approaches first. A dry headland must
+        # preserve the complete course, including this last segment.
+        junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))
+        barriers = [*routes,*(Polygon(degrees(r)) for r in result['lakePath']),
+                    *(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
+        marine = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind in ('reef','anchorage','bay')]
+        inlets.dry_headlands(root,group,sites,[*barriers,*marine],'--cached-alternatives' in sys.argv)
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
-        protected = [*routes,*sites,*(Polygon(degrees(r)) for r in result['lakePath']),
-                     *(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
+        protected = [*barriers,*sites]
         for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):
             for ring in (lake.exterior,*lake.interiors):
                 result['lakePath'].append([(round(x*10000)/10,round(y*10000)/10) for x,y in ring.coords])
         junctions.update(line[end] for line in streams_drawn for end in (0,-1))
-        # The final waterline is known only after the coastal road checks.
         coastal_keys.update(keys)
-        junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))
     if 'rivers' in group:
         streams_drawn = list(lines(group))
         reveal = [0]*(len(streams_drawn)-len(starts))+starts

@@ -66,6 +66,32 @@ class Inlets(unittest.TestCase):
         self.assertIsNone(trace(box(-.02,.004,.02,.006)))
         self.assertIsNone(trace(water,[LineString([(-.02,.003),(.02,.003)])]))
 
+    def test_recover_an_island_shore_in_all_three_fills(self):
+        # The island, unlike the mainland, ends just short of the town.
+        mainland = list(box(2000,0,5000,3000).exterior.coords)
+        island = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
+        radar = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])
+        extent = box(0,0,1,1)
+        def draw(extra=(),barriers=()):
+            group = dict(india=[mainland,island],coast=[mainland,island,*extra],
+                         states={'mainland':[mainland],'isles':[island]})
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(extent,Polygon())), \
+                 patch('survey.tile',return_value=radar), \
+                 patch('worldcover.coverage',return_value=(extent,Polygon())):
+                inlets.dry_headlands(None,group,[Point(.5,.504)],barriers,True)
+            self.assertEqual(group['coast'][1],group['india'][1])
+            self.assertEqual(group['coast'][1],group['states']['isles'][0])
+            self.assertEqual(group['india'][0],mainland)
+            return Polygon(group['india'][1])
+        self.assertTrue(draw().contains(Point(500,504)))
+        # Respect both a charted river and a foreign islet across a channel.
+        # Include a river that touches the old shore at its last point.
+        for end in (.5,.505):
+            self.assertEqual(draw(barriers=[LineString([(.5,.49),(.5,end)])]),Polygon(island))
+        islet = list(box(505,502,510,508).exterior.coords)
+        self.assertEqual(draw([islet]),Polygon(island))
+
     def test_demand_evidence_for_both_water_and_land(self):
         old = box(0,0,.2,.1)
         # The survey removes a broad strip but adds a small spit.

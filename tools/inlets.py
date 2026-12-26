@@ -208,6 +208,28 @@ def coastal_places(folder, group, sites, radar, names, sources, protected):
             changed.append(gain)
 
 
+def dry_headlands(folder, group, sites, barriers, cached):
+    """Update the Indian coast, national outline and state together."""
+    def outlines(key):
+        return [Polygon([(x/1000,y/1000) for x,y in ring]) for ring in group[key] if len(ring)>3]
+
+    home = STRtree(outlines('india'))
+    chart = STRtree(outlines('coast'))
+    options = water_edges.dry_sections(folder,home,chart,sites,[],barriers,cached)
+    changed = []
+    for i,arc,_,patch in options:
+        # A survey can lead across a strait, or follow a land border.
+        # The shore being replaced must already be on the sea mask.
+        if (any(patch.intersects(other) for other in changed)
+                or any(j!=i for j in home.query(patch,predicate='intersects'))):
+            continue
+        if any(patch.intersection(chart.geometries[j]).area>1e-10
+               for j in chart.query(patch,predicate='intersects')):
+            continue
+        if water_edges.splice_plate(group,[arc],[]):
+            changed.append(patch)
+
+
 def restore(folder, group, routes, rivers, lakes, sites, cached):
     def degrees(ring):
         return [(x/1000,y/1000) for x,y in ring]

@@ -69,6 +69,25 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(draw([town],inland=box(0,.501,1,1)),shore)
         self.assertEqual(draw([town],frame=box(.48,0,.52,1)),shore)
 
+    def test_follow_a_headland_to_its_second_tie(self):
+        site = Point(.49,.506)
+        radar = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])
+        # These sloping shores meet between grid points. Keep the
+        # crossing exact after dissolving the survey window seam.
+        shore = Polygon([(0,0),(0,.4983),(1,.5019),(1,0)])
+        west = box(0,0,.55,1)
+        whole = box(0,0,1,1)
+        def compare(folder,zone):
+            return (whole if zone.bounds[2]>.55 else west),Polygon()
+        rings = [sections.grid(shore.exterior)]
+        with patch('survey.radar_tiles',return_value=['tile']), \
+             patch('water_edges.masks',return_value=(whole,Polygon())), \
+             patch('survey.tile',return_value=radar), \
+             patch('worldcover.coverage',side_effect=compare):
+            water_edges.dry_shores(None,rings,[],[site],[],[],set(),True)
+        self.assertTrue(sections.polygon(rings[0]).contains(site))
+        self.assertTrue(sections.polygon(rings[0]).contains(Point(.59,.501)))
+
     def test_restore_dry_village_bank_without_moving_outlets(self):
         # The plate extends this lake 200 metres beyond both surveys.
         lake = Polygon([(.1,.1),(.2,.1),(.2,.2),(.15,.2),(.1,.2)])

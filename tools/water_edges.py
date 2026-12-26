@@ -4,7 +4,7 @@ from itertools import combinations, permutations, product
 from math import dist, isclose
 
 from shapely import (LineString, Point, Polygon, STRtree, build_area, get_parts, line_merge,
-                     linestrings, make_valid, node, union_all)
+                     linestrings, make_valid, node, set_precision, union_all)
 from shapely.ops import substring
 
 import openstreetmap
@@ -141,16 +141,54 @@ def island_paths(body):
     return [[v for x,y in sections.grid(hole) for v in (x,-y)] for hole in body.interiors]
 
 
-def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached):
-    """Revisit missing road approaches and places after the main shores are drawn."""
-    islands = list(map(sections.polygon,rings))
-    home = STRtree(islands)
-    chart = STRtree([*islands,*neighbours])
+def surveyed_ground(folder, target, island, cached):
+    """Follow the dry ground at a place until it rejoins the chart or runs out of evidence."""
+    zone = target.buffer(.015)
+    previous = None
+    while True:
+        names = tuple(survey.radar_tiles(folder,[zone],cached))
+        bounds,inland = masks(folder,names)
+        ground = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(inland)
+        if not ground.intersects(target):
+            return
+        window,wet = worldcover.coverage(folder,zone)
+        frame = bounds.intersection(window)
+        local = ground.intersection(frame)
+        if not isinstance(target,Point):
+            return frame,local.difference(wet)
+
+        # Join numerical seams between adjacent survey windows. Follow
+        # only the connected land containing the site, even at a delta.
+        frame = set_precision(frame,1e-7)
+        if previous is not None and previous.covers(frame):
+            return
+        previous = frame
+        # Snap just this overlay. Rounding later intersections would
+        # move the two ties off the original shore.
+        dry = local.buffer(0).difference(wet,grid_size=1e-7)
+        body = next((p for p in get_parts(dry) if p.contains(target)),None)
+        if body is None:
+            return
+        addition = next((p for p in get_parts(body.difference(island)) if p.contains(target)),None)
+        if addition is None:
+            return
+        if frame.contains_properly(addition):
+            return frame,body
+        # A clipped edge is never a shore. Follow the cut into the
+        # next window, stopping at missing tiles or a regional change.
+        zone = zone.union(addition.buffer(.001))
+        x,y,u,v = zone.bounds
+        if max(u-x,v-y)>.35:
+            return
+
+
+def dry_sections(folder, home, chart, sites, roads, barriers, cached):
+    """Find missing shore sections for both the plate and the archipelago."""
     # Check short gaps near land. Both ties must lie on the same
     # island, even for a road that continues across the channel.
     targets = []
     for p in sites:
-        if not len(chart.query(p,predicate='covered_by')) and len(home.query(p,predicate='dwithin',distance=.01)):
+        if not len(chart.query(p,predicate='covered_by')) and len(home.query(p,predicate='dwithin',distance=.014)):
             targets.append(p)
     for road in roads:
         if not len(home.query(road,predicate='intersects')) or len(home.query(road,predicate='within')):
@@ -165,23 +203,27 @@ def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached)
     empty = STRtree([])
     options = {}
     for target in targets:
-        zone = target.buffer(.015)
-        names = tuple(survey.radar_tiles(folder,[zone],cached))
-        bounds,inland = masks(folder,names)
-        ground = union_all([survey.tile(folder,n,'BA040') for n in names]).difference(inland)
-        if not ground.intersects(target):
+        nearby = ([home.nearest(target)] if isinstance(target,Point)
+                  else home.query(target,predicate='dwithin',distance=.014))
+        if not len(nearby):
             continue
-        window,wet = worldcover.coverage(folder,zone)
-        frame = bounds.intersection(window)
-        dry = ground.intersection(frame).difference(wet)
+        evidence = surveyed_ground(folder,target,home.geometries[nearby[0]],cached)
+        if not evidence:
+            continue
+        frame,dry = evidence
         # A sliver along a pixel edge can disappear when the pen
         # rounds a bend. Look for support a full WorldCover pixel
         # inland, including on a partially submerged approach.
         if not dry.intersects(target):
             continue
-        supported = target.intersection(dry.buffer(-.0001))
-        if supported.is_empty:
-            continue
+        if isinstance(target,Point):
+            if dry.boundary.distance(target)<=.0001:
+                continue
+            supported = target
+        else:
+            supported = target.intersection(dry.buffer(-.0001))
+            if supported.is_empty:
+                continue
         source = STRtree([p.exterior for p in get_parts(dry)
                           if isinstance(p,Polygon) and p.intersects(target)])
 
@@ -192,17 +234,25 @@ def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached)
                 return False
             if not patch.intersects(supported) or len(protected.query(patch,predicate='intersects')):
                 return False
-            if patch.difference(dry).area>.1*patch.area:
+            tolerance = .04 if isinstance(target,Point) else .1
+            if patch.difference(dry).area>tolerance*patch.area:
                 return False
             if isinstance(target,Point):
                 return patch.contains(target)
             return target.intersection(patch).intersection(dry).length>.0005
 
-        for i in home.query(target,predicate='dwithin',distance=.01):
-            shore = islands[i].exterior
-            for a,b,arc,_ in sections.replacements(shore,source,land,empty,links,empty,confirm=confirmed):
-                options[i,a,b] = (i,arc,b-a)
-    return sections.refine(rings,neighbours,[options[k] for k in sorted(options)],fixed,STRtree(roads))
+        for i in nearby:
+            shore = home.geometries[i].exterior
+            for a,b,arc,patch in sections.replacements(shore,source,land,empty,links,empty,confirm=confirmed):
+                options[i,a,b] = (i,arc,b-a,patch)
+    return [options[k] for k in sorted(options)]
+
+
+def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached):
+    islands = list(map(sections.polygon,rings))
+    chart = STRtree([*islands,*neighbours])
+    options = dry_sections(folder,STRtree(islands),chart,sites,roads,barriers,cached)
+    return sections.refine(rings,neighbours,[item[:3] for item in options],fixed,STRtree(roads))
 
 
 def site_banks(folder, rings, islands, sites, barriers, fixed, cached):
