@@ -32,6 +32,23 @@ class Geography(unittest.TestCase):
         self.assertNotIn('crossing',end)  # Never request bridge data for rivers.
         self.assertIn('w001n00',geo.missing_tiles(data['issues'],{}))
 
+    def test_find_a_missing_reach_even_when_both_ends_have_other_outlets(self):
+        land = [list(box(0,0,1,1).exterior.coords)]
+        data = dict(land=land,home=land,lakes=[],rivers=[[(0,.5),(.49,.5)],[(.51,.5),(1,.5)]],
+                    routes={},issues=[])
+        layers = geo.analyse(data)
+        self.assertFalse(data['issues'])
+        wet = box(0,.49,1,.51)
+        def gaps(water):
+            with patch('worldcover.coverage',return_value=(wet,water)):
+                return list(geo.surveyed_river_gaps(None,layers,.001,False))
+        gap, = gaps(wet)
+        self.assertEqual(gap['path'],[(.49,.5),(.51,.5)])
+        self.assertEqual(gap['region'],'home')
+        self.assertFalse(gaps(wet.difference(box(.498,0,.502,1))))
+        layers['lakes'] = rings(wet)
+        self.assertFalse(gaps(wet))
+
     def test_clip_a_diagonal_at_the_actual_shore(self):
         # Subtracting the rounded land portion from the original line
         # can spuriously report the entire oblique segment as offshore.

@@ -9,6 +9,7 @@ from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get
                      line_merge, prepare, set_precision, union_all)
 
 import bridges
+import confluences
 import global_water
 import shore
 import shapefile
@@ -82,6 +83,19 @@ def river_focus(group,rivers,water):
                 best = gap
                 focus = xy
     return focus
+
+
+def surveyed_river_gaps(folder, layers, tolerance, fetch):
+    """Review missing reaches even when the drawing has another way out."""
+    for *_,link in confluences.facing_ends(layers['rivers'],tolerance):
+        if (len(layers['lakes'].query(link,predicate='dwithin',distance=tolerance))
+                or not len(layers['land'].query(link,predicate='within'))):
+            continue
+        if confluences.covered(folder,link,fetch=fetch):
+            local = len(layers['home'].query(link,predicate='intersects'))
+            path = list(link.coords)
+            yield dict(mode='rivers',kind='river gap',path=path,xy=path[0],
+                       metres=round(length(path)),region='home' if local else 'surroundings')
 
 
 def join_crossings(rows):
@@ -429,7 +443,7 @@ def panel(group,data,layers,refs,tiles,folder,towns):
         sources['SWBD coverage'] = trace(tiles[n] for n in coverage)
         sources['SWBD land'] = trace(survey.tile(folder,n,'BA040') for n in coverage)
         sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
-    if any(r['kind']=='satellite water' for r in group):
+    if any(r['kind'] in ('satellite water','river gap') for r in group):
         bounds,wet = worldcover.coverage(folder,view,fetch=False)
         sources['WorldCover coverage'] = trace([bounds])
         sources['WorldCover water'] = trace([wet])
@@ -486,6 +500,7 @@ def report(folder,fetch=False,fetch_bridges=False):
     for volume in registry:
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
+        data['issues'].extend(surveyed_river_gaps(folder,layers,data['tolerance'],fetch))
         routes = list(home_routes(layers))
         missing = missing_tiles(data['issues'],tiles,places=data['landPlaces'],routes=routes)
         if missing and fetch:

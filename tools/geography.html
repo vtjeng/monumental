@@ -84,7 +84,7 @@ const labels={
  'satellite water':'Place in water on satellite imagery','surveyed water':'Place on surveyed water','survey crossing':'Surveyed water beneath a route (≥1 km)',
  'outside drawn land':'Place outside land','inside inland water':'Place in inland water',
  'marine feature on land':'Marine feature on land',early:'River appears before outlet',
- isolated:'No drawn river outlet',near:'Possible missed junction',past:'Route runs past a line',late:'Late route connection'
+ 'river gap':'Possible missing reach',isolated:'No drawn river outlet',near:'Possible missed junction',past:'Route runs past a line',late:'Late route connection'
 };
 const title=s=>s[0].toUpperCase()+s.slice(1);
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -114,6 +114,7 @@ function note(r,units){
  }
  if(r.kind==='offshore end'||r.kind==='offshore span')return m+' of river beyond the coast. Compare the surveyed banks and river course before moving the shore or shortening the river.';
  if(r.kind==='early')return m+' of river visible at '+at+' without a visible outlet. Check when the receiving channel appears.';
+ if(r.kind==='river gap')return 'ESA WorldCover (2021) shows continuous water across the '+m+' gap between these river ends. Check whether they belong to the same channel.';
  if(r.kind==='isolated')return m+' of river with no mapped outlet. Check for a missing reach, a true inland ending or clipping at the sheet edge.';
  if(r.kind==='late')return m+' between ends. Visible at '+at+', connected at '+Number(r.until.toFixed(2))+(units==='zoom'?'×':' '+units)+'. Check the connecting stroke’s reveal scale.';
  if(r.kind==='near'||r.kind==='past')return m+' between the marked points. Check the source for a junction, overpass or genuine terminus.';

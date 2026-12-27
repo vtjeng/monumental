@@ -5,6 +5,7 @@ from math import dist, floor
 from urllib.request import urlretrieve
 
 import shapefile
+import worldcover
 from shapely import LineString, MultiPoint, Point, STRtree, distance, line_interpolate_point
 from shapely.ops import substring
 
@@ -51,6 +52,88 @@ def seams(lines, numbers, starts, *, units=1):
             continue
         xy = middle.coords[0]
         lines[a][u] = lines[b][v] = tuple(map(round,xy)) if units>1 else xy
+
+
+def facing_ends(rivers, tolerance):
+    """Find two loose ends approaching the gap from opposite sides, in degrees."""
+    # Compare the last 2 km of each approach. This leaves small headwaters
+    # and braids to surveys with explicit flow directions.
+    span = .02
+    ends = []
+    for j,line in enumerate(rivers.geometries):
+        if line.length<2*span:
+            continue
+        for end in (0,-1):
+            p = Point(line.coords[end])
+            if len(rivers.query(p,predicate='dwithin',distance=tolerance))==1:
+                ends.append((j,end,p,line.interpolate(-span if end else span)))
+    tips = STRtree([p for _,_,p,_ in ends])
+    for k,(i,e,p,a) in enumerate(ends):
+        for m in tips.query(p,predicate='dwithin',distance=.025):
+            j,f,q,b = ends[m]
+            if m<=k or i==j:
+                continue
+            gap = p.distance(q)
+            if gap<=tolerance or min(a.distance(q),b.distance(p))<span+.6*gap:
+                continue
+            if a.distance(b)<.8*(2*span+gap):
+                continue
+            link = LineString([p,q])
+            if (len(rivers.query(link,predicate='intersects'))==2
+                    and link.intersection(rivers.geometries[i]).equals(p)
+                    and link.intersection(rivers.geometries[j]).equals(q)):
+                yield i,e,j,f,link
+
+
+def covered(folder, path, *, fetch=True):
+    bounds,wet = worldcover.coverage(folder,path,fetch=fetch)
+    return bounds.covers(path) and wet.covers(path)
+
+
+def join_over_water(lines, numbers, starts, folder, *, units=1):
+    """Close wider gaps only along observed water on one numbered river."""
+    scale = 1000*units
+    def degrees(points):
+        return LineString([(x/scale,y/scale) for x,y in points])
+
+    rivers = STRtree([degrees(r) if len(r)>1 else LineString() for r in lines])
+    options = []
+    for i,e,j,f,link in facing_ends(rivers,.001/units):
+        if not numbers[i] or numbers[i]!=numbers[j] or starts[i]!=starts[j]:
+            continue
+        if covered(folder,link):
+            options.append((i,e,j,f,link))
+
+    def approach(i,e,other):
+        # Some records double back into the gap before following the river.
+        # Omit that hook only when the straighter approach is itself wet.
+        path = lines[i][::-1] if e else lines[i][:]
+        tip = path[0]
+        gap = dist(tip,other)
+        k = 1
+        while k<len(path) and dist(path[k],other)<gap and dist(path[k],tip)<gap:
+            k += 1
+        if k>1:
+            if k==len(path) or dist(path[k],other)<gap:
+                return
+            chord = degrees([tip,path[k]])
+            if (not covered(folder,chord) or
+                    any(m!=i for m in rivers.query(degrees(path[:k+1]).union(chord),predicate='intersects'))):
+                return
+            path[1:k] = []
+        return path
+
+    # Reject competing links even when both look plausible in isolation.
+    links = STRtree([link for *_,link in options])
+    for i,e,j,f,link in options:
+        if len(links.query(link,predicate='intersects'))!=1:
+            continue
+        a = approach(i,e,lines[j][f])
+        b = approach(j,f,lines[i][e])
+        if a and b and LineString([*reversed(a),*b]).is_simple:
+            a.insert(0,b[0])
+            lines[i][:] = a[::-1] if e else a
+            lines[j][:] = b[::-1] if f else b
 
 
 def candidates(lines, starts):

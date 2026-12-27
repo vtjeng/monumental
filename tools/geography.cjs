@@ -39,6 +39,6 @@ if(map.rivers.length)for(const {kind,group,at} of checkOutlets(map))
  issues.push({mode:'rivers',kind,group:group.map(r=>ids.get(r)),at,
               region:group.some(local)?'home':'surroundings'});
 const rings=lines=>outlines(lines).map(l=>points(l.points));
-console.log(JSON.stringify({volume,checked,issues,starts,units:map.units,landPlaces,
+console.log(JSON.stringify({volume,checked,issues,starts,tolerance:map.tolerance,units:map.units,landPlaces,
  land:rings(map.shores),home:rings(map.home),lakes:map.lakes.map(l=>points(l.points)),
  routes,rivers}));

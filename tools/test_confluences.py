@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString
+from shapely import LineString, STRtree, box
 
 import confluences
 
@@ -71,6 +71,47 @@ class Confluences(unittest.TestCase):
         pieces = [[(-4000,0),(0,0),(30,20)],[(0,0),(3000,0)]]
         confluences.seams(pieces,[1,1],[0,0],units=100)
         self.assertEqual(pieces,[[(-4000,0),(0,0)],[(0,0),(3000,0)]])
+
+    def test_follow_a_continuous_water_surface_across_a_longer_gap(self):
+        wet = box(-.2,-.002,.2,.002)
+        for units in (1,100):
+            # The second course begins with a short overrun back into
+            # the missing stretch. Keep its tip but avoid a hairpin.
+            reaches = [[(-100,0),(0,0)],[(100,0),(15,2),(18,0)]]
+            lines = [[(x*units,y*units) for x,y in r] for r in reaches]
+            with patch('worldcover.coverage',return_value=(wet,wet)):
+                confluences.join_over_water(lines,[1,1],[0,0],None,units=units)
+            self.assertEqual(lines[0][-1],lines[1][-1])
+            self.assertNotIn((15*units,2*units),lines[1])
+
+    def test_keep_unrelated_or_unverified_ends_separate(self):
+        wet = box(-.2,-.002,.2,.002)
+        dry = wet.difference(box(.005,-.01,.006,.01))
+        for ids,starts,water in [([1,2],[0,0],wet),([1,1],[0,1],wet),([1,1],[0,0],dry)]:
+            lines = [[(-100,0),(0,0)],[(18,0),(100,0)]]
+            with patch('worldcover.coverage',return_value=(wet,water)):
+                confluences.join_over_water(lines,ids,starts,None)
+            self.assertNotEqual(lines[0][-1],lines[1][0])
+
+    def test_do_not_cross_two_proposed_joins(self):
+        wet = box(-.2,-.2,.2,.2)
+        # Each matched pair has an uninterrupted route across water.
+        # Survey numbering cannot establish the junction in the middle.
+        lines = [[(-100,0),(-9,0)],[(9,0),(100,0)],[(0,-100),(0,-9)],[(0,9),(0,100)]]
+        original = [r[:] for r in lines]
+        with patch('worldcover.coverage',return_value=(wet,wet)):
+            confluences.join_over_water(lines,[1,1,2,2],[0]*4,None)
+        self.assertEqual(lines,original)
+
+    def test_facing_ends_exclude_forks_and_parallel_rivers(self):
+        west = LineString([(-.1,0),(0,0)])
+        east = LineString([(.018,0),(.1,0)])
+        def gaps(*lines):
+            return list(confluences.facing_ends(STRtree([west,*lines]),.0002))
+        self.assertEqual(len(gaps(east)),1)
+        self.assertFalse(gaps(east,LineString([(.009,.01),(.009,-.01)])))
+        self.assertFalse(gaps(east,LineString([(.018,0),(.018,.1)])))
+        self.assertFalse(gaps(LineString([(.018,0),(-.1,.1)])))
 
     def test_parallel_channels_can_share_a_river_number(self):
         pieces = [[(0,0),(0,100)],[(6,0),(6,100)]]

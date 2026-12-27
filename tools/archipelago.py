@@ -106,7 +106,9 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
 # The regional rivers come from the same survey as India's. Join
 # numbered sections before assigning a reveal scale to each reach.
 regional_rivers = out[2].copy()
-confluences.seams(regional_rivers,river_numbers,[0]*len(regional_rivers),units=100)
+regional_starts = [0]*len(regional_rivers)
+confluences.seams(regional_rivers,river_numbers,regional_starts,units=100)
+confluences.join_over_water(regional_rivers,river_numbers,regional_starts,root,units=100)
 
 road_lines, arterial, ramps = roads.network(root)
 # Rank the approaches together. A short connector at the frontier

@@ -441,6 +441,7 @@ for keys,files,tol,limit in [
         streams_drawn = list(lines(group))
         reveal = [0]*(len(streams_drawn)-len(starts))+starts
         confluences.seams(streams_drawn,numbers,reveal)
+        confluences.join_over_water(streams_drawn,numbers,reveal,root)
         joins = confluences.join(streams_drawn,reveal,root)
         print('Junctions verified with HydroRIVERS:',len(joins))
         # This also pins older tributaries ending on an interior vertex.
