@@ -377,7 +377,7 @@ for keys,files,tol,limit in [
     if 'railPaths' in group:
         tracks = [line for line in lines(group) if len(line)>1]
     if 'coast' in group:
-        displaced = railways.coastal_tracks(root,group,tracks,'--cached-alternatives' in sys.argv)
+        displaced = railways.restore_tracks(root,group,tracks,'--cached-alternatives' in sys.argv)
         routes = [LineString([(x/1000,y/1000) for x,y in line]) for line in tracks]
         for _,p in data['roadLines']:
             routes.append(LineString(list(zip(p[::2],p[1::2]))))

@@ -24,6 +24,27 @@ class Tracks(unittest.TestCase):
             current.append(branch)
         return railways.restore(current,STRtree(tracks),self.bay if water is None else water)[0]
 
+    def test_recover_inland_tracks_without_a_drawn_water_crossing(self):
+        # A reservoir missing from the drawing cuts across the track.
+        # Radar finds it, while the second survey checks the whole bend.
+        home = box(-.1,-.1,.3,.1)
+        def recover(tracks,observed=self.bay,lines=None):
+            network = STRtree(tracks),STRtree([]),STRtree([])
+            def tile(folder,name,code):
+                return {'BA040':home,'BH080':self.bay,'BH140':home.difference(home)}[code]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('survey.tile_bounds',return_value=home),patch('survey.tile',tile), \
+                 patch('railways.main_tracks',return_value=network), \
+                 patch('worldcover.coverage',return_value=(home,observed)):
+                return railways.surveyed_tracks(None,lines or [self.original],home,True)[0]
+
+        track = self.pair()
+        self.assertTrue(recover([track.reverse()]).disjoint(self.bay))
+        self.assertEqual(recover([track],observed=home.difference(home)),self.original)
+        self.assertEqual(recover([track,self.pair(.004)]),self.original)
+        branch = LineString([(.1,0),(.1,-.03)])
+        self.assertEqual(recover([track],lines=[self.original,branch]),self.original)
+
     def test_parallel_tracks_support_one_continuous_course(self):
         left,right = self.pair(),self.pair(.00008)
         for tracks in ((left,right),(right.reverse(),left.reverse())):

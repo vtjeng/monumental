@@ -241,43 +241,6 @@ def inland_gaps(folder, paths, ways):
                         yield i,ref,gap,road,water
 
 
-def detour(folder, line, gap, route, decks, channels):
-    # Use actual intersections on the dry approaches. Never join
-    # halfway across a bridge or flyover, even if the ground is dry.
-    spans = [d for d in decks if route.covers(d)]
-    corridor = union_all(spans).buffer(.0005)
-    a,b = sorted(line.project(Point(gap.coords[k])) for k in (0,-1))
-    ties = sorted((line.project(p),route.project(p)) for p in get_parts(line.intersection(route))
-                  if isinstance(p,Point) and p.disjoint(corridor))
-    # Follow the survey past neighbouring channels too. A tie just
-    # before the next bend can put the old road straight back in water.
-    left = [(d,t) for d,t in ties if d<a-.005 and substring(line,max(0,d-.01),d).disjoint(channels)]
-    right = [(d,t) for d,t in ties if d>b+.005 and substring(line,d,d+.01).disjoint(channels)]
-    if not left or not right:
-        return
-    (start,x),(end,y) = left[-1],right[0]
-    before = substring(line,start,end)
-    trace = substring(route,x,y)
-    new = trace.simplify(.00008)
-    ratio = new.length/before.length
-    offset = new.hausdorff_distance(before)
-    if not new.is_simple or not .8<ratio<1.5 or offset>.05:
-        return
-    area = before.union(new)
-    bounds,water = worldcover.coverage(folder,area)
-    if (not bounds.buffer(1e-8).covers(area) or new.boundary.intersects(water)
-            or gap.intersection(water).difference(corridor).length<.003
-            or new.intersection(water).difference(corridor).length>.0001):
-        return
-    # A longer diversion can follow a series of bridges around the
-    # head of an inlet. Confirm separate crossings in the water mask.
-    if offset>.025 or ratio>1.25:
-        crossings = [d for d in spans if trace.covers(d) and d.intersection(water).length>.5*d.length]
-        if not any(a.distance(b)>.002 for a in crossings for b in crossings):
-            return
-    return start,end,new
-
-
 def follow_highways(folder, lines, ways):
     paths = STRtree(lines)
     edits = defaultdict(list)
@@ -288,7 +251,7 @@ def follow_highways(folder, lines, ways):
         roads,decks = groups({w['id']:w for w in ways+more}.values(),'ref')
         for route in get_parts(line_merge(MultiLineString(roads[ref]))):
             if route.is_simple and not route.is_closed and route.covers(road):
-                change = detour(folder,lines[i],gap,route,decks[ref],water)
+                change = transport.detour(folder,lines[i],gap,route,decks[ref],water)
                 if change:
                     edits[i].append(change)
     apply_edits(lines,edits,paths)

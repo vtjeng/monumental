@@ -1,4 +1,4 @@
-"""Check coastal railway alignments against SWBD and OpenStreetMap."""
+"""Check railway alignments against SWBD and OpenStreetMap."""
 from collections import defaultdict
 
 from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_parts,
@@ -165,6 +165,10 @@ def estuary_tracks(folder, lines, shore, sea, channels):
                     and old.intersection(mask).difference(corridor).length>.003
                     and new.intersection(mask).difference(corridor).length<.0005):
                 edits[i].append((a,b,new))
+    return apply_edits(lines,paths,edits)
+
+
+def apply_edits(lines, paths, edits):
     result = lines.copy()
     for i,options in edits.items():
         revised = transport.revise(lines[i],options,paths,i)
@@ -173,7 +177,34 @@ def estuary_tracks(folder, lines, shore, sea, channels):
     return result
 
 
-def coastal_tracks(folder, group, tracks, cached):
+def surveyed_tracks(folder, lines, mainland, cached):
+    # The drawing may omit the water altogether. Use the same radar
+    # scan as the review gallery before looking for a different track.
+    paths = STRtree(lines)
+    domestic = sorted(paths.query(mainland,predicate='intersects'))
+    cells = [lines[i].intersection(mainland) for i in domestic]
+    names = survey.radar_tiles(folder,cells,cached)
+    tiles = {n:survey.tile_bounds(n) for n in names}
+    local = STRtree(paths.geometries[domestic])
+    gaps = [(domestic[i],gap,water) for i,gap,_,water in transport.surveyed_spans(local,tiles,folder)
+            if mainland.covers(gap)]
+    if not gaps:
+        return lines
+    network,_,decks = main_tracks(folder,[g for _,g,_ in gaps],[])
+    edits = defaultdict(list)
+    for i,gap,water in gaps:
+        for j in sorted(network.query(gap,predicate='dwithin',distance=.025)):
+            track = network.geometries[j]
+            if not track.is_simple or track.is_closed:
+                continue
+            spans = decks.geometries[decks.query(track,predicate='intersects')]
+            change = transport.detour(folder,lines[i],gap,track,spans,water)
+            if change:
+                edits[i].append(change)
+    return apply_edits(lines,paths,edits)
+
+
+def restore_tracks(folder, group, tracks, cached):
     # The drawn coast can hide the same error as the line. Use it only
     # to select radar tiles, then measure every crossing on those tiles.
     def degrees(r):
@@ -206,6 +237,7 @@ def coastal_tracks(folder, group, tracks, cached):
     # that the atlas draws as inlets.
     channels = union_all([survey.tile(folder,n,'BH140') for n in names])
     revised = estuary_tracks(folder,revised,shore,sea,channels)
+    revised = surveyed_tracks(folder,revised,mainland.buffer(0),cached)
     displaced = []
     for path,old,new in zip(tracks,rails,revised):
         if new is not old:
