@@ -82,17 +82,27 @@ function dimensions(site,size,art){
 // Reserve a strip of paper under the stamp. Trace the outside of the
 // painted rows so a road cannot show between columns or through a gate.
 function stampOutline({data,width,height}){
- const outline=new Path2D(),right=[];
+ const outline=new Path2D(),left=[],right=[];
+ // Follow the convex hull from the finial to the eaves. A road grazing
+ // a stepped roof would otherwise leave a sliver of ink in each recess.
+ function extend(side,x,y,sign){
+  while(side.length>=2){
+   const [a,b]=side.at(-2),[u,v]=side.at(-1);
+   if(sign*((u-a)*(y-v)-(v-b)*(x-u))>0)break;
+   side.pop()
+  }
+  side.push([x,y])
+ }
  for(let y=0;y<height;y++){
   let a=0,b=width-1;
   const row=y*width;
   while(a<width&&data[(row+a)*4+3]<8)a++;
   if(a===width)continue;
   while(b>a&&data[(row+b)*4+3]<8)b--;
-  outline.lineTo((a-width/2)/3,(y-height/2)/3);
-  right.push([(b+1-width/2)/3,(y-height/2)/3])
+  extend(left,a,y,-1);
+  extend(right,b+1,y,1)
  }
- for(const pt of right.reverse())outline.lineTo(...pt);
+ for(const [x,y] of left.concat(right.reverse()))outline.lineTo((x-width/2)/3,(y-height/2)/3);
  outline.closePath();
  return outline
 }

@@ -72,6 +72,26 @@ async()=>{
   camera=origin
  }
  checkLand();
+ // At district scale a hairline of the Kyoto road used to peek out
+ // above the roof of Kiyomizu-dera. Sample the central strip between
+ // the finial and the ridge. The full road should emerge farther out.
+ function checkRoof(){
+  const temple=sites[0],ratio=mapInk.canvas.width/w;
+  function ink(scale){
+   camera={lon:temple.lon,lat:temple.lat,scale};
+   paint();
+   const pixels=mapInk.getImageData((w/2-4)*ratio,(h/2-42)*ratio,8*ratio,34*ratio).data;
+   let peak=0;
+   for(let i=3;i<pixels.length;i+=4)peak=Math.max(peak,pixels[i]);
+   return peak
+  }
+  // The smaller stamp clears the road earlier. Allow faint edge pixels.
+  if(ink(plan.small?1050:1360)>48)throw Error('Road sliver above Kiyomizu-dera');
+  if(ink(2300)<200)throw Error('Road missing north of Kiyomizu-dera');
+  camera=origin;
+  paint()
+ }
+ checkRoof();
  // Track the river's rendered centre as Sanjūsangen-dō grows from
  // a dot. Undo camera magnification before comparing screen pixels.
  function checkWaterMotion(){
