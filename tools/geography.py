@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from shapely import (LineString, Point, Polygon, STRtree, box, clip_by_rect, get_parts,
-                     line_merge, prepare, union_all)
+                     line_merge, prepare, set_precision, union_all)
 
 import bridges
 import global_water
@@ -284,20 +284,40 @@ def route_water(row, folder, fetch):
                                        get_parts(line_merge(line.intersection(water)))))
 
 
-def surveyed_places(places, issues, tiles, folder):
-    """Find terrestrial features on radar water even if drawn on land."""
+def surveyed_places(places, issues, tiles, folder, *, missing=(), fetch=False):
+    """Find places on surveyed water even if drawn on land."""
     reported = {(r['name'],*r['xy'],r['type']) for r in issues if r['mode']=='places'}
     anchors = [p for p in places if tuple(p) not in reported]
     points = STRtree([Point(x,y) for _,x,y,_ in anchors])
-    for i,area in survey.water_hits(points,tiles,folder):
+    def finding(i,area,source):
         site = points.geometries[i]
-        if not area.contains(site):
-            continue
         name,x,y,kind = anchors[i]
         edge = area.boundary
         near = edge.interpolate(edge.project(site))
-        yield dict(mode='places',kind='surveyed water',name=name,type=kind,region='sheet',
-                   xy=(x,y),path=[(x,y)],metres=round(distance((x,y),near.coords[0])))
+        return dict(mode='places',kind=source,name=name,type=kind,region='sheet',
+                    xy=(x,y),path=[(x,y)],metres=round(distance((x,y),near.coords[0])))
+
+    gaps = {i for cell in missing for i in points.query(survey.tile_bounds(cell))}
+    for i,area in survey.water_hits(points,tiles,folder):
+        if area.contains(points.geometries[i]):
+            gaps.discard(i)
+            yield finding(i,area,'surveyed water')
+
+    # Missing SWBD coverage says nothing about land. Require a full
+    # satellite neighbourhood, joining windows across seams first.
+    checked = 0
+    for i in sorted(gaps):
+        point = points.geometries[i]
+        zone = point.buffer(MARGIN)
+        bounds,wet = worldcover.coverage(folder,zone,fetch=fetch)
+        if not bounds.buffer(1e-8).covers(zone):
+            continue
+        checked += 1
+        water = set_precision(wet,1e-7)
+        if water.contains(point):
+            yield finding(i,water,'satellite water')
+    if gaps:
+        print('WorldCover checked',checked,'of',len(gaps),'places with incomplete radar coverage',flush=True)
 
 
 def compare(issue,tiles,folder):
@@ -409,6 +429,10 @@ def panel(group,data,layers,refs,tiles,folder,towns):
         sources['SWBD coverage'] = trace(tiles[n] for n in coverage)
         sources['SWBD land'] = trace(survey.tile(folder,n,'BA040') for n in coverage)
         sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
+    if any(r['kind']=='satellite water' for r in group):
+        bounds,wet = worldcover.coverage(folder,view,fetch=False)
+        sources['WorldCover coverage'] = trace([bounds])
+        sources['WorldCover water'] = trace([wet])
     for issue in group:
         if 'alternative' in issue:
             issue['candidateMark'] = xy(*issue['alternative'][1])
@@ -471,7 +495,8 @@ def report(folder,fetch=False,fetch_bridges=False):
             missing -= {n[:-1] for n in tiles}
         if missing:
             print(volume,'missing SWBD cells:',*sorted(missing),flush=True)
-        data['issues'].extend(surveyed_places(data['landPlaces'],data['issues'],tiles,folder))
+        data['issues'].extend(surveyed_places(data['landPlaces'],data['issues'],tiles,folder,
+                                               missing=missing,fetch=fetch))
         data['issues'].extend(surveyed_routes(routes,tiles,folder))
         join_crossings(data['issues'])
         decks = bridges.decks(folder,data['issues'],fetch_bridges)

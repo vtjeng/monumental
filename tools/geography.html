@@ -81,7 +81,7 @@ const $=id=>document.getElementById(id);
 const labels={
  'offshore span':'River crosses open sea','offshore end':'River end at sea',
  'open water':'Route over open water','inland water':'Route over inland water',
- 'surveyed water':'Place on surveyed water','survey crossing':'Surveyed water beneath a route (≥1 km)',
+ 'satellite water':'Place in water on satellite imagery','surveyed water':'Place on surveyed water','survey crossing':'Surveyed water beneath a route (≥1 km)',
  'outside drawn land':'Place outside land','inside inland water':'Place in inland water',
  'marine feature on land':'Marine feature on land',early:'River appears before outlet',
  isolated:'No drawn river outlet',near:'Possible missed junction',past:'Route runs past a line',late:'Late route connection'
@@ -104,6 +104,7 @@ function note(r,units){
   const deck=r.overlap?' A mapped bridge follows '+r.overlap+'% of the stretch.':'';
   return 'The atlas shows land along '+m+' of this route where SWBD (2000) shows water.'+observed+deck
  }
+ if(r.kind==='satellite water')return 'Radar coverage is incomplete. ESA WorldCover (2021) shows permanent water at the marker. The nearest edge in the satellite sample is '+m+' away.';
  if(r.kind==='surveyed water')return 'SWBD shows water around this point for about '+m+'. Compare survey dates and check the named location before moving it.';
  if(r.name){
   const expected=r.kind==='marine feature on land'?'water':'land';
@@ -128,8 +129,12 @@ function panel(c,rows,right,stage){
  if(right){
   ink=paths('SWBD coverage','lakes')+paths('SWBD land','land')+paths('SWBD water','lakes');
   if(ink)sources.push('SWBD');
+  if(data['WorldCover coverage']){
+   ink+=paths('WorldCover coverage','land')+paths('WorldCover water','lakes');
+   sources.push('ESA WorldCover 2021')
+  }
   for(const name of Object.keys(data)){
-   if(name.startsWith('SWBD'))continue;
+   if(name.startsWith('SWBD')||name.startsWith('WorldCover'))continue;
    sources.push(name);
    ink+=paths(name,name.startsWith('BIG')?'coast':name.split(' ').at(-1))
   }

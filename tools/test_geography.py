@@ -203,6 +203,24 @@ class Geography(unittest.TestCase):
         self.assertCountEqual([r['name'] for r in west],['Lake','Fort','Hill'])
         self.assertAlmostEqual(next(r['metres'] for r in rows if r['name']=='Bay'),11119,delta=2)
 
+    def test_cover_a_missing_radar_tile_with_satellite_water(self):
+        # The western tile exists. Check only the unsurveyed eastern
+        # town. A partial satellite window cannot establish its setting.
+        places = [('West',.4,.5,'town'),('East',1.4,.5,'town')]
+        tiles = {'e000n00e':box(0,0,1,1)}
+        water = box(1.399,.49,1.41,.51)
+        def check(bounds):
+            with patch.object(geo.survey,'water_hits',return_value=[]), \
+                 patch('worldcover.coverage',return_value=(bounds,water)) as cover:
+                rows = list(geo.surveyed_places(places,[],tiles,None,missing={'e001n00'}))
+                cover.assert_called_once()
+                self.assertFalse(cover.call_args.kwargs['fetch'])
+            return rows
+        row, = check(box(1,0,2,1))
+        self.assertEqual((row['name'],row['kind']),('East','satellite water'))
+        self.assertAlmostEqual(row['metres'],111,delta=1)
+        self.assertFalse(check(box(1.4,0,2,1)))
+
     def test_offer_a_linked_town_only_with_independent_land_and_water_evidence(self):
         # Natural Earth marks the town in a bay. Its GeoNames ID points
         # just inland. A second, nearer namesake has a different ID.
