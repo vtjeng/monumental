@@ -17,9 +17,12 @@ import worldcover
 
 
 @lru_cache(maxsize=32)
-def masks(folder, names):
+def masks(folder, names, *, include_sea=False):
     bounds = union_all([survey.tile_bounds(n) for n in names])
     inland = union_all([survey.tile(folder,n,code) for n in names for code in ('BH080','BH140')])
+    if include_sea:
+        land = union_all([survey.tile(folder,n,'BA040') for n in names])
+        inland = inland.union(bounds.difference(land))
     return bounds,inland
 
 

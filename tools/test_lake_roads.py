@@ -5,6 +5,7 @@ from unittest.mock import patch
 from shapely import LineString, Polygon, STRtree, box
 
 import lake_roads
+import water_edges
 
 
 class LakeRoads(unittest.TestCase):
@@ -37,6 +38,29 @@ class LakeRoads(unittest.TestCase):
         self.assertFalse(self.recover([self.road],observed=self.lake))
         self.assertFalse(self.recover([self.road],coverage=box(.004,0,.04,.04)))
         self.assertFalse(self.recover([self.road],radar=Polygon()))
+
+    def test_dry_spur_at_a_tidal_inlet(self):
+        # The atlas continues an inlet well inland of the surveyed
+        # head. The radar tiles classify tidal water as sea.
+        self.lake = box(.01,.01,.04,.04).union(box(.024,.04,.026,.055))
+        road = LineString([(.02,.05),(.03,.05)])
+        water = box(.005,.005,.045,.041)
+        frame = box(0,0,1,1)
+        def tile(folder,name,code):
+            return frame.difference(water) if code=='BA040' else Polygon()
+
+        def recover(observed):
+            with patch('survey.radar_tiles',return_value=['e000n00a']), \
+                 patch('survey.tile',side_effect=tile), \
+                 patch('worldcover.coverage',return_value=(frame,observed)):
+                water_edges.masks.cache_clear()
+                self.addCleanup(water_edges.masks.cache_clear)
+                return list(lake_roads.recover(None,[self.lake],[],[road],[],None))
+
+        (_,lake,_), = recover(water)
+        self.assertTrue(road.disjoint(lake))
+        self.assertFalse(recover(Polygon()))
+        self.assertFalse(recover(self.lake))
 
     def test_no_detour_around_an_island(self):
         island = box(.002,.012,.008,.028)
