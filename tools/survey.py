@@ -866,39 +866,14 @@ def plate(folder, group):
                 rings.append(coords(shape.exterior))
 
 
-def bank_detail(features, banks):
-    """Restore bends near settlements and the islands inside broad channels."""
-    # Source FID and settlement anchors where a shortcut crossed the town.
-    # Restore original intermediate vertices, keeping the surveyed endpoints.
-    bends = {
-        472: (117.1957,-.5712), 536: (116.7849,2.6903), 537: (109.9833,-.0833),
-        647: (110.5167,-1.25), 985: (139.7075,-3.759), 1247: (101.0152,1.5538),
-        1445: (103.8699,-3.4497)
-    }
+def bank_islands(features, banks):
+    """Keep the surveyed islands inside broad channels."""
     holes = []
     for feature in features:
-        focus = bends.get(feature['attributes']['FID'])
         for ring in feature['geometry']['rings']:
             poly = Polygon(ring)
             if poly.exterior.is_ccw:
                 holes.append(poly)
-            elif focus and poly.distance(Point(focus))<.001:
-                source = grid(poly.exterior)[:-1]
-                positions = {p:i for i,p in enumerate(source)}
-                x,y = vertex(focus)
-                for i,bank in enumerate(banks):
-                    if not Polygon(bank).contains(Point(x,y)):
-                        continue
-                    refined = [bank[0]]
-                    for a,b in zip(bank,bank[1:]):
-                        if a in positions and b in positions and LineString([a,b]).distance(Point(x,y))<500:
-                            u,v = positions[a],positions[b]
-                            step = 1 if (v-u)%len(source)<len(source)/2 else -1
-                            arc = [source[(u+j*step)%len(source)] for j in range(1,((v-u)*step)%len(source))]
-                            refined.extend(arc)
-                        refined.append(b)
-                    if Polygon(refined).is_valid:
-                        banks[i] = refined
 
     # A hole must fit wholly within its drawn parent after simplification.
     # Keep it in the same fill path, with the same reveal time.

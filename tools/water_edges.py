@@ -292,6 +292,69 @@ def dry_shores(folder, rings, neighbours, sites, roads, barriers, fixed, cached)
     return sections.refine(rings,neighbours,[item[:3] for item in options],fixed,STRtree(roads))
 
 
+def bank_bends_near_site(bank, body, site):
+    # Reinsert only the survey points between existing vertices. Follow
+    # the orientation of the ring, even when a bend is very detailed.
+    source = sections.grid(body.exterior)[:-1]
+    positions = {p:i for i,p in enumerate(source)}
+    step = 1 if Polygon(bank).exterior.is_ccw==body.exterior.is_ccw else -1
+    focus = Point(sections.vertex(site.coords[0]))
+    # Try the full survey first. If that would submerge a road or
+    # stream, limit the restoration to the vicinity of the site, then
+    # to the simplification tolerance of the original bank.
+    candidates = {radius:[bank[0]] for radius in (float("inf"),500,100)}
+    for a,b in zip(bank,bank[1:]):
+        if a in positions and b in positions and LineString([a,b]).distance(focus)<500:
+            u,v = positions[a],positions[b]
+            count = ((v-u)*step)%len(source)
+            for j in range(1,count):
+                q = source[(u+j*step)%len(source)]
+                distance = dist(q,focus.coords[0])
+                for radius,points in candidates.items():
+                    if distance<radius:
+                        points.append(q)
+        for points in candidates.values():
+            points.append(b)
+    previous = bank
+    for points in candidates.values():
+        if points!=previous and points!=bank:
+            yield points
+        previous = points
+
+
+def restore_bank_bends(features, rings, islands, sites, barriers):
+    """Recover bends where simplifying the original bank submerged a site."""
+    # Give the independently verified bank from site_banks priority.
+    bodies = list(water_bodies(rings,islands))
+    water = STRtree(bodies)
+    wet = STRtree([p for p in sites if len(water.query(p,predicate='within'))])
+    if not len(wet.geometries):
+        return
+    protected = STRtree([*sites,*barriers])
+    for feature in features:
+        for ring in feature['geometry']['rings']:
+            source = Polygon(ring)
+            if source.exterior.is_ccw or not source.is_valid:
+                continue
+            # The coarsest bank simplification permits .001 degrees of error.
+            for n in wet.query(source.exterior,predicate='dwithin',distance=.001):
+                site = wet.geometries[n]
+                if source.intersects(site):
+                    continue
+                for i in water.query(site,predicate='within'):
+                    body = bodies[i]
+                    if not body.is_valid or not body.contains(site):
+                        continue
+                    for refined in bank_bends_near_site(rings[i],source,site):
+                        new = Polygon(sections.polygon(refined).exterior,body.interiors)
+                        if not new.is_valid or not new.disjoint(site):
+                            continue
+                        if len(protected.query(new.difference(body),predicate='intersects')):
+                            continue
+                        rings[i],bodies[i] = refined,new
+                        break
+
+
 def site_banks(folder, rings, islands, sites, barriers, fixed, cached):
     """Retrace a bank only where both surveys put a mapped site on land."""
     land = STRtree(sites)

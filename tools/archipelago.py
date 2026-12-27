@@ -287,7 +287,7 @@ for border, scale in bodies:
     scales[6].append(scale)
 if any(len(out[k]) != len(scales[k]) for k in scales):
     raise ValueError('River scale missing a matching path')
-bank_islands = survey.bank_detail(water, out[6])
+bank_islands = survey.bank_islands(water,out[6])
 reaches_drawn = out[2]+out[4]
 drawing = [LineString([(x/100000,y/100000) for x,y in q]) for q in out[3]+out[5]]
 islands, sections = survey.refine_coasts(
@@ -346,9 +346,9 @@ land = STRtree(list(map(survey.polygon,out[1])))
 labels = [point for point,kind in places if kind=='lake']
 obstacles = [point for point,kind in places if kind not in ('lake','marsh')]
 strokes = [*road_paths,*streams]
-water_edges.site_banks(root,out[6],bank_islands,settlements,
-                       [*strokes,*labels,*(p.boundary for p in land.geometries)],
-                       fixed,'--cached-alternatives' in sys.argv)
+barriers = [*strokes,*labels,*(p.boundary for p in land.geometries)]
+water_edges.site_banks(root,out[6],bank_islands,settlements,barriers,fixed,'--cached-alternatives' in sys.argv)
+water_edges.restore_bank_bends(water,out[6],bank_islands,settlements,barriers)
 obstacles.extend(water_edges.water_bodies(out[6],bank_islands))
 obstacles.extend(strokes)
 for lake in named_lakes.discover(root,labels,land.geometries,obstacles,'--cached-alternatives' in sys.argv):
