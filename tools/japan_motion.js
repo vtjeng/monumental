@@ -72,11 +72,67 @@ async()=>{
   camera=origin
  }
  checkLand();
+ // Track the river's rendered centre as Sanjūsangen-dō grows from
+ // a dot. Undo camera magnification before comparing screen pixels.
+ function checkWaterMotion(){
+  const mask=surface(256,256),site=sites[9];
+  const draw=()=>{
+   mask.clearRect(0,0,256,256);
+   mask.save();mask.translate(128-w/2,128-h/2);
+   mask.lineWidth=riverWidth(camera.scale);
+   for(const {path} of routePaths(drainage,camera.scale))mask.stroke(path);
+   mask.restore()
+  };
+  let previous;
+  for(let scale=5000;scale<=12000;scale*=1.02){
+   camera={lon:site.lon,lat:site.lat,scale};
+   draw();
+   const row=mask.getImageData(0,128,128,1).data;
+   let sum=0,weight=0;
+   for(let x=0;x<128;x++){
+    const ink=row[4*x+3];
+    sum+=ink*(x+.5-128);weight+=ink
+   }
+   if(!weight)throw Error('Missing river beside '+site.name);
+   const offset=sum/weight*9000/scale;
+   // Leave two pixels for brush texture and rasterisation.
+   if(previous!==undefined&&Math.abs(offset-previous)>2)throw Error('River moved beside '+site.name+' at '+scale);
+   previous=offset
+  }
+  // Search and selection may change which stamps are visible. At a
+  // fixed camera they must leave the underlying waterways identical.
+  const originalPlan=plan;
+  for(const s of sites){
+   camera={lon:s.lon,lat:s.lat,scale:11500};
+   draw();
+   const before=mask.getImageData(0,0,256,256).data;
+   plan={...originalPlan,pins:[]};
+   draw();
+   plan=originalPlan;
+   const after=mask.getImageData(0,0,256,256).data;
+   for(let i=3;i<before.length;i+=4)if(before[i]!==after[i])
+    throw Error('Filtering moved water at '+s.name)
+  }
+  camera=origin
+ }
+ checkWaterMotion();
  // Check the actual ink before the small knockout around each building.
  // A masked river running through the middle of a hall can still look
  // as if the hall spans the river. The bridge should do exactly that.
  function checkBanks(){
   const mask=surface(w,h);
+  // At these two intermediate zooms the pagoda on the river side of
+  // Ishiyama-dera used to take a notch out of the bank. Check the
+  // whole width of the drawing, including two pixels of clear paper.
+  const temple=plan.pins.find(pin=>pin.s.num===51);
+  for(const scale of [3072,5944]){
+   camera={lon:temple.s.lon,lat:temple.s.lat,scale};
+   const growth=nameScale(scale);
+   const width=temple.bw*growth*inscription(scale/growth,temple).size;
+   mask.lineWidth=riverWidth(scale)+width+4;
+   if(routePaths(drainage,scale).some(({path})=>mask.isPointInStroke(path,w/2,h/2)))
+    throw Error('River touching Ishiyama-dera at '+scale)
+  }
   for(const scale of [11500,30000]){
    for(const pin of plan.pins){
     const {s,bw,bh}=pin;

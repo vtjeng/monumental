@@ -85,6 +85,76 @@ def nagasaki_river(coast):
     return points([*river.coords, bank.coords[0]])
 
 
+def draw_water(data):
+    # Inuyama records the diversion into the Kiso beside the castle
+    # in 1886. Keep the upper Gōse instead, using the bends from MLIT
+    # W05-08_23 (c-4851/53/55/57 and c-4863) up to the national sheet.
+    # https://www.city.inuyama.aichi.jp/_res/projects/default_project/_page_/001/001/076/kasenyousui1.pdf
+    gose = next(line for line in data['rivers']
+                if line[:4] == [136.93782, 35.39047, 136.94561, 35.38528])
+    gose[:4] = [136.98490, 35.39094, 136.98342, 35.39102, 136.97935, 35.38833,
+                136.96014, 35.37975]
+
+    # Give riverside monuments a strip of paper at district scale.
+    # Sketch the bends once, so the ink follows the map even when a
+    # building, its cartouche or a whole category comes and goes.
+    east = .82
+    # Blend each bend back into the surveyed course over about 2 km.
+    reach = .02
+    edges = [line for key in ('rivers', 'shores', 'lakes') for line in data[key]]
+    courses = [LineString([(x * east, y) for x, y in zip(line[::2], line[1::2])]) for line in edges]
+    tree = STRtree(courses)
+    shifts = {}
+    source = Path('japan/monuments.js').read_text()
+    rows = source.split('const structures=[', 1)[1].split('];', 1)[0]
+    for site in json.loads('[' + rows.rstrip().rstrip(',') + ']'):
+        if site[0] in ('Megane Bridge', 'Hōgon-ji'):
+            continue
+        _, _, lat, lon = site[-1][0]
+        centre = Point(lon * east, lat)
+        bank = nearest_points(centre, courses[tree.nearest(centre)])[1]
+        distance = centre.distance(bank)
+        if not 0 < distance < .005:
+            continue
+        # The Nikkō inset opens much closer than Kyoto. Preserve the
+        # nearby channel there. Ishiyama-dera needs room for its pagoda.
+        margin = .007  # 70 px at 10,000 px/degree
+        if site[4] == 'Nikkō':
+            margin = .0048
+        elif site[0] == 'Ishiyama-dera':
+            margin = .0087
+        if distance >= margin:
+            continue
+        amount = margin / distance - 1
+        dx, dy = (bank.x - centre.x) * amount, (bank.y - lat) * amount
+        for i in tree.query(centre, predicate='dwithin', distance=reach):
+            shifts.setdefault(i, []).append((centre.x, lat, dx, dy))
+
+    # One smooth displacement for both banks and every incoming reach.
+    # Limit the combined shift where several sites share the same bank.
+    def bend(x, y, local):
+        u = v = weight = 0
+        for a, b, dx, dy in local:
+            t = max(0, 1 - math.hypot(x-a, y-b) / reach)
+            w = t*t*(3-2*t)
+            u += w*dx
+            v += w*dy
+            weight += w
+        return ((x + u/max(1, weight)) / east, y + v/max(1, weight))
+
+    for i, local in shifts.items():
+        result = []
+        coords = list(courses[i].coords)
+        for (x, y), (a, b) in zip(coords, coords[1:]):
+            result.append(bend(x, y, local))
+            if any(min(x, a)-reach < u < max(x, a)+reach and min(y, b)-reach < v < max(y, b)+reach
+                   for u, v, _, _ in local):
+                n = math.ceil(math.hypot(a-x, b-y) / .0009)
+                result.extend(bend(x+(a-x)*j/n, y+(b-y)*j/n, local) for j in range(1, n))
+        result.append(bend(*coords[-1], local))
+        edges[i][:] = points(result)
+
+
 def road_scale(code, length):
     # CODH R001–R005 are the five highways from Edo. Keep the Tōkaidō
     # on the opening sheet, followed by the other four, then rank regional
@@ -195,6 +265,7 @@ data = dict(
 data['chikubu'] = len(data['lakes'])
 data['lakes'].append(chikubu())
 data['rivers'].append(nagasaki_river(coast))
+draw_water(data)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(

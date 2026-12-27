@@ -202,10 +202,21 @@ function planNames(order,small){
 
 // Keep the dot through the handover. Its own arrival can still be
 // underway when the cartouche starts to appear.
-function inscription(z,{start,dot,label}){
+function inscription(z,{s,bw,bh,start,dot,label}){
  const alpha=reveal(z,Math.min(start,dot));
  const full=dot<start?reveal(z,start,.26):1;
- const size=buildingSize(z/start);
+ let size=buildingSize(z/start);
+ // Keep the roof small until the bank has receded past its eaves.
+ // The gap and miniature grow together, with no second fade.
+ const bankSide=bank.get(s);
+ if(bankSide){
+  const {u,v,d}=bankSide;
+  const radius=(Math.abs(u)*bw+Math.abs(v)*bh)/2;
+  // Keep at least 44% of the drawing. Beyond .019 projected
+  // degrees, leave the ordinary growth curve alone.
+  const miniature=Math.max(.44,d/.019);
+  size=Math.min(size,Math.max(miniature,z*d/(radius+10)))
+ }
  // Where two sites are very close, finish the fade by the last
  // zoom step. Keep at least the eight per cent used by the zoom sweep.
  const remaining=maxScale/nameScale(maxScale)/label-1;

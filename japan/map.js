@@ -33,8 +33,7 @@ for(const line of [...shores,...lakes,...rivers,...roads]){
  }
  bounds.set(line,[l,t,r,b])
 }
-// Find the nearest point on the survey once, before projecting the
-// drawing. The direction of a bend must stay fixed across zoom levels.
+// Prefer a cartouche on the landward side of a riverside building.
 const bank=new Map();
 for(const line of [...rivers,...shores,...lakes]){
  const [left,top,right,bottom]=bounds.get(line);
@@ -78,50 +77,14 @@ function clipRing(ring){
  }
  return ring
 }
-// At district scale the building can be wider than its grounds. Move
-// nearby stretches together, preserving junctions and the side of the
-// water on which each site stands. Fade the shift out along the banks.
-function waterMargins(k){
- const local=reveal(k,900,1.6);
- if(!local)return [];
- const growth=nameScale(k),z=k/growth;
- const margins=[];
- for(const pin of plan.pins){
-  const {s,bw,bh,side,cw,ch}=pin;
-  const b=bank.get(s);
-  if(!b)continue;
-  const [x,y]=project(s.lon,s.lat);
-  if(!inside(x,y,440))continue;
-  const {alpha,full,size,caption}=inscription(z,pin);
-  const roof=Math.hypot(b.u*bw,b.v*bh)*size/2;
-  const oval=(b.u*side*(bw*size+cw)+Math.hypot(b.u*cw,b.v*ch))/2;
-  const space=Math.max(roof,Math.min(roof+22,oval*caption))+19;
-  const ink=local*smooth(alpha*full/.4);
-  const shift=(space*growth-b.d*k)*ink;
-  if(shift<=0)continue;
-  const reach=shift*1.6+106;
-  margins.push({x,y,dx:b.u*shift*.65,dy:b.v*shift*.65,reach,radius:Math.min((roof+15)*growth*ink,shift*3)})
- }
- // When two buildings share a narrow river, leave a channel between
- // their drawings instead of pressing the bend into the opposite bank.
- for(let i=0;i<margins.length;i++)for(let j=0;j<i;j++){
-  const a=margins[i],b=margins[j];
-  const gap=Math.hypot(a.x-b.x,a.y-b.y);
-  const ratio=Math.min(1,gap/(a.radius+b.radius));
-  a.radius*=ratio;b.radius*=ratio
- }
- return margins
-}
 function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const path=new Path2D(),k=camera.scale;
- const stamps=closed||river?waterMargins(k):[];
  // Add a slow sweep of the brush beneath the fine grain of a road.
  // Use map coordinates so the two strokes of a junction meet, and
  // retrace exactly the same bends when panning or reversing a zoom.
  const sweep=closed||river?0:Math.min(3,k*.0003)*reveal(k,600,1);
  const dashed=river&&k>1100;
- // Include nearby ink that bends into the viewport before clipping.
- const pad=stamps.length?180:12;
+ const pad=12;
  const dx=(w/2+pad)/k/east,dy=(h/2+pad)/k;
  const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
  for(const line of lines){
@@ -134,7 +97,6 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
   // Finish the irregular shoreline before clipping. Panning must
   // preserve the same pen strokes along the edge of the screen.
   const ring=closed&&(left<-apron||top<-apron||right>w+apron||bottom>h+apron)?[]:null;
-  const near=stamps.filter(s=>left<s.x+s.reach&&right>s.x-s.reach&&top<s.y+s.reach&&bottom>s.y-s.reach);
   function add(x,y,first=false){
    if(sweep){
     const eastward=(x-w/2)/k+camera.lon*east,southward=(y-h/2)/k-camera.lat;
@@ -142,22 +104,6 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
     x+=sweep*(Math.sin(b+.85)+.36*Math.sin(a+2.1*b));
     y+=sweep*(Math.sin(a)+.36*Math.sin(2.6*a-b))
    }
-   let u=x,v=y;
-   for(const s of near){
-    if(Math.abs(x-s.x)>=s.reach||Math.abs(y-s.y)>=s.reach)continue;
-    const a=smooth(1-Math.hypot(x-s.x,y-s.y)/s.reach);
-    u+=s.dx*a;v+=s.dy*a
-   }
-   // An inside bend or a second branch can still graze a roof.
-   // Ease these last strokes out, limiting stretch near the centre.
-   for(const s of near){
-    const dx=u-s.x,dy=v-s.y,d=Math.hypot(dx,dy);
-    if(d>=s.radius*1.5||!d)continue;
-    const r=d/s.radius;
-    const pull=(1.5-r)**2/(2.25*Math.max(r,.3));
-    u+=dx*pull;v+=dy*pull
-   }
-   x=u;y=v;
    if(ring)ring.push([x,y]);
    else if(first)path.moveTo(x,y);
    else path.lineTo(x,y)
