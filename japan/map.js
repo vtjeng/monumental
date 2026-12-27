@@ -115,6 +115,10 @@ function waterMargins(k){
 function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const path=new Path2D(),k=camera.scale;
  const stamps=closed||river?waterMargins(k):[];
+ // Add a slow sweep of the brush beneath the fine grain of a road.
+ // Use map coordinates so the two strokes of a junction meet, and
+ // retrace exactly the same bends when panning or reversing a zoom.
+ const sweep=closed||river?0:Math.min(3,k*.0003)*reveal(k,600,1);
  const dashed=river&&k>1100;
  // Include nearby ink that bends into the viewport before clipping.
  const pad=stamps.length?180:12;
@@ -132,6 +136,12 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
   const ring=closed&&(left<-apron||top<-apron||right>w+apron||bottom>h+apron)?[]:null;
   const near=stamps.filter(s=>left<s.x+s.reach&&right>s.x-s.reach&&top<s.y+s.reach&&bottom>s.y-s.reach);
   function add(x,y,first=false){
+   if(sweep){
+    const eastward=(x-w/2)/k+camera.lon*east,southward=(y-h/2)/k-camera.lat;
+    const a=eastward*320+southward*150,b=southward*310-eastward*91;
+    x+=sweep*(Math.sin(b+.85)+.36*Math.sin(a+2.1*b));
+    y+=sweep*(Math.sin(a)+.36*Math.sin(2.6*a-b))
+   }
    let u=x,v=y;
    for(const s of near){
     if(Math.abs(x-s.x)>=s.reach||Math.abs(y-s.y)>=s.reach)continue;

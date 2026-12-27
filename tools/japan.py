@@ -187,7 +187,8 @@ data = dict(
     shores=list(simplify(coast.geoms, 0)),
     lakes=list(simplify(map(LineString, lines('inwatera')), 0)),
     rivers=list(simplify(map(LineString, lines('riverl')), 0)),
-    roads=list(simplify(roads, .00018)),
+    # Keep the smaller turns along straight town streets at close zoom.
+    roads=[points(road.coords) for road in roads],
     peaks=sorted((p for p in peaks if p[2] > 0), key=lambda p: -p[2]),
     posts=list(posts.values()),
 )

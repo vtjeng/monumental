@@ -64,6 +64,14 @@ assert(river(bridge.lon,bridge.lat).touching.size,'Missing river at Megane Bridg
 assert(data.peaks.every(p=>p[2]>0&&p[2]<=3776));
 for(const ring of data.shores)assert.deepEqual(ring.slice(0,2),ring.slice(-2));
 assert(data.roads.some(line=>line.some((x,i)=>i%2===0&&Math.abs(x-135.7718)<.001&&Math.abs(line[i+1]-35.009)<.001)),'Tōkaidō reaches Sanjō Bridge');
+// The San’indō and Saigoku Kaidō meet north of Tō-ji. Keep
+// the slight bends on both approaches, even along the city grid.
+const junction=data.roads.filter(line=>line.at(-2)===135.74926&&line.at(-1)===34.98917);
+assert.equal(junction.length,2);
+for(const [lon,lat] of [[135.73322,34.9892],[135.74933,34.98338]]){
+ assert(junction.some(line=>line.some((x,i)=>i%2===0&&x===lon&&line[i+1]===lat)),
+  'Lost a turn near Tō-ji')
+}
 // Sample national, regional and district scales. Both networks should
 // continue to gain detail as the reader closes in on individual sites.
 for(const key of ['river','road']){
