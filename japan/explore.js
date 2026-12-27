@@ -3,7 +3,7 @@
 // larger axis gap because the touch targets are squares. Panning keeps
 // the groups intact, even when some members go off the sheet.
 function siteGroups(order){
- const nodes=order.map(({s,bw,bh})=>({site:s,r:Math.max(bw,bh)/2,at:0}));
+ const nodes=order.map(({s,bw,bh,start,dot})=>({site:s,start:Math.min(start,dot),r:Math.max(bw,bh)/2,at:0}));
  const pairs=[];
  nodes.forEach((a,i)=>{
   for(const b of nodes.slice(i+1)){
@@ -14,11 +14,15 @@ function siteGroups(order){
  for(const {a,b,distance} of pairs.sort((p,q)=>p.distance-q.distance)){
   if(a.parent||b.parent)continue;
   b.parent=a;
-  // Let two 40px seals separate, or leave room for the larger drawing
-  // beside a seal (20px radius plus 4px clearance) as the drawing grows.
+  // Leave 8px between two seals, or 4px between a drawing and a seal.
   const radius=Math.max(a.r,b.r);
   const space=24+radius*nameScale((24+radius)/distance);
-  b.at=Math.max(42,space)/distance
+  // A newly independent site must already have a clickable dot or
+  // drawing. Wait until halfway through its 18% fade, allowing for
+  // growth of the artwork between here and the final zoom.
+  const z=b.start*1.09;
+  const ready=z*nameScale(z*nameScale(maxScale));
+  b.at=Math.max(48/distance,space/distance,ready)
  }
  return nodes
 }
@@ -41,8 +45,8 @@ function groupDestination({sites,split}){
  // On splitting a pair, keep the anchors in the middle half of the
  // sheet. A point pushed to the edge has no space to become a drawing.
  const pair=sites.length===2;
- const width=pair?Math.min(w-112,w/2):w-112;
- const height=pair?Math.min(h-116,h/2):h-116;
+ const width=pair?Math.min(w-128,w/2):w-128;
+ const height=pair?Math.min(h-132,h/2):h-132;
  const fit=Math.min(width/((r-l)*east),height/(t-b));
  const scale=Math.min(maxScale,Math.max(fit,split*1.02));
  return {scale,lon:(l+r)/2+24/(east*scale),lat:(t+b)/2+22/scale}
@@ -128,39 +132,56 @@ function positionSeal(n,group,x,y,ink){
  }
  n.group=group;n.x=x;n.y=y
 }
-// Reserve each group's location first. If the drawing and count both
-// fit, move the count beside the drawing and free its original position.
-function reserveStops(){
+// Start at the true coordinates. Only the red counts can move.
+function groupStops(){
  const groups=groupPlan(),stops=new Map();
  for(const n of groupNodes){
   const group=groups.get(n);
   const [x,y]=project(n.site.lon,n.site.lat);
   if(n.button&&(!group||group.sites.length===1||!inside(x,y)))n.button.hidden=true;
-  if(!group||!inside(x,y,100))continue;
+  if(!group||!inside(x,y))continue;
   const radius=group.sites.length>1?20:11;
   stops.set(n.site,{n,group,x,y,dx:radius,dy:radius})
  }
  return stops
 }
-function clearance(x,y,dx,dy,boxes){
- let gap=Infinity;
- for(const b of boxes)gap=Math.min(gap,Math.max(Math.abs(x-b.x)-dx-b.dx,Math.abs(y-b.y)-dy-b.dy));
- return gap
-}
-function placeSeal(stop,side,rx,ry,controls,nearby){
- const {n,group,x,y}=stop;
- const offsets=rx?[
+// A group can split over the course of one wheel step. Lay out its
+// count last so the split cannot obscure a building or its name.
+function placeSeal(stop,controls,occupied){
+ const {n,group,x,y,side=1,rx=0,ry=0}=stop;
+ function fits(u,v){
+  return edgeInk(u,v,18,18,controls)>=.5&&
+   !occupied.some(b=>Math.abs(u-b.x)<b.dx+20.5&&Math.abs(v-b.y)<b.dy+20.5)
+ }
+ function place(u,v){
+  stop.x=u;stop.y=v;
+  positionSeal(n,group,u,v,edgeInk(u,v,18,18,controls));
+  occupied.push(stop)
+ }
+ if(!rx&&fits(x,y))return place(x,y);
+ // Prefer the side opposite the cartouche, then above and below.
+ for(const [dx,dy] of [
   [-side*(rx+21),-ry*.55],[-side*(rx+21),ry*.55],
   [-side*rx,-ry-21],[-side*rx,ry+21],[0,-ry-21],[0,ry+21],[side*(rx+21),0]
- ]:[];
- for(const [dx,dy] of offsets){
-  const u=x+dx,v=y+dy;
-  if(edgeInk(u,v,18,18,controls)<.5||clearance(u,v,20,20,nearby)<1)continue;
-  stop.x=u;stop.y=v;
-  break
+ ]){
+  if(fits(x+dx,y+dy))return place(x+dx,y+dy)
  }
- positionSeal(n,group,stop.x,stop.y,edgeInk(stop.x,stop.y,18,18,controls));
- return stop.x!==x||stop.y!==y
+ // In a tight corner the closest opening lies against one or two
+ // other marks. Try only their edges within two seal widths.
+ const xs=[x,30,w-30],ys=[y,30,h-30];
+ let best=80+Math.max(rx,ry),target;
+ for(const b of controls.concat(occupied)){
+  if(Math.abs(x-b.x)>best+b.dx+25||Math.abs(y-b.y)>best+b.dy+25)continue;
+  const pad=controls.includes(b)?25:21;
+  xs.push(b.x-b.dx-pad,b.x+b.dx+pad);
+  ys.push(b.y-b.dy-pad,b.y+b.dy+pad)
+ }
+ for(const u of xs)for(const v of ys){
+  const distance=Math.hypot(u-x,v-y);
+  if(distance<best&&fits(u,v)){best=distance;target=[u,v]}
+ }
+ if(target)return place(...target);
+ if(n.button)n.button.hidden=true
 }
 
 // Keep a district in sight even when the main map shows one compound.

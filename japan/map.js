@@ -348,20 +348,16 @@ function markSites(controls){
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
- const stops=reserveStops(),artwork=[];
+ const stops=groupStops(),artwork=[];
  for(const pin of plan.pins){
   const {s,size,art,side,bw,bh,cw,ch}=pin;
   const [x,y]=project(s.lon,s.lat);
   if(!inside(x,y))continue;
   const {alpha,full,size:factor,caption}=inscription(z,pin);
   const stop=stops.get(s);
-  const nearby=[...stops.values(),...artwork].filter(b=>b!==stop);
-  const dx=bw*factor*growth/2,dyArt=bh*factor*growth/2;
-  const room=smooth(clearance(x,y,dx,dyArt,nearby)/6);
   const many=stop?.group.sites.length>1;
   const ink=edgeInk(x,y,0,0,controls);
-  const opacity=ink*alpha*full*room,point=stop&&!many?ink-opacity:0;
-  if(many&&!placeSeal(stop,side,opacity?dx:0,dyArt,controls,nearby))continue;
+  const opacity=ink*alpha*full,point=stop&&!many?ink*alpha*(1-full):0;
   if(opacity+point<.01)continue;
   const el=s.button;
   let offset=0,dy=0;
@@ -384,7 +380,7 @@ function markSites(controls){
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const Y=y+pin.dy*growth;
-   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls.concat(nearby,many?[stop]:[]));
+   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls);
    if(visible){
     offset=side*cw/2*growth;
     dy=pin.dy;
@@ -402,11 +398,17 @@ function markSites(controls){
   // Keep painting the fade without making blank paper clickable.
   // Count the dot too, even when the building is only just appearing.
   el.inert=opacity+point<.25;
-  const rx=opacity?dx:11,ry=opacity?dyArt:11;
+  const rx=opacity?bw*factor*growth/2:11,ry=opacity?bh*factor*growth/2:11;
+  if(many)Object.assign(stop,{side,rx,ry});
   artwork.push({x,y,dx:rx,dy:ry});
   if(offset)artwork.push({x:x+side*(rx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
+ }
+ const occupied=artwork.slice();
+ for(const stop of stops.values()){
+  if(stop.group.sites.length<2)continue;
+  placeSeal(stop,controls,occupied);
  }
  landscape(stamps);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();

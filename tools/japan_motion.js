@@ -268,6 +268,20 @@ async()=>{
   camera=origin
  }
  checkBanks();
+ // A count used to replace Murakami House, turn Nijō Castle back into
+ // a dot and fade Kiyomizu-dera's oval. Cross each split both ways.
+ const splits=plan.small?[[12,2017,2138,2700],[1,1760,1900,2350]]:[[52,56,61,72]];
+ for(const [rank,low,split,high] of splits){
+  const site=sites[rank-1],button=site.button;
+  for(const scale of [low,split,high,split,low]){
+   camera={lon:site.lon,lat:site.lat,scale};
+   paint();
+   if(!pinAvailable(site)||button.firstChild===site.dot||+button.style.opacity<.98)
+    throw Error('Lost drawing at group split '+site.name+' at '+scale);
+   if(rank===1&&!(+button.children[1]?.style.opacity>=.98))
+    throw Error('Lost cartouche at group split '+scale)
+  }
+ }
  camera=destination('nikko');
  paint();
  for(const s of sites.filter(s=>s.town==='Nikkō')){
