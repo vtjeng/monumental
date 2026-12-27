@@ -13,9 +13,20 @@ function checkOutlets({rivers,lakes,shores,tolerance}){
   if(inside.size%2===0)return true;
   // Adjacent country polygons share an inland border. Check that
   // water actually lies on the other side before accepting a mouth.
-  if(touching.size)for(let i=0;i<8;i++){
-   const angle=i*Math.PI/4;
-   if(land(x+tolerance*Math.cos(angle),y+tolerance*Math.sin(angle)).inside.size%2===0)return true
+  if(!touching.size)return false;
+  const open=angle=>land(x+tolerance*Math.cos(angle),y+tolerance*Math.sin(angle)).inside.size%2===0;
+  for(let i=0;i<8;i++)if(open(i*Math.PI/4))return true;
+  // At a shared vertex the entire inlet can lie between those samples.
+  // Probe between its banks and still check all neighbouring polygons.
+  for(const {points:q} of touching){
+   const closed=q[0]===q.at(-2)&&q[1]===q.at(-1);
+   for(let i=closed?0:2;i<q.length-2;i+=2){
+    if(q[i]!==x||q[i+1]!==y)continue;
+    const prev=i?i-2:q.length-4;
+    const a=Math.atan2(q[prev+1]-y,q[prev]-x),b=Math.atan2(q[i+3]-y,q[i+2]-x);
+    const middle=(a+b)/2;
+    if(open(middle)||open(middle+Math.PI))return true
+   }
   }
   return false
  }

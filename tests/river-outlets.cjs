@@ -50,6 +50,14 @@ assert.deepEqual(test([line(1,.0005,4,7,4)]),[]);
 assert.equal(test([line(1,5,5,6,6,7,5,5,5)])[0].kind,'isolated');
 assert.equal(test([line(1,5,4,7,4)],[],[[0,0,5,0,5,10,0,10,0,0],[5,0,10,0,10,10,5,10,5,0]])[0].kind,'isolated');
 assert.equal(test([main,line(2,4,1,4,3)])[0].kind,'isolated');
+// The opening lies between two compass bearings. Closing the same
+// wedge with a neighbouring country turns the mouth into a land border.
+const notch=[0,0,10,0,10,10,8,10,5,5,6,10,0,10,0,0];
+const inlet=line(1,5,2,5,5);
+assert.deepEqual(test([inlet],[],[notch]),[]);
+// The closing vertex can be the tip of the same inlet.
+assert.deepEqual(test([inlet],[],[[...notch.slice(8),...notch.slice(2,10)]]),[]);
+assert.equal(test([inlet],[],[notch,[8,10,5,5,6,10,8,10]])[0].kind,'isolated');
 // Two reaches can arrive together, despite the receiver being stored last.
 assert.deepEqual(test([line(3,4,5,6,5),line(3,4,5,4,2),main]),[]);
 assert.equal(test([line(2,4,5,6,5),line(3,4,5,4,2),main])[0].kind,'early');
