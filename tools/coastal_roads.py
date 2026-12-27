@@ -5,7 +5,9 @@ from shapely import LineString, MultiLineString, Point, Polygon, STRtree, get_pa
 from shapely.ops import nearest_points, substring
 
 import openstreetmap
+import survey
 import transport
+import water_edges
 import worldcover
 
 
@@ -213,6 +215,95 @@ def restore_junctions(folder, lines, gaps, ways):
                 paths = STRtree(lines)
 
 
+def arterial_query(zone):
+    x,y,u,v = zone.bounds
+    return f'way["highway"~"^(motorway|trunk|primary)$"]({y:.2f},{x:.2f},{v:.2f},{u:.2f});'
+
+
+def inland_gaps(folder, paths, ways):
+    # The old coast can omit a whole estuary. Use independent radar
+    # water along corridors where a numbered highway follows the map.
+    roads,_ = groups(ways,'ref')
+    for ref,parts in roads.items():
+        for road in get_parts(line_merge(MultiLineString(parts))):
+            if road.length<.02:
+                continue
+            near = road.buffer(.0005)
+            for i in paths.query(near):
+                line = paths.geometries[i]
+                if line.intersection(near).length<.015:
+                    continue
+                reach = line.intersection(road.envelope.buffer(.025))
+                names = survey.radar_tiles(folder,[reach],False)
+                _,water = water_edges.masks(folder,tuple(names))
+                for gap in water_edges.spans(reach,water):
+                    if gap.length>.004 and .001<gap.distance(road)<.025:
+                        yield i,ref,gap,road,water
+
+
+def detour(folder, line, gap, route, decks, channels):
+    # Use actual intersections on the dry approaches. Never join
+    # halfway across a bridge or flyover, even if the ground is dry.
+    spans = [d for d in decks if route.covers(d)]
+    corridor = union_all(spans).buffer(.0005)
+    a,b = sorted(line.project(Point(gap.coords[k])) for k in (0,-1))
+    ties = sorted((line.project(p),route.project(p)) for p in get_parts(line.intersection(route))
+                  if isinstance(p,Point) and p.disjoint(corridor))
+    # Follow the survey past neighbouring channels too. A tie just
+    # before the next bend can put the old road straight back in water.
+    left = [(d,t) for d,t in ties if d<a-.005 and substring(line,max(0,d-.01),d).disjoint(channels)]
+    right = [(d,t) for d,t in ties if d>b+.005 and substring(line,d,d+.01).disjoint(channels)]
+    if not left or not right:
+        return
+    (start,x),(end,y) = left[-1],right[0]
+    before = substring(line,start,end)
+    trace = substring(route,x,y)
+    new = trace.simplify(.00008)
+    ratio = new.length/before.length
+    offset = new.hausdorff_distance(before)
+    if not new.is_simple or not .8<ratio<1.5 or offset>.05:
+        return
+    area = before.union(new)
+    bounds,water = worldcover.coverage(folder,area)
+    if (not bounds.buffer(1e-8).covers(area) or new.boundary.intersects(water)
+            or gap.intersection(water).difference(corridor).length<.003
+            or new.intersection(water).difference(corridor).length>.0001):
+        return
+    # A longer diversion can follow a series of bridges around the
+    # head of an inlet. Confirm separate crossings in the water mask.
+    if offset>.025 or ratio>1.25:
+        crossings = [d for d in spans if trace.covers(d) and d.intersection(water).length>.5*d.length]
+        if not any(a.distance(b)>.002 for a in crossings for b in crossings):
+            return
+    return start,end,new
+
+
+def follow_highways(folder, lines, ways):
+    paths = STRtree(lines)
+    edits = defaultdict(list)
+    for i,ref,gap,road,water in inland_gaps(folder,paths,ways):
+        # Extend the survey beyond the coastal query. Overlapping
+        # windows return whole ways, so merge by ID before tracing.
+        more = openstreetmap.fetch(folder,'arterials',arterial_query(gap.buffer(.09)))
+        roads,decks = groups({w['id']:w for w in ways+more}.values(),'ref')
+        for route in get_parts(line_merge(MultiLineString(roads[ref]))):
+            if route.is_simple and not route.is_closed and route.covers(road):
+                change = detour(folder,lines[i],gap,route,decks[ref],water)
+                if change:
+                    edits[i].append(change)
+    apply_edits(lines,edits,paths)
+
+
+def apply_edits(lines, edits, paths):
+    for i,options in edits.items():
+        revised = transport.revise(lines[i],options,paths,i)
+        if revised:
+            rounded = LineString([(round(x,4),round(y,4)) for x,y in revised.coords])
+            if rounded.is_simple:
+                lines[i] = rounded
+                paths = STRtree(lines)
+
+
 def restore(folder, lines, coast, home):
     mainland = max((Polygon(r) for r in home.geoms if len(r.coords)>3),key=lambda p:p.area).buffer(0)
     shore = mainland.boundary.intersection(coast)
@@ -224,8 +315,7 @@ def restore(folder, lines, coast, home):
         return
     clauses = []
     for zone in get_parts(union_all([gap.envelope.buffer(.07).envelope for _,gap in gaps])):
-        x,y,u,v = zone.bounds
-        clauses.append(f'way["highway"~"^(motorway|trunk|primary)$"]({y:.2f},{x:.2f},{v:.2f},{u:.2f});')
+        clauses.append(arterial_query(zone))
     ways = openstreetmap.fetch(folder,'arterials','('+''.join(sorted(clauses))+');')
     options = list(crossings(ways,.003))
     decks = STRtree([bridge for _,bridge in options])
@@ -241,8 +331,6 @@ def restore(folder, lines, coast, home):
                 bounds,water = worldcover.along(folder,original.union(new))
                 if confirmed(original,new,bridge,bounds,water):
                     edits[i].append(change)
-    for i,options in edits.items():
-        revised = transport.revise(lines[i],options,paths,i)
-        if revised:
-            lines[i] = LineString([(round(x,4),round(y,4)) for x,y in revised.coords])
+    apply_edits(lines,edits,paths)
     restore_junctions(folder,lines,gaps,ways)
+    follow_highways(folder,lines,ways)

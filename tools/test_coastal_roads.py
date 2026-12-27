@@ -105,3 +105,65 @@ class BridgeCrossings(unittest.TestCase):
         spur = LineString([(.02,.026),(.04,.026)])
         self.assertEqual(draw(lines=old+[spur]),old+[spur])
         self.assertEqual(draw(mask=water.union(box(.018,.02,.023,.03))),old)
+
+    def test_follow_a_numbered_road_past_the_survey_to_avoid_an_inlet(self):
+        # The surveyed road follows the drawing in the west, bends
+        # round the inlet, then meets it again outside the first query.
+        old = LineString([(-.1,0),(.1,0)])
+        inlet = box(-.004,-.04,.004,.009)
+        approach = [(-.09,.0001),(-.04,0),(-.015,.01)]
+        continuation = [approach[-1],(.015,.01),(.04,0),(.09,-.001)]
+
+        def way(i,points,ref):
+            return dict(id=i,tags=dict(ref=ref),geometry=[dict(lon=x,lat=y) for x,y in points])
+
+        def draw(ref='A',water=inlet,other=()):
+            lines = [old,*other]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(self.bounds,inlet)), \
+                 patch('openstreetmap.fetch',return_value=[way(2,continuation,ref)]), \
+                 patch('worldcover.coverage',return_value=(self.bounds,water)):
+                coastal_roads.follow_highways(None,lines,[way(1,approach,'A')])
+            return lines[0]
+
+        revised = draw()
+        self.assertTrue(revised.disjoint(inlet))
+        self.assertEqual(revised.boundary,old.boundary)
+        self.assertEqual(draw(ref='B'),old)
+        self.assertEqual(draw(water=box(-.004,-.04,.004,.04)),old)
+        self.assertEqual(draw(water=box(-.004,.02,.004,.04)),old)
+        self.assertEqual(draw(other=[LineString([(.02,0),(.02,.04)])]),old)
+
+    def test_wider_detour_needs_a_chain_of_confirmed_bridges(self):
+        # A long bend crosses two arms upstream. The first intersection
+        # on the left is on a flyover, so rejoin farther out on dry land.
+        old = LineString([(-.15,0),(.15,0)])
+        channel = box(-.008,-.01,.008,.02)
+        gap = old.intersection(channel)
+        west,east = (-.10,0),(.10,0)
+        flyover = LineString([(-.065,-.002),(-.055,.002)])
+        a = LineString([(-.033,.04),(-.027,.04)])
+        b = LineString([(.027,.04),(.033,.04)])
+        route = LineString([(-.12,.001),west,*flyover.coords,*a.coords,*b.coords,east,(.12,-.002)])
+        arms = box(-.032,.035,-.028,.045).union(box(.028,.035,.032,.045))
+        with patch('worldcover.coverage',return_value=(self.bounds,channel.union(arms))):
+            for road in (route,route.reverse()):
+                result = coastal_roads.detour(None,old,gap,road,[flyover,a,b],channel)
+                self.assertIsNotNone(result)
+                self.assertEqual(result[2].coords[0],west)
+                self.assertEqual(result[2].coords[-1],east)
+                self.assertIsNone(coastal_roads.detour(None,old,gap,road,[flyover,a],channel))
+        with patch('worldcover.coverage',return_value=(self.bounds,channel)):
+            self.assertIsNone(coastal_roads.detour(None,old,gap,route,[flyover,a,b],channel))
+
+    def test_do_not_rejoin_just_before_another_water_crossing(self):
+        old = LineString([(-.10,0),(.1,0)])
+        inlet = box(-.006,-.03,.006,.004)
+        water = inlet.union(box(.038,-.02,.041,.0005))
+        route = LineString([(-.08,-.001),(-.06,0),(0,.006),(.03,0),(.05,.004),(.08,0),(.09,-.001)])
+        with patch('worldcover.coverage',return_value=(self.bounds,water)):
+            for line in (old,old.reverse()):
+                change = coastal_roads.detour(None,line,old.intersection(inlet),route,[],water)
+                self.assertIsNotNone(change)
+                self.assertTrue(change[2].disjoint(water))
+                self.assertIn((.08,0),change[2].coords)

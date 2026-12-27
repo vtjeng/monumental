@@ -870,6 +870,21 @@ def dry_length(change, water, roads):
                roads.geometries[roads.query(dry,predicate='intersects')])
 
 
+def inlet_crossings(shore, edges):
+    # A short surveyed bank can cut across an entire old bend. Test
+    # the length ratio in inlet_patches once both banks are included.
+    for a,b,trace in sections.crossings(shore,edges):
+        if b<=shore.length and .0001<b-a<=1.6 and not sections.deep_inlet(trace,b-a):
+            yield a,b,trace
+
+
+def changed_area(old, new):
+    # Count crossings by parity. Filling every bounded face would
+    # include unchanged water between the two arms of a hairpin.
+    delta = Polygon([*new.coords,*list(old.coords)[-2:0:-1]])
+    return union_all([p for p in get_parts(make_valid(delta)) if p.area])
+
+
 def inlet_patches(shore,trace,a,b):
     # Crossing one bank several times is common in estuaries. Find
     # adjacent ties on either side that enclose the same arms on both
@@ -1148,6 +1163,26 @@ def under_bridges(folder, gaps, dry, lakes):
     return mask,islands
 
 
+def bay_islands(folder, bay, mask):
+    # The radar outline can span several smaller islands. Use the
+    # finer dry outlines where both surveys agree on most of the land.
+    if bay.is_empty:
+        return
+    for radar in get_parts(mask):
+        if radar.area<=.000001 or not bay.contains_properly(radar):
+            continue
+        bounds,water = worldcover.coverage(folder,radar.buffer(.002))
+        islands = []
+        for dry in get_parts(bounds.difference(water)):
+            if dry.area<=.000001 or not bounds.contains_properly(dry):
+                continue
+            island = Polygon(dry.exterior).simplify(.00015)
+            if bay.contains_properly(island) and island.intersection(radar).area>.5*island.area:
+                islands.append(island)
+        if sum(p.intersection(radar).area for p in islands)>.5*radar.area:
+            yield from islands
+
+
 def crossing_islands(folder, group, gaps, frame, mask, edges, borders, protected):
     """Recover the dry interval between two water crossings on one route."""
     islands = STRtree([p for p in get_parts(mask) if p.area and frame.contains_properly(p)])
@@ -1264,9 +1299,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
         shore = LineString(degrees(ring))
         if not len(targets.query(shore,predicate='dwithin',distance=.035 if displaced else .001)):
             continue
-        for a,b,trace in sections.stretches(shore,edges):
-            if b>shore.length:
-                continue
+        for a,b,trace in inlet_crossings(shore,edges):
             old = substring(shore,a,b)
             area = Polygon([*trace.coords,*list(old.coords)[-2:0:-1]])
             if not area.is_valid:
@@ -1288,8 +1321,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
             edits = Polygon()
             for (u,v,_),arc in zip(patches,arcs):
                 old = substring(shore,u,v)
-                delta = Polygon([*arc.coords,*list(old.coords)[-2:0:-1]])
-                edits = edits.symmetric_difference(build_area(node(delta.boundary)))
+                edits = edits.symmetric_difference(changed_area(old,arc))
             # A railway across a real channel can gain a short bridge.
             # Require a net improvement on every affected route.
             removed = edits.difference(mask)
@@ -1303,7 +1335,11 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
                        and len(home.query(p,predicate='within'))==1]
             contacts = tips.query(edits,predicate='dwithin',distance=.001)
             if not len(contacts):
-                splice_plate(group,arcs,islands)
+                if splice_plate(group,arcs,islands) and borders:
+                    # Between the two banks, water outside the old
+                    # mainland can still contain uncharted islands.
+                    bay = build_area(node(edits.boundary)).difference(edits)
+                    offshore.extend(bay_islands(folder,bay,mask))
             elif len(contacts)==1 and len(arcs)==1 and not islands:
                 change = plate_outlet(folder,rivers,contacts[0],shore,arcs[0],added)
                 if change:

@@ -242,6 +242,45 @@ class WaterEdges(unittest.TestCase):
             for layer in (group['coast'],group['india'],group['states']['one']):
                 self.assertEqual(Polygon(layer[0]).contains(Point(50,90)),route is retired)
 
+    def test_measure_the_whole_bend_before_rejecting_a_short_bank(self):
+        # The surveyed bank cuts across a long indentation. It then
+        # crosses the old bank twice on its way farther inland.
+        old = LineString([(0,0),(.02,0),(.02,.09),(.08,.09),(.08,0),(.13,0)])
+        source = LineString([(.005,-.01),(.005,.01),(.02,.01),(.08,.01),(.10,.01),
+                             (.10,.05),(.05,.05),(.05,.12),(.12,.12),(.12,-.02)])
+        for trace in (source,source.reverse()):
+            candidates = list(water_edges.inlet_crossings(old,STRtree([trace])))
+            self.assertTrue(any(b-a>3*arc.length for a,b,arc in candidates))
+            a,b,_ = max(candidates,key=lambda c:c[1]-c[0])
+            patches = water_edges.inlet_patches(old,trace,a,b)
+            self.assertTrue(patches)
+            self.assertGreater(patches[0][1],b)
+
+    def test_an_enclosed_reach_of_water_does_not_change_sides(self):
+        # A hairpin in the new shore crosses the old one four times.
+        # Compare the change with the two complete land polygons.
+        old = LineString([(0,0),(.12,0)])
+        new = LineString([(0,0),(.02,.02),(.08,.02),(.08,-.01),(.06,-.01),
+                          (.06,.01),(.04,.01),(.04,-.02),(.1,-.02),(.12,0)])
+        def land(edge):
+            return Polygon([*edge.coords,(.12,-.1),(0,-.1)])
+        expected = land(old).symmetric_difference(land(new))
+        self.assertTrue(water_edges.changed_area(old,new).equals(expected))
+
+    def test_recover_separate_dry_islands_in_a_redrawn_bay(self):
+        # The older survey joins two islands. Keep the channel the
+        # finer survey shows between them and reject a clipped shore.
+        bay = box(0,0,.06,.06)
+        radar = box(.01,.01,.05,.05)
+        a,b = box(.011,.011,.022,.049),box(.028,.011,.049,.049)
+        frame = bay.buffer(.02)
+        for land,count in [(a.union(b),2),(a,0),(frame,0)]:
+            with patch('worldcover.coverage',return_value=(frame,frame.difference(land))):
+                found = list(water_edges.bay_islands(None,bay,radar))
+            self.assertEqual(len(found),count)
+            if count:
+                self.assertTrue(all(any(p.equals(q) for p in found) for q in (a,b)))
+
     def test_include_the_returning_arm_of_an_inlet(self):
         # The trace doubles back between the first two crossings.
         # Stopping at .08 would cut across the second arm.
