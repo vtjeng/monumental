@@ -116,21 +116,69 @@ function groupPlan(){
  }
  return groupsAt(groupNodes,camera.scale)
 }
-function positionSeal(n,group,x,y,ink){
- if(!ink){
-  if(n.button)n.button.hidden=true;
-  return
+// A wheel reversal can interrupt either fade. Keep just one animation
+// per count and never let a transparent button intercept a tap.
+function fadeSeal(n,ink){
+ const {button}=n;
+ const from=ink?0:getComputedStyle(button).opacity;
+ n.fade?.cancel();
+ button.inert=true;
+ button.style.opacity=ink;
+ const fade=n.fade=button.animate([{opacity:from},{opacity:ink}],120);
+ fade.onfinish=()=>{
+  if(n.fade!==fade)return;
+  n.fade=null;
+  if(ink)button.inert=false
  }
- const button=n.button??=groupButton(n);
- button.hidden=false;
- button.style.opacity=ink;button.inert=ink<.25;
- button.style.transform='translate('+(x-20)+'px,'+(y-20)+'px)';
- const count=group.sites.length;
- if(n.group?.sites.length!==count){
-  button.querySelector('span').textContent=count;
-  button.setAttribute('aria-label','Zoom to '+count+' sites near '+n.site.town)
+}
+function moveSeal(button,x,y){
+ button.style.transform='translate('+(x-20)+'px,'+(y-20)+'px)'
+}
+// Only move a visible count with its site. If it splits or needs to
+// switch sides, fade it once and wait for the final placement. Intermediate
+// groups during a long zoom may last only a single frame.
+let sealsMoving=false;
+function showSeals(stops){
+ const moving=!!(flight||panTimer)&&!reduceMotion.matches;
+ for(const n of groupNodes){
+  const stop=stops.get(n.site);
+  if(!stop?.ink&&!n.button)continue;
+  const [x,y]=project(n.site.lon,n.site.lat);
+  // Allow for small changes in the size of the adjoining drawing.
+  const same=stop?.ink&&n.button&&!n.button.hidden&&!n.retiring&&
+   n.group.sites.length===stop.group.sites.length&&
+   Math.hypot(stop.x-x-n.dx,stop.y-y-n.dy)<5;
+  if(moving&&!same){
+   if(!n.button||n.button.hidden)continue;
+   moveSeal(n.button,x+n.dx,y+n.dy);
+   if(!n.retiring){
+    n.retiring=true;
+    fadeSeal(n,0)
+   }
+   continue
+  }
+  if(!stop?.ink){
+   n.button.hidden=true;
+   continue
+  }
+  const {group,ink}=stop,button=n.button??=groupButton(n);
+  n.retiring=false;
+  button.hidden=false;
+  moveSeal(button,stop.x,stop.y);
+  if(!same&&sealsMoving&&!reduceMotion.matches)fadeSeal(n,ink);
+  else{
+   if(!same){n.fade?.cancel();n.fade=null}
+   button.style.opacity=ink;
+   button.inert=!!n.fade
+  }
+  const count=group.sites.length;
+  if(n.group?.sites.length!==count){
+   button.querySelector('span').textContent=count;
+   button.setAttribute('aria-label','Zoom to '+count+' sites near '+n.site.town)
+  }
+  n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
  }
- n.group=group;n.x=x;n.y=y
+ sealsMoving=moving
 }
 // Start at the true coordinates. Only the red counts can move.
 function groupStops(){
@@ -138,7 +186,6 @@ function groupStops(){
  for(const n of groupNodes){
   const group=groups.get(n);
   const [x,y]=project(n.site.lon,n.site.lat);
-  if(n.button&&(!group||group.sites.length===1||!inside(x,y)))n.button.hidden=true;
   if(!group||!inside(x,y))continue;
   const radius=group.sites.length>1?20:11;
   stops.set(n.site,{n,group,x,y,dx:radius,dy:radius})
@@ -148,14 +195,14 @@ function groupStops(){
 // A group can split over the course of one wheel step. Lay out its
 // count last so the split cannot obscure a building or its name.
 function placeSeal(stop,controls,occupied){
- const {n,group,x,y,side=1,rx=0,ry=0}=stop;
+ const {x,y,side=1,rx=0,ry=0}=stop;
  function fits(u,v){
   return edgeInk(u,v,18,18,controls)>=.5&&
    !occupied.some(b=>Math.abs(u-b.x)<b.dx+20.5&&Math.abs(v-b.y)<b.dy+20.5)
  }
  function place(u,v){
   stop.x=u;stop.y=v;
-  positionSeal(n,group,u,v,edgeInk(u,v,18,18,controls));
+  stop.ink=edgeInk(u,v,18,18,controls);
   occupied.push(stop)
  }
  if(!rx&&fits(x,y))return place(x,y);
@@ -181,7 +228,6 @@ function placeSeal(stop,controls,occupied){
   if(distance<best&&fits(u,v)){best=distance;target=[u,v]}
  }
  if(target)return place(...target);
- if(n.button)n.button.hidden=true
 }
 
 // Keep a district in sight even when the main map shows one compound.

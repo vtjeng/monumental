@@ -410,6 +410,7 @@ function markSites(controls){
   if(stop.group.sites.length<2)continue;
   placeSeal(stop,controls,occupied);
  }
+ showSeals(stops);
  landscape(stamps);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
  c.save();

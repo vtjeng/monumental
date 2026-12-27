@@ -147,7 +147,14 @@ function gestureCamera(start,x,y,u,v,ratio){
  return {scale,lon:start.lon+((x-w/2)/start.scale-(u-w/2)/scale)/east,
   lat:start.lat-(y-h/2)/start.scale+(v-h/2)/scale}
 }
+// A pinch has no flight. Let the counts settle when the fingers pause,
+// including when the user holds the map still before lifting them.
+let panTimer;
 function move(...args){
+ if(!reduceMotion.matches){
+  clearTimeout(panTimer);
+  panTimer=setTimeout(()=>{panTimer=null;draw()},100)
+ }
  flight=null;
  hideTip();
  position(bounded(gestureCamera(...args)));

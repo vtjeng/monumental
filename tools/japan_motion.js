@@ -5,6 +5,19 @@ async()=>{
  const shortcut=view;
  const x=w*.67,y=h*.34;
  const lon=origin.lon+(x-w/2)/(east*origin.scale),lat=origin.lat-(y-h/2)/origin.scale;
+ // Measure each red count relative to its own site. During a split a
+ // count used to jump from one side of a building to the other and
+ // temporary groups would flash for a single frame.
+ function sealOffsets(){
+  const visible=new Map(),sheet=frame.getBoundingClientRect();
+  for(const {site,button} of groupNodes){
+   if(!button||button.hidden||+getComputedStyle(button).opacity<.25)continue;
+   const r=button.getBoundingClientRect(),[u,v]=project(site.lon,site.lat);
+   visible.set(site,[r.x+r.width/2-sheet.x-u,r.y+r.height/2-sheet.y-v])
+  }
+  return visible
+ }
+ let seals=sealOffsets();
  let intermediate=0;
  const target=Math.min(maxScale,origin.scale*zoomStep**2);
  stepZoom(zoomStep,x,y);
@@ -13,6 +26,16 @@ async()=>{
   await new Promise(requestAnimationFrame);
   const [u,v]=project(lon,lat);
   if(Math.hypot(x-u,y-v)>.1)throw Error('Zoom drifted from pointer');
+  if(flight){
+   const next=sealOffsets();
+   for(const [site,[dx,dy]] of next){
+    const last=seals.get(site);
+    if(!last)throw Error('Transient count at '+site.name);
+    // A quarter of a seal allows for the drawing growing underneath.
+    if(Math.hypot(dx-last[0],dy-last[1])>10)throw Error('Jumping count at '+site.name)
+   }
+   seals=next
+  }
   if(camera.scale>origin.scale&&camera.scale<target)intermediate++
  }
  if(Math.abs(camera.scale-target)>.001)throw Error('Lost zoom step');
