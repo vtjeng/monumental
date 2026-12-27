@@ -634,6 +634,21 @@ def check_centred_site(p):
     pin=p.locator('.pin[data-rank="37"]')
     before=pin.bounding_box()
     assert before and pin.locator('canvas').count()==2
+    # A recipient opens the link in a fresh document, without the
+    # sender's camera or the priority given to Jo-an over the castle.
+    p.locator('.copyLink').click()
+    p.get_by_text('Link copied',exact=True).wait_for()
+    link=p.evaluate('navigator.clipboard.readText()')
+    assert link.endswith('/japan/#jo-an')
+    recipient=p.context.browser.new_page(viewport=p.viewport_size)
+    recipient.goto(link)
+    recipient.wait_for_selector('#map[data-ready]')
+    assert recipient.locator('.pin.on:visible canvas').count()==2
+    assert recipient.evaluate('active.num===37 && camera.lon===active.lon && camera.lat===active.lat')
+    recipient.goto(link.replace('/#','/?view=nara#'))
+    recipient.wait_for_selector('#map[data-ready]')
+    assert recipient.evaluate('active.num===37 && view==="nara"')
+    recipient.close()
     for action in ('close','pin','escape','history','index','close'):
         if p.locator('#entry').is_hidden():
             pin.click()

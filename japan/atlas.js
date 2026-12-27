@@ -11,8 +11,10 @@ const views={
  nara:[135.783,34.657,.244,.147],
  nikko:[139.5965,36.7565,.014,.013]
 };
-let view=new URLSearchParams(location.search).get('view');
-if(!Object.hasOwn(views,view))view='kyoto';
+const requestedView=new URLSearchParams(location.search).get('view');
+const explicitView=Object.hasOwn(views,requestedView);
+const openingHash=location.hash;
+let view=explicitView?requestedView:'kyoto';
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let camera,base,motion=0,flight=null;
 const east=.82; // longitude scale at the latitude of Kyoto
@@ -120,6 +122,12 @@ function measure(){
  else if(returning?.view){
   const {x,y,z,view:name}=returning.view;
   camera={lon:x,lat:y,scale:z*base};view=name
+ }else if(active&&!explicitView&&openingHash===location.hash){
+  // Open a shared sight on its own district. Leave ordinary index
+  // selections alone, even if the reader was used while loading.
+  focusSite=active;
+  camera=siteDestination(active);
+  view=''
  }
  flight=null;
  position(bounded(view?destination(view):camera),view);
@@ -159,7 +167,10 @@ bindMapGestures({
  pan:(a,b)=>move(a.from,a.x,a.y,b.x,b.y,a.dist&&b.dist?b.dist/a.dist:1)
 });
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>go(button.dataset.view);
-function locate({lat,lon}){travel({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
+function siteDestination({lat,lon}){
+ return {lat,lon,scale:Math.max(camera?.scale??0,Math.min(w,h)*37)}
+}
+function locate(site){travel(siteDestination(site))}
 // Keep the departure point across multiple stops in the same reader.
 let departure=null;
 function centreOnSite(){
