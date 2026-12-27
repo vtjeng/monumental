@@ -4,7 +4,7 @@ from itertools import groupby
 
 from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_parts,
                      line_merge, set_precision, union_all)
-from shapely.ops import substring
+from shapely.ops import nearest_points, substring
 
 import big_coast
 import big_rivers
@@ -14,6 +14,7 @@ import openstreetmap
 import river_gaps
 import river_order
 import survey
+import water_edges
 import worldcover
 
 
@@ -192,6 +193,119 @@ def restore(folder, groups, scales, fixed, anchors, roads):
             if j in restored:
                 break
     return len(restored)
+
+
+def outlet_candidates(islands, rivers):
+    # A lake near the sea is only a search location. A continuous
+    # surveyed channel must also cross the drawn bank and reach the sea.
+    for j,body in enumerate(rivers):
+        if not body.is_valid or body.interiors:
+            continue
+        for i in islands.query(body,predicate='within'):
+            shore = islands.geometries[i].exterior
+            if not 0<body.distance(shore)<=.025:
+                continue
+            tip,sea = nearest_points(body,shore)
+            yield i,j,tip,sea
+
+
+def joined_banks(body, island, source, tip, radius):
+    zone = tip.buffer(radius)
+    # Only the end of one channel should lie in the window. Trace both
+    # sides as one continuous arc, including the bend beyond the old tip.
+    if len(water_edges.spans(body.exterior,zone))!=1:
+        return
+    coords = water_edges.bank_patch(body,source,zone,.01,max_offset=.03)
+    if not coords:
+        return
+    patch = Polygon(coords).intersection(island)
+    if not isinstance(patch,Polygon) or patch.is_empty or patch.interiors:
+        return
+    new = set_precision(patch,.00001)
+    if not isinstance(new,Polygon) or new.is_empty or new.interiors:
+        return
+    # A single shared edge must survive rounding on the atlas grid.
+    if body.exterior.is_ccw!=new.exterior.is_ccw:
+        new = new.reverse()
+    coast_ring = coast.grid(island.exterior)
+    bank_ring = coast.grid(new.exterior)
+    if not river_gaps.bank_contacts([coast_ring],[bank_ring]):
+        return
+    updated = coast.polygon(coast_ring)
+    drawn = coast.polygon(bank_ring)
+    if not updated.is_valid or not drawn.is_valid or not updated.covers(drawn):
+        return
+    mouth = line_merge(updated.exterior.intersection(drawn.exterior))
+    if not isinstance(mouth,LineString) or mouth.length<.0002:
+        return
+    return coast_ring,bank_ring,drawn,mouth
+
+
+def outlet_score(folder, body, drawn, mouth, source, barriers, others):
+    # Check the newly exposed land and newly drawn water separately.
+    # A good fit along most of the river can still flood a bar at sea.
+    gain = drawn.difference(body)
+    cut = body.difference(drawn)
+    delta = gain.union(cut)
+    if gain.area<1e-8 or any(len(t.query(delta,predicate='intersects')) for t in (barriers,others)):
+        return 0
+    if gain.difference(source).area>.1*gain.area or cut.intersection(source).area>.1*cut.area:
+        return 0
+    coverage,wet = worldcover.coverage(folder,delta)
+    if not coverage.buffer(1e-9).covers(delta):
+        return 0
+    missed = gain.difference(wet).area
+    lost = cut.intersection(wet).area
+    if missed>.1*gain.area or lost>.1*cut.area:
+        return 0
+    if not wet.intersection(mouth.buffer(.001)).buffer(.0003).covers(mouth):
+        return 0
+    return delta.area-2*(missed+lost)
+
+
+def complete(folder, shores, banks, holes, fixed, barriers):
+    """Recover missing lower reaches on rivers represented entirely by banks."""
+    islands = STRtree(list(map(coast.polygon,shores)))
+    rivers = list(water_edges.water_bodies(banks,holes))
+    targets = list(outlet_candidates(islands,rivers))
+    if not targets:
+        return 0
+    sources = big_rivers.banks(folder,[LineString([tip,q]) for _,_,tip,q in targets])
+    sea = STRtree(big_coast.coastlines(folder))
+    count = 0
+    for i,j,tip,_ in targets:
+        island = coast.polygon(shores[i])
+        body = rivers[j]
+        protected = fixed.intersection(banks[j])
+        others = STRtree([p for k,p in enumerate(rivers) if k!=j])
+        best = None
+        score = 0
+        # Clipping a winding river can split it. One continuous part
+        # must still meet both the old channel and the national coast.
+        zone = tip.buffer(.04)
+        nearby = sorted(sources.query(tip,predicate='dwithin',distance=.01))
+        for source in (p for n in nearby for p in get_parts(sources.geometries[n].intersection(zone))):
+            if (not isinstance(source,Polygon) or not source.intersects(body)
+                    or not source.intersects(island.exterior)
+                    or not len(sea.query(source,predicate='intersects'))):
+                continue
+            # Vary the length of the approach to find a tie upstream
+            # of the last bend without displacing another tributary.
+            for margin in range(5,35,2):
+                result = joined_banks(body,island,source,tip,margin*.001)
+                if not result:
+                    continue
+                shore,bank,drawn,mouth = result
+                if not protected.issubset(bank) or not source.buffer(.00015).covers(mouth):
+                    continue
+                improvement = outlet_score(folder,body,drawn,mouth,source,barriers,others)
+                if improvement>score:
+                    best = shore,bank,drawn
+                    score = improvement
+        if best:
+            shores[i],banks[j],rivers[j] = best
+            count += 1
+    return count
 
 
 def shared_mouths(shores, banks, contacts):

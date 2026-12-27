@@ -396,8 +396,9 @@ visible = [r for k in (2,4) for r,z in zip(out[k],scales[k]) if z]
 print('Displaced lower courses restored:',river_courses.restore(
     root,visible,out[1],out[6],network,STRtree(big_coast.coastlines(root)),
     STRtree(road_paths),fixed,captions))
-contacts = river_gaps.bank_contacts(out[1],out[6])
 barriers = STRtree([*(p for p,_ in places),*road_paths,*routes.geometries,*river_gaps.drawing(out[2]+out[4]).geometries])
+print('Detached banks joined to sea:',estuaries.complete(root,out[1],out[6],bank_islands,fixed,barriers))
+contacts = river_gaps.bank_contacts(out[1],out[6])
 if estuaries.realign(root,out,bank_islands,contacts,fixed,barriers):
     contacts = river_gaps.bank_contacts(out[1],out[6])
 fixed.update(contacts)

@@ -21,6 +21,40 @@ class Estuary(unittest.TestCase):
         self.old = LineString([(.75,.2),(.508,.2)])
         self.empty = STRtree([])
 
+    def test_restore_a_surveyed_channel_through_to_the_same_coastal_edge(self):
+        # The river is drawn with two banks, ending about 300 m before
+        # the beach. No centreline points to the missing mouth.
+        island = box(-1,0,1,1)
+        old = box(-.001,.003,.001,.1)
+        river = box(-.001,-.001,.001,.1)
+        coast_edge = LineString([(-.1,0),(.1,0)])
+        def draw(source=river,observed=river,sea=coast_edge,obstacles=(),pins=()):
+            banks = [coast.grid(old.exterior)]
+            shores = [coast.grid(island.exterior)]
+            with patch('big_rivers.banks',return_value=STRtree([source])), \
+                 patch('big_coast.coastlines',return_value=[sea]), \
+                 patch('worldcover.coverage',return_value=(box(-1,-1,1,1),observed)):
+                count = estuaries.complete(None,shores,banks,{},set(pins),STRtree(obstacles))
+            if count:
+                self.assertTrue({(-100,0),(100,0)}.issubset(shores[0]))
+                self.assertTrue({(-100,0),(100,0)}.issubset(banks[0]))
+                self.assertTrue(coast.polygon(shores[0]).covers(coast.polygon(banks[0])))
+            return count
+
+        self.assertEqual(draw(),1)
+        # A winding channel leaves and re-enters the search window.
+        # Only one arm is continuous from this bank to the sea.
+        turn = river.union(box(-.001,.09,.02,.1)).union(box(.019,.02,.02,.1))
+        self.assertEqual(draw(source=turn),1)
+        self.assertEqual(draw(source=old),0)
+        # A thin sandbar blocks the opening even though almost the
+        # entire added area upstream is confirmed by both surveys.
+        self.assertEqual(draw(observed=river.difference(box(-.002,-.001,.002,.0004))),0)
+        self.assertEqual(draw(observed=old),0)
+        self.assertEqual(draw(sea=LineString([(-.1,-.01),(.1,-.01)])),0)
+        self.assertEqual(draw(obstacles=[Point(0,.001)]),0)
+        self.assertEqual(draw(pins=[(100,300)]),0)
+
     def restore(self, *, bank=None, wet=None, feeder=None, routes=(), decks=(), reverse=False,
                 other=None, sites=()):
         bank = self.bank if bank is None else bank
