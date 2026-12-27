@@ -118,7 +118,7 @@ function groupButton(nodeInfo){
  const {site}=nodeInfo;
  button.append(seal(site));
  node('span','',button);
- node('small','',button).textContent='sites';
+ button.append($('#groupKey small').cloneNode(true));
  button.onclick=e=>{
   if(e.detail&&dragged)return;
   clear();
@@ -223,7 +223,7 @@ function localSeals(groups,artwork,controls){
 
 // Keep a district in sight even when the main map shows one compound.
 // Only offer the inset when it adds sites and leaves the drawing clear.
-const region=$('#region'),inset=$('#region canvas').getContext('2d');
+const region=$('#region'),extraCount=$('#region b'),inset=$('#region canvas').getContext('2d');
 function drawRegion(obstacles,artwork){
  // One more map on each side. At street scale keep roughly 18 km
  // across, enough to see the neighbouring districts of Kyoto.
@@ -260,7 +260,7 @@ function drawRegion(obstacles,artwork){
   inset.canvas.hidden=height===32;
   if(!inset.canvas.hidden)drawDistrict(scale,points);
   const label=extra+' more '+(extra===1?'site':'sites');
-  region.lastChild.textContent=label;
+  extraCount.textContent='+'+extra;
   region.setAttribute('aria-label','Zoom out to include '+label+' nearby');
   region.hidden=false;
   region.onclick=event=>{

@@ -95,10 +95,10 @@
 <h1>Monumental Japan</h1>
 </div>
 <nav id="views" lang="ja" aria-label="Map views"><button data-view="all" aria-label="Japan" aria-pressed="false">日本</button><button data-view="kyoto" aria-label="Kyoto" aria-pressed="true">京都</button><button data-view="nara" aria-label="Nara" aria-pressed="false">奈良</button><button data-view="nikko" aria-label="Nikkō" aria-pressed="false">日光</button>
-<span id="groupKey" lang="en"><b aria-hidden="true">3<small>sites</small></b> Zoom in <i></i> Open site</span>
+<span id="groupKey" lang="en"><span class="tally" aria-hidden="true">3<small lang="ja">箇所</small></span> Zoom in <i></i> Open site</span>
 <button id="explore" lang="en" aria-label="Explore 87 sites on the map" aria-pressed="false" aria-controls="groups markers">
-<svg aria-hidden="true"><use href="#closeIcon"/></svg><span><b>87</b> <span id="unit">sites</span> in view</span></button></nav>
-<button id="region" hidden><canvas width="240" height="240" aria-hidden="true"></canvas><span></span></button>
+<svg aria-hidden="true"><use href="#closeIcon"/></svg><span class="tally"><b>87</b><small lang="ja">箇所</small></span><span><span id="unit">sites</span><span class="scope"> in view</span></span></button></nav>
+<button id="region" hidden><canvas width="240" height="240" aria-hidden="true"></canvas><span lang="ja"><b></b>箇所</span></button>
 <div class="zoom">
 <output id="zoomLevel" aria-label="Zoom" aria-live="off">1×</output>
 <button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
@@ -117,7 +117,7 @@
 <p class="atlas-note">The <a href="https://japan-architecture-100-k7n.grey-otter-8644.chatgpt.site/">Japan before 1800 atlas</a> supplied the locations of a hundred structures. This volume groups them into 87 sites. The English notes and drawings were generated with AI. The illustrations use the photographs credited in each entry and follow their respective licences. The views are approximate and may show features added after the Edo period.</p>
 <h3>Reading the map</h3>
 <p>The oval labels give the names of sites. The drawings bring its main buildings closer together, including some outside the selection. At <a href="https://www.todaiji.or.jp/pdf/map.pdf">Tōdai-ji</a>, for example, the little roof at the lower right shelters the great bell. The building guide picks out the four structures in the selection.</p>
-<p>The index ranks the sites. Red ovals count them. A group of three includes the site drawn beside it. Select a red oval to zoom in, then a dot or drawing to open a site.</p>
+<p>The index ranks the sites. Red ovals count them. An oval marked <span lang="ja">3箇所</span> means three sites, including the one drawn beside it. Select a red oval to zoom in, then a dot or drawing to open a site.</p>
 <p>The tally above the map includes every matching site in view, even when some drawings do not fit. Select it to explore the area. A corner tally counts additional sites nearby. When there’s room, a small map shows the current view in red and those extra sites in brown. Select the corner tally to widen the view. To see all 87 sites, clear the filters and choose 日本.</p>
 <p>The four views show Japan, Kyoto, Nara and Nikkō. Use the wheel or pinch to zoom. With the map focused, use the arrow keys to pan, + and − to zoom and 0 to fit Japan. More names appear as you move closer. Select a name or an index entry, then choose <em>Centre on map</em> to find it.</p>
 <p>Ochre marks temples, coral marks shrines and blue-green marks secular sites. The colour key is ours. In the <a href="https://www.digital.archives.go.jp/pickup-en/41">Genroku surveys</a>, coloured ovals identified villages by district. The inset adapts a later convention. A corner key on <a href="https://www.archives.go.jp/owning/mini_img/4-5.html">Tenpō maps such as Buzen (1838)</a> tallied villages by district. Here the tally covers nearby sites beyond the frame. The stippled ridges follow <a href="https://rmda.kulib.kyoto-u.ac.jp/item/rb00011798">sheets 27 and 28 of Kyoto University’s copy</a>. The illustrated roads draw on the <a href="https://blogs.loc.gov/maps/2022/07/the-road-to-kyoto/">Tōkaidō map of 1690</a>. The lettering uses <a href="https://opentype.jp/kouzangyousho.htm">Kōzan Gyōsho by Aoyagi Kōzan</a>.</p>

@@ -763,13 +763,15 @@ def check(browser,url):
                 here=p.evaluate('saveCamera()')
                 local=p.evaluate('sites.filter(s=>inside(...project(s.lon,s.lat))).length')
                 assert local>len(visible_ranks(p))
-                assert p.locator('#explore b').inner_text()==str(local)
+                assert p.locator('#explore .tally').text_content()==f'{local}箇所'
+                assert p.locator('#unit').inner_text()=='sites'
                 p.locator('#explore').click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera()')==here
                 # The inset counts only the matching sites outside the frame.
-                extra=int(p.locator('#region').inner_text().split()[0])
+                extra=int(p.locator('#region b').inner_text())
                 assert extra>0
+                assert p.locator('#region span').text_content()==f'+{extra}箇所'
                 p.locator('#region').press('Enter')
                 p.wait_for_selector('#map[data-painted]')
                 assert int(p.locator('#explore b').inner_text())==local+extra

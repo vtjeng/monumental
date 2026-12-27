@@ -137,43 +137,45 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
 /* Keep the finder beside the four place names, including on small sheets. */
 #map{container-type:inline-size}
 #views #explore,#groupKey{display:flex;align-items:center;gap:5px;font:600 15px/1.2 Source,serif;letter-spacing:0;white-space:nowrap}
-#views #explore{padding-inline:10px;border-left:1px solid #ab936d}
+#views #explore{padding:0 10px;border-left:1px solid #ab936d}
 #explore svg{width:23px;height:22px}
 #groupKey{padding:0 12px}
-#groupKey b,#groupKey i{display:grid;place-items:center;border-radius:50%;font:700 13px Standard,serif}
-#groupKey b{width:27px;height:30px;align-content:center;color:#fff4d9;background:#963c28;font:700 12px/12px Source,serif}
-#groupKey small{font:600 10px/10px Source,serif}
-#groupKey i{flex:none;margin-left:8px;width:11px;height:15px;background:#e9b651;border:1px solid #6b4226}
-#views:not(.exploring) :is(#groupKey,#explore svg),#views.exploring [data-view]{display:none}
-#views:not(.exploring) #explore b{display:inline-grid;place-items:center;background:#983720;color:#fff7e3;
- width:1.65em;height:1.7em;border-radius:48% 51% 46% 52%;font:700 1em Standard,serif;box-shadow:inset 0 0 0 1px #983720,inset 0 0 0 2px #fff1ce9c}
-@container (width < 425px){
+#views .tally{font-variant-numeric:lining-nums tabular-nums}
+#groupKey .tally,#views:not(.exploring) #explore .tally{display:grid;place-items:center;align-content:center;width:28px;height:30px;
+ border-radius:48% 51% 46% 52%;color:#fff7e3;background:#983720;font-size:12px;line-height:12px}
+.tally small,.site-group small{font:11px/1 Brush,serif;letter-spacing:-.08em}
+#groupKey i{border-radius:50%;flex:none;margin-left:8px;width:11px;height:15px;background:#e9b651;border:1px solid #6b4226}
+#views:not(.exploring) :is(#groupKey,#explore svg),#views.exploring :is([data-view],#explore small){display:none}
+@container (width < 455px){
+ #groupKey .tally,#views:not(.exploring) #explore .tally{height:28px}
  #views button[data-view]{padding-inline:6px;font-size:18px}
  #views #explore,#groupKey{font-size:13px;padding-inline:7px;gap:4px}
  #explore svg{width:19px}
 }
 @container (width < 355px){
  #views button[data-view]{padding-inline:2px;font-size:16px}
- #groupKey{padding:0 5px}
+ #groupKey{padding:0 4px}
+ #groupKey i{margin-left:2px}
+ #views.exploring #explore{padding-inline:4px;gap:2px}
+}
+@container (width < 296px){
+ #explore .scope{display:none}
+ #views #explore{padding-inline:3px}
+ #groupKey{padding:0 2px;gap:2px}
 }
 #groups{position:absolute;inset:0;pointer-events:none}
 .site-group{position:absolute;top:0;left:0;display:grid;place-items:center;width:40px;height:40px;pointer-events:auto;touch-action:none;color:#fff7e3;font:700 15px/1 Source,serif;font-variant-numeric:lining-nums}
 .site-group>*{grid-area:1/1;pointer-events:none}
 .site-group span{position:relative;bottom:6px}
-.site-group small{position:relative;top:6px;font:600 11px/1 Source,serif}
+.site-group small{position:relative;top:7px;font-size:13px}
 .site-group:focus-visible{border-radius:50%}
 @media(hover:hover){
  .site-group:hover canvas{filter:drop-shadow(0 0 2px #642817)}
 }
 #groups.local .site-group{width:38px;height:38px;margin:1px;font-size:14px}
 .site-group canvas{width:100%;height:100%}
-#explore span{font-variant-numeric:lining-nums tabular-nums}
-@container (width < 380px){
- #views.exploring #unit{display:none}
-}
-@container (width < 300px){
- #views #unit{display:none}
-}
+#region span{display:flex;align-items:center;justify-content:center;font:18px/20px Brush,serif}
+#region b{font:600 15px/1 Source,serif;font-variant-numeric:lining-nums tabular-nums;margin-right:3px}
 #region{position:absolute;background:#fbf0d9;color:#78331d;border:1px solid #805538;padding:3px;touch-action:none;
  font:600 13px/20px Source,serif;white-space:nowrap;font-variant-numeric:lining-nums}
 #region canvas{display:block;width:100%;box-shadow:0 0 0 1px #95653f99}
