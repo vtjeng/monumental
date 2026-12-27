@@ -5,10 +5,11 @@ const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
 const formLabel=s=>s.num+'. '+s.name+', '+s.town+', '+faiths[s.faith];
 const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=cls;parent.append(el);return el};
 let tipClose=0,pointedPin=null;
+const pinAvailable=s=>!s.button.hidden&&!s.button.inert;
 function showTip(s,mouseTarget=null){
  dismissTip();
  if(!frame.hasAttribute('data-ready')||frame.hasAttribute('data-resizing'))return;
- const m=markers.find(m=>m.s===s);if(!m||s.button.hidden)return;
+ const m=markers.find(m=>m.s===s);if(!m||!pinAvailable(s))return;
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
  tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
@@ -55,7 +56,7 @@ function nearestPin(x,y,radius){
  let nearest=null,best=radius*radius;
  for(const {s,X,Y} of markers){
   const d=(X-x)**2+(Y-y)**2;
-  if(d<best&&!s.button.hidden){nearest=s;best=d}
+  if(d<best&&pinAvailable(s)){nearest=s;best=d}
  }
  return nearest
 }
@@ -215,12 +216,13 @@ const centreAction=centreButton.querySelector('.action');
 // Pin visibility follows the drawing, including pans and changes of layout.
 function syncLocation(){
  if(active){
-  const label=active.button.hidden?'Show '+active.num:'Centre';
+  const visible=pinAvailable(active);
+  const label=visible?'Centre':'Show '+active.num;
   if(centreAction.textContent!==label)centreAction.textContent=label;
-  const name=active.button.hidden?label+' on map, '+active.name:'Centre on map';
+  const name=visible?'Centre on map':label+' on map, '+active.name;
   if(centreButton.getAttribute('aria-label')!==name)centreButton.setAttribute('aria-label',name)
  }
- const hide=!!active||within.length!==1||!within[0].button.hidden;
+ const hide=!!active||within.length!==1||pinAvailable(within[0]);
  if(showResult.hidden!==hide)showResult.hidden=hide
 }
 frame.addEventListener('monumentchange',syncLocation);
@@ -290,7 +292,7 @@ function back(keepView=false){
   list.scrollTop+=lastFocus.getBoundingClientRect().top-list.getBoundingClientRect().top-top
  }
  placeholder();syncEdges(list);
- if(lastFocus?.getClientRects().length)lastFocus.focus({preventScroll:true});
+ if(lastFocus?.getClientRects().length&&!lastFocus.inert)lastFocus.focus({preventScroll:true});
  else search.focus({preventScroll:true})
 }
 function placeholder(){

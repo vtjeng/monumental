@@ -616,7 +616,7 @@ def check_zoom(browser,url):
     write_gallery(gallery)
 
 def visible_ranks(page):
-    return set(page.locator('.pin:visible').evaluate_all("""pins=>pins.map(pin=>{
+    return set(page.locator('.pin:visible:not([inert])').evaluate_all("""pins=>pins.map(pin=>{
         const r=pin.getBoundingClientRect();
         if(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==pin)
             throw Error(location.pathname+' obscured pin '+pin.dataset.rank);

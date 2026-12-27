@@ -394,6 +394,9 @@ function markSites(controls){
   }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
   el.style.transform='translate('+(x+offset)+'px,'+(y+dy*growth)+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
   el.style.opacity=opacity||point;
+  // Keep painting the fade without making blank paper clickable.
+  // Count the dot too, even when the building is only just appearing.
+  el.inert=ink<.25;
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }

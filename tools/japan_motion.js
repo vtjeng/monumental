@@ -55,6 +55,22 @@ async()=>{
   if(width+.01<last)throw Error('Building shrank near edge');
   last=width
  }
+ // Just inside the paper, the building is still painted but barely
+ // legible. Check the native button and the larger touch radius in
+ // both directions as the same building moves into view and back.
+ const sheetBounds=frame.getBoundingClientRect();
+ for(const [left,available] of [[7,false],[45,true],[7,false]]){
+  const scale=8000;
+  camera={scale,lon:s.lon+(w/2-left)/scale/east,lat:s.lat};
+  paint();
+  const hit=document.elementFromPoint(sheetBounds.x+left,sheetBounds.y+h/2);
+  if(s.button.hidden||!(+s.button.style.opacity>0))throw Error('Missing edge fade');
+  if((hit===s.button)!==available||(nearestPin(left,h/2,22)===s)!==available)
+   throw Error('Hit target out of step with edge fade at '+left);
+  s.button.focus({preventScroll:true});
+  if((document.activeElement===s.button)!==available)throw Error('Focus out of step with edge fade at '+left);
+  s.button.blur()
+ }
  camera=origin;
  paint();
  // The 680× and 705× phone views of Kyoto are inland. Check both
