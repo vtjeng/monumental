@@ -1,11 +1,15 @@
 """Check coastal railway alignments against SWBD and OpenStreetMap."""
+from collections import defaultdict
+
 from shapely import (LineString, MultiLineString, Point, Polygon, STRtree, get_parts,
                      line_merge, union_all)
 from shapely.ops import substring
 
+import bridges
 import openstreetmap
 import survey
 import transport
+import worldcover
 
 
 def main_tracks(folder, gaps, approaches):
@@ -26,7 +30,9 @@ def main_tracks(folder, gaps, approaches):
     lines = MultiLineString([[(p['lon'],p['lat']) for p in way['geometry']]
                              for way in data if way['type']=='way'])
     stations = STRtree([Point(n['lon'],n['lat']) for n in data if n['type']=='node'])
-    return STRtree(get_parts(line_merge(lines))),stations
+    decks = bridges.networks({w['id']:w for w in data if w['type']=='way'
+                              and w['tags'].get('bridge','no')!='no'})
+    return STRtree(get_parts(line_merge(lines))),stations,decks['railways']
 
 
 def crossing_gaps(line, sea):
@@ -98,6 +104,75 @@ def restore(lines, network, sea, stations=None):
     return result
 
 
+def bridge_approaches(line, gap, track, water, stations, decks):
+    # In a displaced parallel corridor the two drawings may never meet.
+    # Compare about 10 km on either side, within the survey window.
+    mid = line.project(gap.centroid)
+    a,b = mid-.1,mid+.1
+    if a<=0 or b>=line.length:
+        return
+    p,q = line.interpolate(a),line.interpolate(b)
+    u,v = track.project(p),track.project(q)
+    left,right = p.distance(track),q.distance(track)
+    if max(left,right)>.015 or not .85<abs(v-u)/(b-a)<1.15:
+        return
+    # Blend the offset on dry land only. Leave the stations and all
+    # intervening bridges on one continuous, unbranched track.
+    direction = 1 if u<v else -1
+    body = substring(track,u+direction*3*left,v-direction*3*right)
+    spans = [d for d in decks.geometries[decks.query(body,predicate='covers')]
+             if d.intersection(water).length>.5*d.length]
+    if not spans:
+        return
+    ends = [body.project(Point(d.coords[k])) for d in spans for k in (0,-1)]
+    stops = [body.project(stations.geometries[j])
+             for j in stations.query(body,predicate='dwithin',distance=.001)]
+    if not stops or min(stops)>=min(ends) or max(stops)<=max(ends):
+        return
+    new = LineString([p,*body.simplify(.00008).coords,q])
+    if not new.is_simple or new.hausdorff_distance(substring(line,a,b))>.025:
+        return
+    corridor = union_all(spans).buffer(.0005)
+    # Require a real crossing. Reject a flyover, an already aligned
+    # bridge and any new stretch of track in water beyond the decks.
+    wet = new.intersection(water)
+    if wet.is_empty or wet.difference(corridor).length>.0005 or gap.difference(corridor).length<.009:
+        return
+    return a,b,new,corridor
+
+
+def estuary_tracks(folder, lines, shore, sea, channels):
+    paths = STRtree(lines)
+    gaps = [(i,g) for i in paths.query(channels,predicate='intersects')
+            for g in crossing_gaps(lines[i],channels) if g.distance(shore)<.035]
+    if not gaps:
+        return lines
+    network,stations,decks = main_tracks(folder,[g for _,g in gaps],[])
+    water = sea.union(channels)
+    edits = defaultdict(list)
+    for i,gap in gaps:
+        for j in sorted(network.query(gap,predicate='dwithin',distance=.025)):
+            change = bridge_approaches(lines[i],gap,network.geometries[j],water,stations,decks)
+            if not change:
+                continue
+            a,b,new,corridor = change
+            # Verify both approaches against a second water survey.
+            # A shorter crossing alone can still be on the wrong bank.
+            old = substring(lines[i],a,b)
+            area = old.union(new)
+            bounds,mask = worldcover.coverage(folder,area)
+            if (bounds.buffer(1e-8).covers(area)
+                    and old.intersection(mask).difference(corridor).length>.003
+                    and new.intersection(mask).difference(corridor).length<.0005):
+                edits[i].append((a,b,new))
+    result = lines.copy()
+    for i,options in edits.items():
+        revised = transport.revise(lines[i],options,paths,i)
+        if revised:
+            result[i] = revised
+    return result
+
+
 def coastal_tracks(folder, group, tracks, cached):
     # The drawn coast can hide the same error as the line. Use it only
     # to select radar tiles, then measure every crossing on those tiles.
@@ -123,10 +198,14 @@ def coastal_tracks(folder, group, tracks, cached):
                 end = Point(line.coords[0])
                 if p.distance(end)<.15 and len(paths.query(end,predicate='dwithin',distance=.01))==1:
                     approaches.append(substring(line,0,.45).envelope.buffer(.03).envelope)
-    if not gaps:
-        return []
-    tracks_nearby,stations = main_tracks(folder,gaps,approaches)
-    revised = restore(rails,tracks_nearby,sea,stations)
+    revised = rails
+    if gaps:
+        tracks_nearby,stations,_ = main_tracks(folder,gaps,approaches)
+        revised = restore(rails,tracks_nearby,sea,stations)
+    # SWBD codes tidal rivers separately from the sea, including stretches
+    # that the atlas draws as inlets.
+    channels = union_all([survey.tile(folder,n,'BH140') for n in names])
+    revised = estuary_tracks(folder,revised,shore,sea,channels)
     displaced = []
     for path,old,new in zip(tracks,rails,revised):
         if new is not old:

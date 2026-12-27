@@ -1,5 +1,6 @@
 """Coastal railway matching on artificial tracks."""
 import unittest
+from unittest.mock import patch
 
 from shapely import LineString, Point, STRtree, box
 
@@ -49,6 +50,53 @@ class Tracks(unittest.TestCase):
         result = self.restore(self.pair(),water=self.bay.union(inlet))
         self.assertTrue(result.disjoint(self.bay))
         self.assertAlmostEqual(result.intersection(inlet).length,.005)
+
+    def test_parallel_estuary_bridge_needs_stations_on_both_banks(self):
+        # A displaced track can cross just as much water as the bridge.
+        # Its two approaches never intersect the surveyed railway.
+        original = LineString([(-.05,0),(.25,0)])
+        channel = box(.09,-.05,.11,.05)
+        gap = original.intersection(channel)
+        track = LineString([(-.02,.01),(.22,.01)])
+        deck = track.intersection(channel)
+        stops = [Point(.05,.01),Point(.15,.01)]
+
+        def match(path=track, stations=stops, bridges=(deck,), water=channel):
+            return railways.bridge_approaches(original,gap,path,water,STRtree(stations),STRtree(bridges))
+
+        for path in (track,track.reverse()):
+            a,b,new,_ = match(path)
+            self.assertTrue(new.covers(deck))
+            self.assertEqual(new.coords[0],original.interpolate(a).coords[0])
+            self.assertEqual(new.coords[-1],original.interpolate(b).coords[0])
+        self.assertIsNone(match(stations=stops[:1]))
+        self.assertIsNone(match(stations=[stops[0],Point(.06,.01)]))
+        self.assertIsNone(match(bridges=[gap]))
+        self.assertIsNone(match(water=channel.union(box(.005,-.01,.015,.02))))
+        self.assertIsNone(match(path=LineString([(.06,.01),(.22,.01)])))
+
+    def test_discover_both_channels_and_verify_the_dry_approaches(self):
+        # The river splits around an island. The second span alone is
+        # too short to trigger a search, but still needs a real bridge.
+        line = LineString([(-.05,0),(.25,0)])
+        track = LineString([(-.05,.01),(.25,.01)])
+        channels = box(.09,-.05,.102,.05).union(box(.11,-.05,.115,.05))
+        shore = LineString([(.09,-.05),(.09,.05)])
+        decks = list(track.intersection(channels).geoms)
+        stops = STRtree([Point(.05,.01),Point(.15,.01)])
+        frame = box(-1,-1,1,1)
+
+        def draw(spans=decks, mask=channels, bounds=frame):
+            network = STRtree([track]),stops,STRtree(spans)
+            with patch('railways.main_tracks',return_value=network), \
+                 patch('worldcover.coverage',return_value=(bounds,mask)):
+                return railways.estuary_tracks(None,[line],shore,frame.difference(frame),channels)[0]
+
+        self.assertTrue(draw().covers(track.intersection(channels)))
+        self.assertEqual(draw(decks[:1]),line)
+        self.assertEqual(draw(bounds=box(.01,-1,1,1)),line)
+        self.assertEqual(draw(mask=channels.union(box(.12,.005,.14,.015))),line)
+        self.assertEqual(draw(mask=frame.difference(frame)),line)
 
     def test_a_station_can_confirm_a_displaced_coastal_terminus(self):
         # Both drawings run nearly parallel inland without intersecting.
