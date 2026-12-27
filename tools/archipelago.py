@@ -2,7 +2,7 @@
 python tools/archipelago.py DIRECTORY [--cached-alternatives]
 Use --cached-alternatives to compare only locally available supplemental SRTM shores.
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
-The first run caches BIG coasts, SRTM tiles, World Bank hydrology, HydroRIVERS and Bina Marga roads next to the shapefiles.
+The first run caches Natural Earth coastline, BIG coasts, SRTM tiles, World Bank hydrology, HydroRIVERS and Bina Marga roads next to the shapefiles.
 """
 from collections import defaultdict
 import base64, json, math, subprocess
@@ -12,6 +12,7 @@ from urllib.request import urlopen
 
 import shapefile
 from shore import shorelines
+from town_links import archive_path
 import survey
 import roads
 import border_roads
@@ -64,6 +65,7 @@ def add(group, path, tolerance=0):
             out[group].append(points)
 
 regional_roads,neighbouring_land = [],[]
+river_numbers = []
 for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
     clip = archipelago if name == 'roads' else extent
     with shapefile.Reader(str(root/f'ne_10m_{name}.shp')) as src:
@@ -91,6 +93,12 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                     regional_roads.append((3 if record.record['scalerank']<=6 else 5,part))
                 elif part.length > .32 and not indonesia.contains(part.representative_point()):
                     add(2,part)
+                    river_numbers.append(record.record['rivernum'])
+
+# The regional rivers come from the same survey as India's. Join
+# numbered sections before assigning a reveal scale to each reach.
+regional_rivers = out[2].copy()
+confluences.seams(regional_rivers,river_numbers,[0]*len(regional_rivers),units=100)
 
 road_lines, arterial, ramps = roads.network(root)
 # Rank the approaches together. A short connector at the frontier
@@ -383,6 +391,14 @@ barriers = STRtree([*(p for p,_ in places),*road_paths,*routes.geometries,*river
 if estuaries.realign(root,out,bank_islands,contacts,fixed,barriers):
     contacts = river_gaps.bank_contacts(out[1],out[6])
 fixed.update(contacts)
+# Check against the physical coast before pinning mouths on neighbouring
+# country outlines, which also follow inland borders.
+archive = archive_path(root,'https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_coastline.zip')
+with shapefile.Reader(str(archive)) as src:
+    coastlines = STRtree([LineString([(x*1e5,y*1e5) for x,y in part.coords])
+                          for row in src.iterShapes(bbox=extent.bounds)
+                          for part in parts(shape(row.__geo_interface__))])
+fixed.update(river_gaps.plate_mouths(regional_rivers,out[0],out[0],coastlines,units=100))
 final_reveals(out,scales)
 # Only the country extract identifies a town as domestic. The main
 # gazetteer also includes cities on the other side of the boundary.

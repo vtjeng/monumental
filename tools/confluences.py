@@ -11,13 +11,13 @@ from shapely.ops import substring
 from coastal_sections import vertices
 
 
-def seams(lines, numbers, starts):
+def seams(lines, numbers, starts, *, units=1):
     """Two loose ends of a single numbered river can straddle a sheet seam."""
     refs = [(j,e) for j,line in enumerate(lines) if len(line)>1 for e in (0,-1)]
     points = [Point(lines[j][e]) for j,e in refs]
     ends = STRtree(points)
     for i,p in enumerate(points):
-        hits = ends.query(p,predicate='dwithin',distance=8)
+        hits = ends.query(p,predicate='dwithin',distance=8*units)
         if len(hits)!=2:
             continue
         j = next(k for k in hits if k!=i)
@@ -27,15 +27,25 @@ def seams(lines, numbers, starts):
             continue
         if not numbers[a] or numbers[a]!=numbers[b] or starts[a]!=starts[b]:
             continue
-        if len(ends.query(points[j],predicate='dwithin',distance=8))!=2:
+        if len(ends.query(points[j],predicate='dwithin',distance=8*units))!=2:
             continue
         # Reject parallel arms of the same river. The two reaches must
         # approach their shared endpoint from different directions.
         middle = LineString([p,points[j]]).interpolate(.5,normalized=True)
-        x,y = [LineString(lines[k]).interpolate(-15 if e else 15) for k,e in ((a,u),(b,v))]
+        left,right = LineString(lines[a]),LineString(lines[b])
+        x,y = [path.interpolate((-15 if e else 15)*units) for path,e in ((left,u),(right,v))]
         if x.distance(y)<.75*(x.distance(middle)+y.distance(middle)):
             continue
-        lines[a][u] = lines[b][v] = middle.coords[0]
+        # A one-segment overrun already supplies a shared bend.
+        # Moving both tips to the midpoint would leave a short spur.
+        if len(lines[a])>2 and lines[a][1 if u==0 else -2]==lines[b][v]:
+            lines[a].pop(u)
+            continue
+        if len(lines[b])>2 and lines[b][1 if v==0 else -2]==lines[a][u]:
+            lines[b].pop(v)
+            continue
+        xy = middle.coords[0]
+        lines[a][u] = lines[b][v] = tuple(map(round,xy)) if units>1 else xy
 
 
 def candidates(lines, starts):

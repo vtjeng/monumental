@@ -50,6 +50,17 @@ class Confluences(unittest.TestCase):
         confluences.seams(pieces,[1,1],[0,0])
         self.assertEqual(pieces[0][-1],pieces[1][0])
 
+    def test_fine_grid_preserves_a_shared_bend(self):
+        # The fine grid has 100 units per millidegree. The second pair
+        # already meets just inside a short overhang on the first line.
+        pieces = [[(-4000,0),(0,0)],[(601,0),(3000,0)]]
+        confluences.seams(pieces,[1,1],[0,0],units=100)
+        self.assertEqual(pieces[0][-1],(300,0))
+        self.assertEqual(pieces[0][-1],pieces[1][0])
+        pieces = [[(-4000,0),(0,0),(30,20)],[(0,0),(3000,0)]]
+        confluences.seams(pieces,[1,1],[0,0],units=100)
+        self.assertEqual(pieces,[[(-4000,0),(0,0)],[(0,0),(3000,0)]])
+
     def test_parallel_channels_can_share_a_river_number(self):
         pieces = [[(0,0),(0,100)],[(6,0),(6,100)]]
         confluences.seams(pieces,[1,1],[0,0])

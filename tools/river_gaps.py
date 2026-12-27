@@ -217,42 +217,48 @@ def retrace_mouths(folder, rivers, shores, home, outlines, barriers):
     return fixed
 
 
-def plate_mouths(rivers, shores, outlines, source):
-    """Finish short approaches on a millidegree plate and pin every shared edge."""
+def plate_mouths(rivers, shores, outlines, source, *, units=1):
+    """Finish short approaches on Natural Earth plates, in units per millidegree."""
     land = STRtree([Polygon(r) for r in shores if len(r)>=4])
     streams = STRtree([LineString(r) if len(r)>1 else LineString() for r in rivers])
     inserts = defaultdict(set)
     fixed = set()
     extensions = []
     for j,line in enumerate(streams.geometries):
-        if line.length<10:
+        if line.length<10*units:
             continue
         for end in (0,-1):
             tip = Point(line.coords[end])
             # Check the unsmoothed coast independently. A straightened
             # inlet alone is insufficient evidence of a mouth.
-            if not len(source.query(tip,predicate='dwithin',distance=3)):
+            if not len(source.query(tip,predicate='dwithin',distance=3*units)):
                 continue
             rings = land.query(tip,predicate='within')
             if len(rings)!=1:
                 continue
             shore = land.geometries[rings[0]].exterior
-            if shore.distance(tip)>3 or line.intersects(shore):
+            if shore.distance(tip)>3*units or line.intersects(shore):
                 continue
-            previous = line.interpolate(-5 if end else 5)
+            previous = line.interpolate((-5 if end else 5)*units)
             dx,dy = tip.x-previous.x,tip.y-previous.y
             span = tip.distance(previous)
-            if span<4:
+            if span<4*units:
                 continue
             ray = LineString([tip,(tip.x+dx,tip.y+dy)])
             hit = ray.intersection(shore)
             if not isinstance(hit,Point) or hit.is_empty:
+                continue
+            # A country outline also contains its land borders. The
+            # approach must actually emerge from the land at this point.
+            if len(land.query(hit,predicate='dwithin',distance=1e-6))!=1:
                 continue
             link = LineString([tip,hit])
             if (link.intersection(line).length or any(k!=j for k in streams.query(link,predicate='intersects'))
                     or any(link.intersects(old) for old in extensions)):
                 continue
             edge,point = plate_pin(shore,hit)
+            if units>1:
+                point = tuple(map(round,point))
             if point not in edge:
                 inserts[edge].add(point)
             fixed.add(point)

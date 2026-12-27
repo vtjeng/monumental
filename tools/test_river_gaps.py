@@ -98,6 +98,18 @@ class OutletDiscovery(unittest.TestCase):
         self.assertEqual(rivers[1],[(80,2),(60,2)])
         self.assertEqual(rivers[2][-1],(40,7))
 
+    def test_fine_grid_pins_a_mouth_without_opening_an_inland_border(self):
+        # At 100 units per millidegree the shore is about 150 m away.
+        # An adjoining country shares the second river's target edge.
+        west = [(0,0),(5000,0),(5000,5000),(0,5000),(0,0)]
+        east = [(5000,0),(10000,0),(10000,5000),(5000,5000),(5000,0)]
+        rivers = [[(2000,3000),(2040,140)],[(3000,200),(4860,200)]]
+        source = STRtree([LineString([(0,0),(10000,0)])])
+        pins = river_gaps.plate_mouths(rivers,[west,east],[west,east],source,units=100)
+        self.assertEqual(pins,{(2042,0)})
+        self.assertEqual(west[1],rivers[0][-1])
+        self.assertEqual(rivers[1][-1],(4860,200))
+
     def test_retrace_a_river_that_runs_past_the_shore(self):
         # Across the last few kilometres the atlas cuts through the bend
         # and ends 200 m offshore. The measured river continues into a bay.
