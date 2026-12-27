@@ -37,5 +37,5 @@ for (const volume of volumes) {
 }
 cpSync('shared/mark.svg','public/mark.svg');
 for(const name of ['favicon.png','apple-touch-icon.png']){
-  cpSync('series/'+name,'public/indonesia/'+name);
+  for(const volume of volumes)if(!existsSync(volume+'/'+name))cpSync('series/'+name,'public/'+volume+'/'+name);
 }

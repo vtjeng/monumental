@@ -8,7 +8,7 @@ def read_entry(page,mobile):
     choose(page.locator('.filters button').nth(1))
     rows=page.locator('.row:visible')
     count=rows.count()
-    assert 2<=count<50
+    assert 2<=count<page.locator('.row').count()
     name=rows.nth(1).locator('strong').inner_text()
     rank=rows.nth(1).locator('.number').inner_text()
     choose(rows.first)
@@ -64,7 +64,7 @@ def drag(page,session,cancel=False):
             return frame.hasAttribute('data-resizing') && w===frame.clientWidth && h===frame.clientHeight &&
                 ['x','y','width','height'].every(k=>Math.abs(ink[k]-box[k])<1 && Math.abs(ink[k]-pins[k])<1)
         }""")
-        during=page.evaluate('typeof sheet==="undefined" ? scale : sheet.s')
+        during=page.evaluate('typeof sheet!=="undefined" ? sheet.s : typeof camera!=="undefined" ? camera.scale : scale')
     if session:
         touch('Cancel' if cancel else 'End',[])
     else:
@@ -73,7 +73,7 @@ def drag(page,session,cancel=False):
     check_size(0 if cancel else 56)
     if page.locator('#map[data-ready]').count():
         page.wait_for_function('!frame.hasAttribute("data-resizing")')
-        if not cancel:assert page.evaluate('typeof sheet==="undefined" ? scale : sheet.s')==during
+        if not cancel:assert page.evaluate('typeof sheet!=="undefined" ? sheet.s : typeof camera!=="undefined" ? camera.scale : scale')==during
 
 def delayed_map(page, url, resource, session):
     held=[]

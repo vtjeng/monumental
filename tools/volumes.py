@@ -95,7 +95,8 @@ def refresh(browser, url):
 def check_splitter(p,touch=None):
     # Start on a zoomed chart, with a scrolled reader open.
     url=p.url
-    p.locator('.row').nth(16).press('Enter')
+    # Japan’s shorter entries fit on desktop. Use the two halls of Nishi Hongan-ji.
+    p.locator('.row').nth(54 if url.endswith('/japan/') else 16).press('Enter')
     p.wait_for_selector('#entry')
     location=p.url
     reader=p.locator('#entry .page')
@@ -191,20 +192,47 @@ def check_search(page,volume):
         city='Medan'
         assert page.evaluate("detailTowns.some(([name])=>name==='Wör Bugaq')")
         assert page.evaluate("[...chartLandmarks,...localLandmarks].some(([name])=>name==='Gunúng Tobaru')")
+    elif volume=='japan':
+        queries={'法隆寺':3,'Horyu-ji':3,'清水寺':1,'todaiji nara':4,'toshogu nikko':6,
+                 '京師':1,'奈良市 東大寺':4,'京都府 宇治市':2}
+        city='京師'
+        field.fill('Tokyo')
+        assert page.evaluate('within.length')==0
+        for query in ['Uji','Uji Kyoto']:
+            field.fill(query)
+            assert page.evaluate('within.map(s=>s.num)')==[2,31]
+        field.fill('京都')
+        matches=page.evaluate('within.map(s=>s.num)')
+        field.fill('Kyoto')
+        assert page.evaluate('within.map(s=>s.num)')==matches
+        field.fill('54')
+        page.locator('#map').press('ArrowRight')
+        page.wait_for_function('!motion')
+        origin=page.evaluate('saveCamera()')
+        field.press('Enter')
+        page.locator('#centre').click()
+        page.wait_for_function('!motion')
+        assert page.evaluate('saveCamera()')!=origin
+        page.go_back()
+        page.wait_for_selector('#index')
+        page.wait_for_function('!motion')
+        assert page.evaluate('saveCamera()')==origin
     else:
         return
     for query,rank in queries.items():
         field.fill(query)
         assert page.evaluate('within[0]?.num')==rank,query
-        assert page.locator('.row:visible').count()<50
+        assert page.locator('.row:visible').count()<VOLUMES[volume].get('entries',50)
     field.fill(city)
     page.get_by_role('button',name=f'Show {city} on map').click()
-    page.wait_for_function('(saveCamera().z ?? saveCamera().level)>1 && !motion')
-    assert page.evaluate("""city=>{
-        const [,x,y]=cities.find(([name])=>name===city);
+    # The previous fort is already zoomed in. India's worker can still
+    # be drawing the new view after the camera animation has finished.
+    page.wait_for_function("""city=>{
+        if(motion||(saveCamera().z ?? saveCamera().level)<=1)return false;
+        const {lon:x,lat:y}=findPlace(normal(city));
         const [u,v]=typeof sheet==='undefined'?project(x,y):project(sheet,x,y);
         return Math.abs(u-w/2)<1&&Math.abs(v-h/2)<h*.1
-    }""",city)
+    }""",arg=city)
     field.fill('1')
     page.locator('#showResult').click()
     page.wait_for_selector('.pin.on:visible')
@@ -221,7 +249,7 @@ def interactions(browser,url):
         p.wait_for_selector('#map[data-ready]')
         p.locator('.filters button').nth(1).click()
         p.locator('.filters button').nth(1).press('Enter')
-        assert p.locator('.row:visible').count()==50
+        assert p.locator('.row:visible').count()==VOLUMES[volume].get('entries',50)
         camera=p.evaluate('saveCamera()')
         row=p.locator('.row').nth(32)
         row.press('Enter')
@@ -302,8 +330,9 @@ def interactions(browser,url):
         if volume=='indonesia':
             assert p.locator('#locator').is_visible()
             assert p.locator('.pin:visible').count()==9
-        p.set_viewport_size(dict(width=1040,height=750))
-        p.wait_for_function('h===750')
+        height=555 if volume=='japan' else 750
+        p.set_viewport_size(dict(width=1040,height=height))
+        p.wait_for_function(f'h==={height}')
         p.locator('#plus').click()
         p.wait_for_function(zoom+'>1 && !motion')
         if volume=='indonesia':
@@ -338,11 +367,13 @@ def interactions(browser,url):
         p.go_back()
         p.wait_for_selector('#map[data-ready]')
         assert p.evaluate('search.value==="a" && tradition!=="all" && list.scrollTop===200')
-        assert p.evaluate('saveCamera()')==before_leaving
+        assert p.evaluate('saveCamera()')==before_leaving,(before_leaving,p.evaluate('saveCamera()'))
         p.reload()
         p.wait_for_selector('#map[data-ready]')
         assert p.evaluate('search.value==="" && tradition==="all" && list.scrollTop===0')
-        assert p.evaluate(zoom)==1
+        opening=VOLUMES[volume].get('opening')
+        if opening:assert p.evaluate('saveCamera().view')==opening
+        else:assert p.evaluate(zoom)==1
         check_search(p,volume)
         assert not errors,errors
         p.close()
@@ -517,6 +548,20 @@ def check_zoom(browser,url):
             try:
                 p.goto(url+volume+'/')
                 p.wait_for_selector('#map[data-painted]')
+                p.add_script_tag(path='tools/zoom_sweep.js')
+                if volume=='japan':
+                    if width==1360:
+                        # Kiyomizu-dera's drawing and oval share one hover target.
+                        pin=p.locator('.pin[data-rank="1"]')
+                        for layer in (0,1):
+                            r=pin.locator('canvas').nth(layer).bounding_box()
+                            p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2)
+                            assert p.evaluate("hover===sites[0] && tip.classList.contains('visible')")
+                            t=p.locator('#tip').bounding_box()
+                            assert t['y']+t['height'] <= pin.bounding_box()['y']
+                        p.mouse.move(0,0)
+                    print(volume,width,'terrain and inscriptions',p.evaluate(Path('tools/japan_motion.js').read_text()))
+                    continue
                 # Measure real pixels before installing the draw-call recorders.
                 p.add_script_tag(path='tests/positions.js')
                 p.add_script_tag(path='tests/clutter.js')
@@ -538,7 +583,6 @@ def check_zoom(browser,url):
                     renderer='river_density' if p.evaluate('seaChart') else 'india_river_density'
                     coverage=p.evaluate(Path(f'tools/{renderer}.js').read_text(),config['riverSites'])
                     print(volume,width,'river coverage',coverage)
-                p.add_script_tag(path='tools/zoom_sweep.js')
                 result=p.evaluate(Path('tools/zoom_motion.js').read_text(),config.get('maxLabelGapEm'))
                 print(volume,width,'zoom in and out',result)
             except Exception as error:
@@ -555,6 +599,58 @@ def visible_ranks(page):
             throw Error(location.pathname+' obscured pin '+pin.dataset.rank);
         return +pin.dataset.rank
     })"""))
+
+def check_centred_site(p):
+    # Inuyama Castle normally takes the space needed by Jo-an at this scale.
+    p.locator('.row').nth(36).press('Enter')
+    p.locator('#centre').click()
+    p.wait_for_selector('#map[data-painted]')
+    pin=p.locator('.pin[data-rank="37"]')
+    before=pin.bounding_box()
+    assert before and pin.locator('canvas').count()==2
+    for reopen in (False,True):
+        if reopen:
+            pin.click()
+            assert p.locator('#monument').inner_text()=='Jo-an'
+        p.locator('#entry .close').click()
+        p.wait_for_url('**/japan/')
+        p.wait_for_selector('#map[data-painted]')
+        assert pin.bounding_box()==before and pin.locator('canvas').count()==2
+    p.locator('.filters [data-f="shrine"]').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert pin.is_hidden()
+    p.locator('.filters [data-f="all"]').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert p.evaluate('!focusSite')
+    p.locator('.row').nth(36).press('Enter')
+    p.locator('#centre').click()
+    p.locator('#entry .close').click()
+    p.locator('#home').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert p.evaluate('!focusSite')
+
+def check_buildings(p):
+    # Moving between buildings should leave the map and the reader in place.
+    p.locator('.row').nth(3).press('Enter')
+    gate=p.locator('.buildings button').nth(1)
+    gate.scroll_into_view_if_needed()
+    position='[saveCamera(),document.querySelector("#entry .page").scrollTop]'
+    before=p.evaluate(position)
+    gate.click()
+    plate=p.locator('#complex article:not([inert]) .plate[data-state=ready] img')
+    plate.wait_for()
+    assert 'Great South Gate' in plate.get_attribute('alt')
+    p.locator('.building-mark').last.click()
+    plate.wait_for()
+    assert 'Lotus Hall' in plate.get_attribute('alt')
+    p.locator('.plan-key [aria-pressed=true]').press('ArrowRight')
+    plate.wait_for()
+    assert 'Great Buddha Hall' in plate.get_attribute('alt')
+    p.go_back()
+    p.wait_for_selector('#complex',state='hidden')
+    assert p.evaluate(position)==before
+    p.locator('#back').click()
+    p.wait_for_selector('#index')
 
 def check(browser,url):
     errors=[]
@@ -573,7 +669,12 @@ def check(browser,url):
         expected=config['fonts']
         loaded=p.evaluate("[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family)")
         assert expected and all(f in loaded for f in expected),(volume,expected,loaded)
-        assert p.locator('.row').count()==50
+        count=config.get('entries',50)
+        assert p.locator('.row').count()==count
+        if 'opening' in config:
+            assert p.evaluate('saveCamera().view')==config['opening']
+            p.locator('#home').click()
+            p.wait_for_function('!motion')
         # A volume can distribute its pins across the overview and shortcuts.
         home=p.evaluate('saveCamera()')
         opening=visible_ranks(p)
@@ -590,9 +691,21 @@ def check(browser,url):
                 p.locator('#map').press('-')
                 p.wait_for_function('before=>'+zoom+'<before',arg=before)
             p.wait_for_selector('#minus:disabled')
+            p.wait_for_selector('#map[data-painted]')
             assert p.evaluate('saveCamera()')==home,(volume,shortcut.inner_text())
             assert visible_ranks(p)==opening,(volume,shortcut.inner_text())
-        assert ranks==set(range(1,51)),(volume,'unreachable or unexpected ranks',ranks^set(range(1,51)))
+        expected=set(range(1,count+1))
+        if volume=='japan':
+            # The index also reaches sites too close together for the four views.
+            for rank in sorted(expected-ranks):
+                p.evaluate('rank=>{select(sites[rank-1]);centreButton.click();stopMotion()}',rank)
+                assert rank in visible_ranks(p),(volume,rank)
+                ranks.add(rank)
+            p.locator('#back').click()
+            p.wait_for_selector('#index')
+            check_centred_site(p)
+            check_buildings(p)
+        assert ranks==expected,(volume,'unreachable or unexpected ranks',ranks^expected)
         p.locator('.contents').click()
         p.wait_for_url(url)
     p.emulate_media(reduced_motion='no-preference')

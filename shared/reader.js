@@ -12,8 +12,9 @@ function showTip(s,mouseTarget=null){
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
  tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
- const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-pinSize/2-10;
- tip.style.left=x+'px';tip.style.top=(y<20?m.Y+pinSize/2+12:y)+'px';
+ const halfHeight=s.button.getBoundingClientRect().height/2;
+ const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-halfHeight-10;
+ tip.style.left=x+'px';tip.style.top=(y<20?m.Y+halfHeight+12:y)+'px';
  tip.classList.add('visible')
 }
 function hideTip(){
@@ -76,7 +77,8 @@ function pointPin(s){
 }
 frame.addEventListener('pointermove',event=>{
  if(!frame.hasAttribute('data-ready')||event.pointerType!=='mouse'||pointers.size||typeof motion!=='undefined'&&motion)return;
- pointPin(event.target===canvas||event.target.classList.contains('pin')?pinAt(event):null)
+ // The label and drawing can extend well beyond the anchor's hit radius.
+ pointPin(event.target===canvas?pinAt(event):markers.find(m=>m.s.button===event.target)?.s??null)
 });
 frame.addEventListener('pointerleave',()=>pointPin(null));
 function chooseSite(s,source,keyboard){
@@ -124,18 +126,23 @@ function withoutAccents(text){
 function normal(text){
  return withoutAccents(text.toLowerCase()).replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim()
 }
-const catalogue=new Map(sites.map(s=>[s,normal([s.name,s.town,s.state,s.period,s.alias,
- faiths[s.faith],s.keywords].join(' '))]));
+// Compact each field separately. Joining "Kyoto" and "Kyoto" first
+// would produce a spurious match for "Tokyo" across the boundary.
+const catalogue=new Map(sites.map(s=>{
+ const fields=[s.name,s.town,s.state,s.period,s.alias,faiths[s.faith],s.keywords].filter(Boolean).map(normal);
+ return [s,{words:fields.join(' ').split(' '),compact:fields.map(f=>f.replaceAll(' ','')).join(' ')}]
+}));
+const placeNames=new Set(sites.flatMap(s=>[normal(s.town),normal(s.state)]));
 function matchesQuery(query){
  if(!query.trim())return ()=>true;
  const q=normal(query);
  if(!q)return ()=>false;
  if(/^\d+$/.test(q))return s=>s.num===Number(q);
- const terms=q.split(' ');
+ // Whole place names like Uji must not match every -ū-ji ending.
+ const terms=q.split(' '),exact=terms.filter(term=>placeNames.has(term)||/^\d+$/.test(term));
  return s=>{
-  const text=catalogue.get(s);
-  if(terms.length===1)return text.includes(q)||text.replaceAll(' ','').includes(q);
-  return terms.every(term=>/^\d+$/.test(term)?text.split(' ').includes(term):text.includes(term))
+  const {words,compact}=catalogue.get(s);
+  return exact.every(term=>words.includes(term))&&terms.every(term=>compact.includes(term))
  }
 }
 function applyFilter(){
@@ -151,8 +158,8 @@ function applyFilter(){
   const box=node('div','empty',list);
   box.innerHTML='No matching monuments.<br><button>Clear filters</button>';
   box.querySelector('button').onclick=()=>{search.value='';setFilter('all');search.focus({preventScroll:true})};
-  offerPlace()
  }
+ offerPlace();
  if(within.length===1){
   const s=within[0];
   s.row.after(showResult);
@@ -163,8 +170,10 @@ function applyFilter(){
 }
 // Map locations are separate from ranked entries. Only navigate on request.
 function offerPlace(){
- const box=list.querySelector('.empty'),q=normal(search.value);
- if(!box||!q||!frame.hasAttribute('data-ready'))return;
+ list.querySelector('.place')?.remove();
+ // Keep the map shortcut when a place also has several index entries.
+ const box=list.querySelector('.empty')||list,q=normal(search.value);
+ if(within.length===1||!q||!frame.hasAttribute('data-ready'))return;
  const place=findPlace(q);
  if(!place)return;
  const button=node('button','place',box);
@@ -199,7 +208,8 @@ function syncLocation(){
 }
 frame.addEventListener('monumentchange',syncLocation);
 const previous=$('#prev'),next=$('#next');
-$('#entry .close').onclick=$('#back').onclick=()=>back();
+$('#entry .close').onclick=()=>back(true);
+$('#back').onclick=()=>back();
 function stepEntry(by){
  const destination=within[within.indexOf(active)+by];
  if(destination)select(destination)
@@ -252,12 +262,12 @@ function select(s,focus=false){
  else if(focused===previous&&previous.disabled&&!next.disabled)next.focus({preventScroll:true});
  else if(focused===next&&next.disabled&&!previous.disabled)previous.focus({preventScroll:true})
 }
-function back(){
+function back(keepView=false){
  if(!active)return;hideTip();
  active.button.classList.remove('on');active.button.setAttribute('aria-pressed','false');active=null;
  if(typeof shareEntry==="function")shareEntry(null);
  entry.hidden=true;index.hidden=false;list.scrollTop=scrollTopBefore;
- frame.dispatchEvent(new Event('monumentchange'));
+ frame.dispatchEvent(new CustomEvent('monumentchange',{detail:{keepView}}));
  if(rowOffset!==null&&lastFocus?.getClientRects().length){
   const top=Math.min(rowOffset,Math.max(0,list.clientHeight-lastFocus.offsetHeight));
   list.scrollTop+=lastFocus.getBoundingClientRect().top-list.getBoundingClientRect().top-top

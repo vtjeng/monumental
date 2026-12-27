@@ -90,6 +90,21 @@ function checkNetworks(map,expected=[]){
 function decode(volume,mapData,root){
  const read=file=>fs.readFileSync(root+'/'+volume+'/'+file,'utf8');
  const html=read('index.html');
+ if(html.includes('"brush.js"')){
+  const {shores,lakes,rivers,roads,posts,peaks,roadStarts,riverStarts}=new Function(read(mapData)+';return geography')();
+  const {sites,towns}=new Function(read('monuments.js')+';return {sites,towns}')();
+  const nationalTowns=()=>[...towns,...posts].map(([x,y,name])=>[name,x,y]);
+  const lines=(paths,starts)=>paths.map((points,i)=>({points,start:starts?starts[i]:0}));
+  return {
+   tolerance:1/115000,units:'px/degree',home:shores,shores,
+   lakes:lines(lakes),rivers:lines(rivers,riverStarts),routes:{roads:lines(roads,roadStarts)},
+   project:(x,y)=>[x,y],lonlat:(x,y)=>[x,y],
+   nationalTowns,
+   places:()=>[...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
+    ...nationalTowns().map(([name,x,y])=>[name,x,y,'town']),
+    ...peaks.map(([x,y])=>['Summit',x,y,'peak'])]
+  }
+ }
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
   // compression as the pen. Allow one unit of rounding in the source.

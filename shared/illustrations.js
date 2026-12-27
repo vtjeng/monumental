@@ -82,7 +82,7 @@ function enlarge(p,image){
  dialog.setAttribute('aria-label',p.caption);
  dialog.querySelector('.close').setAttribute('aria-label',p.ref?'Close photograph':'Close illustration');
  dialog.showModal();dialog.scrollTop=0;
- if(p.ref&&window===window.top&&document.getElementById('map')){
+ if(p.rank&&window===window.top&&document.getElementById('map')){
   const hash='#plate-'+p.rank;
   const previousHash=typeof monumentHash==='function'?monumentHash(sites[p.rank-1]):'';
   if(location.hash!==hash)history.pushState({photo:true},'',hash);
@@ -93,8 +93,10 @@ function enlarge(p,image){
   },{once:true})
  }
 }
-function addPlate(container,site,{onReady,expand=true}={}){
- const p=illustration(site);
+function addPlate(container,site,options){
+ renderPlate(container,illustration(site),options)
+}
+function renderPlate(container,p,{onReady,expand=true}={}){
  if(!p)return;
  const fig=document.createElement('figure');
  fig.className=p.ref?'drawing photograph':'drawing';
@@ -106,13 +108,16 @@ function addPlate(container,site,{onReady,expand=true}={}){
  status.className='plate-status';status.setAttribute('role','status');
  button.append(img,status);fig.append(button,captionFor(p));container.prepend(fig);
  const action=(expand?'Enlarge ':'')+(p.ref?'photograph':'archival illustration')+' — '+p.caption;
+ let retries=0;
  function load(){
   button.disabled=true;
   button.dataset.state='pending';
   button.setAttribute('aria-busy','true');
   status.textContent=p.ref?'Loading photograph…':'Loading illustration…';
   button.setAttribute('aria-label',status.textContent);
-  img.src=p.small
+  // WebKit may keep a failed image in the document cache.
+  img.src=retries ? p.small+'?retry='+retries : p.small;
+  retries++
  }
  function failed(){
   if(!fig.isConnected)return;
