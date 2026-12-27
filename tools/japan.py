@@ -23,6 +23,7 @@ from shapely.ops import linemerge, nearest_points
 import directed_forks
 import japan_rivers
 import lake_rivers
+import lake_roads
 import named_lakes
 import river_order
 import summits
@@ -65,8 +66,8 @@ def draw_lakes(data, structures, towns, lookup):
 
     lakes = data['lakes']
     rings = [Polygon(zip(row[::2], row[1::2])) for row in lakes]
-    protected = [LineString(zip(row[::2],row[1::2])) for layer in ('shores','roads')
-                 for row in data[layer]]
+    paths = [LineString(zip(row[::2],row[1::2])) for row in data['roads']]
+    protected = paths + [LineString(zip(row[::2],row[1::2])) for row in data['shores']]
     sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
     protected.extend(sites.values())
     for layer in (towns,data['posts'],data['villages'],data['peaks']):
@@ -76,9 +77,16 @@ def draw_lakes(data, structures, towns, lookup):
     proposals = named_lakes.refine(root,rings,bodies,protected)
     for i,body,changes in lake_rivers.connected(proposals,rings,channels,protected,lookup):
         for j,line in changes.items():
+            channels[j] = line
             data['rivers'][j] = points(line.coords)
+        rings[i] = body
         lakes[i] = points(body.exterior.coords)
         lakes.extend(points(island.coords) for island in body.interiors)
+
+    for i,body,changes in lake_roads.recover(root,rings,bodies,paths,channels,lookup):
+        lakes[i] = points(body.exterior.coords)
+        for j,line in changes.items():
+            data['rivers'][j] = points(line.coords)
 
     # The artist enlarges the island around Hōgon-ji at smaller scales.
     # Find its surveyed outline using the same anchor as the drawing.
