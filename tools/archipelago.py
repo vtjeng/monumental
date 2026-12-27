@@ -180,10 +180,7 @@ joins = river_seams.joins(records,outlets,flows,sheet=.5)
 print('Surveyed river joins:',len(joins))
 rivers = defaultdict(list)
 for name,line in records:
-    if line[0] in joins:
-        line.insert(0,joins[line[0]])
-    if line[-1] in joins:
-        line.append(joins[line[-1]])
+    river_seams.connect(line,joins)
     rivers[name].append(line)
 
 # Use name-merged lengths for coverage and captions only. Keep all
@@ -386,10 +383,10 @@ visible = [r for k in (2,4) for r,z in zip(out[k],scales[k]) if z]
 barriers = STRtree([*(p for p,_ in places),*water_edges.water_bodies(out[6],bank_islands)])
 big_rivers.restore_headlands(root,out[1],list(map(survey.polygon,out[0])),river_gaps.drawing(visible),
                              barriers,STRtree(road_paths),fixed,'--cached-alternatives' in sys.argv)
-# Only reroute ends still offshore after recovering the missing land.
+# Check offshore ends and unfinished branches against the revised shore.
 retraced,_,_ = big_rivers.recover(root,out,scales,fixed,anchors,STRtree(road_paths),
-                               '--cached-alternatives' in sys.argv,offshore=True)
-print('Offshore ends retraced along BIG rivers:',retraced)
+                               '--cached-alternatives' in sys.argv,retrace=True)
+print('Coastal branches retraced along BIG rivers:',retraced)
 # An inland confluence can lie in what the coarse coast treats as sea.
 print('Estuaries restored:',estuaries.restore(root,out,scales,fixed,anchors,STRtree(road_paths)))
 print('Broad lower courses restored:',broad_rivers.restore(

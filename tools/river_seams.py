@@ -42,15 +42,24 @@ def candidates(records, outlets, sheet, source):
         if groups[line[0]] not in draining:
             continue
         q = min(line,key=lambda v:dist(p,v))
-        seam = any(abs(v-round(v/sheet)*sheet)<=.001 for v in p)
+        cuts = [(k,round(v/sheet)*sheet) for k,v in enumerate(p)
+                if abs(v-round(v/sheet)*sheet)<=.001]
+        # Adjacent sheets can overshoot the cut. Attaching a matching
+        # river to its first bend would create a false third arm.
+        if cuts and q not in ends and name and name==records[i][0]:
+            tips = [end for end,bend in ((line[0],line[1]),(line[-1],line[-2]))
+                    if bend==q and dist(p,end)<=SEARCH and len(graph[end])==1
+                    and any(abs(end[k]-cut)<=.001 for k,cut in cuts)]
+            if len(tips)==1:
+                q = tips[0]
         if dist(p,q)>SEARCH:
             continue
         if q in ends:
-            if len(graph[q])!=1 or not seam:
+            if len(graph[q])!=1 or not cuts:
                 continue
             if dist(p,q)>SHORT and (not name or name!=records[i][0]):
                 continue
-        elif not seam and dist(p,q)>SHORT:
+        elif not cuts and dist(p,q)>SHORT:
             continue
         yield groups[p],p,q,i,j
 
@@ -139,6 +148,29 @@ def supported(p, q, branch, main, survey, upstream, nearby):
         return fork(tip,before,main,survey,upstream,nearby)
 
 
+def attachment(line, tip, target):
+    # A cut can overshoot a bend on either sheet. Keep the previous
+    # vertex only if it gives a shorter crossing within the same gap.
+    if len(line)>2:
+        bend = line[1] if line[0]==tip else line[-2]
+        if max(dist(bend,tip),dist(bend,target))<dist(tip,target):
+            return bend
+    return tip
+
+
+def connect(line, joins):
+    """Apply the same seam geometry that was tested for crossings."""
+    for end in (0,-1):
+        tip = line[end]
+        if tip not in joins:
+            continue
+        target = joins[tip]
+        if attachment(line,tip,target)!=tip:
+            line[end] = target
+        else:
+            line.insert(0 if end==0 else len(line),target)
+
+
 def joins(records, outlets, load_survey, sheet):
     """Return only unambiguous extensions, without chaining inferred links."""
     source = STRtree([LineString(line) for _,line in records])
@@ -160,11 +192,12 @@ def joins(records, outlets, load_survey, sheet):
         target = supported(p,q,branch,main,survey,upstream,[keys[k] for k in hits])
         if target is None:
             continue
-        link = LineString([p,target])
+        start = attachment(records[i][1],p,target)
+        link = LineString([start,target])
         radius = max(SHORT,dist(p,target))
         if (len(source.query(Point(target),predicate='dwithin',distance=radius))==2
                 and len(source.query(link,predicate='intersects'))==2
-                and link.intersection(branch).equals(Point(p))
+                and link.intersection(branch).equals(Point(start))
                 and link.intersection(main).equals(Point(target))):
             options[group].append((p,target))
     return dict(rows[0] for rows in options.values() if len(rows)==1)

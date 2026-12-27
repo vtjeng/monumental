@@ -283,6 +283,33 @@ class RiverSurvey(unittest.TestCase):
         outline = LineString([(.49,0),(.49,.06),(.51,.06),(.51,0)])
         self.assertFalse(big_rivers.single_outlet(outline,STRtree([self.shore])))
 
+    def test_follow_a_second_outlet_without_extending_an_inland_source(self):
+        # One arm already reaches the coast. A second runs towards it
+        # but stops inland. Its headwater also starts close to the shore.
+        trunk = LineString([(.5,.08),(.4,0)])
+        branch = LineString([(.5,.08),(.5,.02),(.502,.004)])
+        source = LineString([(.6,.02),(.57,.01),(.5,.08)])
+        revised = LineString([(.5,.08),(.5,.025),(.5,0)])
+        shore = box(0,0,1,1).exterior
+        records = {1:{'geometry':{'paths':[list(revised.coords)]}}}
+        for observed in (True,False):
+            groups = [[],[coast.grid(shore)],list(map(coast.grid,[trunk,branch,source])),[],[],[],[]]
+            paths = river_gaps.drawing(groups[2])
+            islands = STRtree([box(0,0,1,1)])
+            self.assertEqual([(j,end) for _,j,end,_ in big_rivers.unfinished_arms(islands,self.empty,paths)],
+                             [(1,-1)])
+            water = revised.buffer(.001) if observed else Polygon()
+            with patch('big_rivers.windows',return_value=records), \
+                 patch('big_coast.coastlines',return_value=[self.shore]), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),water)), \
+                 patch('river_gaps.seasonal',return_value=True):
+                count,_,_ = big_rivers.recover(None,groups,{2:[1]*3,4:[]},set(),
+                                               (self.empty,self.empty),self.empty,True,retrace=True)
+            self.assertEqual(count,int(observed))
+            self.assertEqual(groups[2][1][-1],(50000,0) if observed else (50200,400))
+            self.assertEqual(groups[2][0],coast.grid(trunk))
+            self.assertEqual(groups[2][2],coast.grid(source))
+
     def test_retrace_offshore_course_only_when_water_favours_the_survey(self):
         # The old river runs past the coast. The survey shares its approach,
         # turns east, then meets a point of land missing from the drawing.
@@ -305,7 +332,7 @@ class RiverSurvey(unittest.TestCase):
                      patch('survey.tile',return_value=bounds), \
                      patch('worldcover.coverage',return_value=(bounds,wet.buffer(.0002))):
                     count,_,_ = big_rivers.recover(None,groups,{2:[1],4:[]},fixed,
-                                                  (self.empty,self.empty),routes,True,offshore=True)
+                                                  (self.empty,self.empty),routes,True,retrace=True)
                 self.assertEqual(count,expected)
                 if expected:
                     self.assertIn((50400,-500),fixed)

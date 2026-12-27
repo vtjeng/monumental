@@ -2,7 +2,7 @@ import unittest
 
 from shapely import LineString
 
-from river_seams import joins
+from river_seams import joins, connect
 
 
 class RiverSeamsTest(unittest.TestCase):
@@ -53,6 +53,32 @@ class RiverSeamsTest(unittest.TestCase):
         self.assertFalse(self.find())
         self.records = [('Brook',line) for _,line in self.records]
         self.assertEqual(self.find(),{self.west[-1]:self.east[-1]})
+        self.flow[1] = (0,10,self.flow[1][2].reverse())
+        self.assertFalse(self.find())
+
+    def test_join_without_doubling_back_over_the_cut(self):
+        tip,bend,target = (.0003,.1005),(-.0002,.1005),(-.0003,.1)
+        for order in (1,-1):
+            line = [(-.03,.1),bend,tip][::order]
+            connect(line,{tip:target})
+            self.assertEqual(line[::order],[(-.03,.1),bend,target])
+            # A genuine bend towards the gap stays on the drawing.
+            line = [(-.03,.1),bend,tip][::order]
+            beyond = (.001,.1)
+            connect(line,{tip:beyond})
+            self.assertEqual(line[::order],[(-.03,.1),bend,tip,beyond])
+
+    def test_sheet_cut_can_be_closer_to_the_first_bend_than_the_end(self):
+        # A slight hook at the cut brings the first bend closer to the
+        # other sheet. Joining the bend would leave a dangling spur.
+        self.west[-1] = (-.0006,.1)
+        self.east[-1] = (.0008,.0996)
+        self.east.insert(-1,(.0006,.1))
+        self.records = [('Brook',line) for _,line in self.records]
+        self.assertEqual(self.find(),{self.west[-1]:self.east[-1]})
+        self.records[1] = ('Other',self.east)
+        self.assertFalse(self.find())
+        self.records[1] = ('Brook',self.east)
         self.flow[1] = (0,10,self.flow[1][2].reverse())
         self.assertFalse(self.find())
 

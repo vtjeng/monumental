@@ -749,15 +749,32 @@ def better_course(folder, old, new, roads, banks):
             and river_gaps.follows_water(folder,new,wet))
 
 
-def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offshore=False):
+def unfinished_arms(islands, banks, lines):
+    """Find seaward approaches even when another arm has a visible outlet."""
+    isolated = {j for group in survey.isolated(islands,banks,lines) for j in group}
+    connected = (j for j in range(len(lines.geometries)) if j not in isolated)
+    for gap,i,j,end,p in river_gaps.coastal_ends(islands,lines,connected):
+        if gap<=.0002 or len(banks.query(p,predicate='dwithin',distance=.0002)):
+            continue
+        # Use the same approach length as match(). A source above a
+        # coastal escarpment may run inland, away from the nearer sea.
+        line = lines.geometries[j]
+        span = min(line.length,.02)
+        before = line.interpolate(-span if end else span)
+        if islands.geometries[i].exterior.distance(before)>gap:
+            yield i,j,end,p
+
+
+def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, retrace=False):
     places,marine = anchors
     rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
     lines = river_gaps.drawing(rivers)
     islands = STRtree(list(map(coast.polygon,groups[1])))
     banks = STRtree(list(map(coast.polygon,groups[6])))
     neighbours = list(map(coast.polygon,groups[0]))
-    if offshore:
+    if retrace:
         tips = list(offshore_ends(islands,STRtree(neighbours),lines))
+        tips.extend(unfinished_arms(islands,banks,lines))
     else:
         isolated = list(survey.isolated(islands,banks,lines))
         tips = list(targets(islands,lines,isolated))
@@ -766,7 +783,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
     locations = [p.coords[0] for _,_,_,p in tips]
     sea = STRtree(big_coast.coastlines(folder))
     rows = windows(folder,locations,(566,673))
-    if not offshore:
+    if not retrace:
         # A branch away from the nearest shore can have the stronger
         # survey match. Cache its window separately from the main set.
         other = {p.coords[0] for group in isolated
@@ -774,7 +791,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         if other:
             rows.update(windows(folder,other,(566,673)))
     ways = network(rows)
-    if offshore:
+    if retrace:
         ways = (w for w in ways if single_outlet(w,sea))
     network_lines = STRtree(list(ways))
     added = []
@@ -786,11 +803,11 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         line = lines.geometries[j]
         if end==0:
             line = line.reverse()
-        choice = match(line,network_lines,sea,banks,offshore=offshore)
+        choice = match(line,network_lines,sea,banks,offshore=retrace)
         if not choice:
             continue
         trim,way,coastal = choice
-        if offshore and not (trim and coastal):
+        if retrace and not (trim and coastal):
             continue
         mouth = Point(way.coords[-1])
         if coastal:
@@ -835,10 +852,10 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
             removed = substring(line,at,line.length)
             if any(k!=j for k in lines.query(removed,predicate='dwithin',distance=.0002)):
                 continue
-            if offshore and (result.difference(coast.polygon(updated)).length>1e-10
+            if retrace and (result.difference(coast.polygon(updated)).length>1e-10
                              or not better_course(folder,removed,part,roads,banks)):
                 continue
-        elif offshore:
+        elif retrace:
             continue
         if (any(k!=j for k in lines.query(part,predicate='intersects'))
                 or any(part.intersects(previous) for previous in added)):
@@ -857,7 +874,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         rivers[j][:] = replacement
         if updated is not ring:
             shore_changes.append(arc)
-            if offshore:
+            if retrace:
                 # Test the bays against the new river. The discarded
                 # approach may run through one of them.
                 obstacles = STRtree([*banks.geometries,*river_gaps.drawing(rivers).geometries])
@@ -865,7 +882,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
                 shore_changes.extend(bays)
             groups[1][i] = updated
         added.append(part)
-        if offshore:
+        if retrace:
             solved.add(j)
         else:
             solved.update(next(group for group in isolated if j in group))
