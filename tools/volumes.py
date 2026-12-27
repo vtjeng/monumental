@@ -518,6 +518,16 @@ def check_zoom(browser,url):
                 p.wait_for_selector('#map[data-painted]')
                 p.add_script_tag(path='tools/zoom_sweep.js')
                 if volume=='japan':
+                    if width==1360:
+                        # Kiyomizu-dera's drawing and oval share one hover target.
+                        pin=p.locator('.pin[data-rank="1"]')
+                        for layer in (0,1):
+                            r=pin.locator('canvas').nth(layer).bounding_box()
+                            p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2)
+                            assert p.evaluate("hover===sites[0] && tip.classList.contains('visible')")
+                            t=p.locator('#tip').bounding_box()
+                            assert t['y']+t['height'] <= pin.bounding_box()['y']
+                        p.mouse.move(0,0)
                     print(volume,width,'terrain and inscriptions',p.evaluate(Path('tools/japan_motion.js').read_text()))
                     continue
                 # Measure real pixels before installing the draw-call recorders.

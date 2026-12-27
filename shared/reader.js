@@ -12,8 +12,9 @@ function showTip(s,mouseTarget=null){
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
  tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
- const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-pinSize/2-10;
- tip.style.left=x+'px';tip.style.top=(y<20?m.Y+pinSize/2+12:y)+'px';
+ const halfHeight=s.button.getBoundingClientRect().height/2;
+ const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-halfHeight-10;
+ tip.style.left=x+'px';tip.style.top=(y<20?m.Y+halfHeight+12:y)+'px';
  tip.classList.add('visible')
 }
 function hideTip(){
@@ -76,7 +77,8 @@ function pointPin(s){
 }
 frame.addEventListener('pointermove',event=>{
  if(!frame.hasAttribute('data-ready')||event.pointerType!=='mouse'||pointers.size||typeof motion!=='undefined'&&motion)return;
- pointPin(event.target===canvas||event.target.classList.contains('pin')?pinAt(event):null)
+ // The label and drawing can extend well beyond the anchor's hit radius.
+ pointPin(event.target===canvas?pinAt(event):markers.find(m=>m.s.button===event.target)?.s??null)
 });
 frame.addEventListener('pointerleave',()=>pointPin(null));
 function chooseSite(s,source,keyboard){

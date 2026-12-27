@@ -1,7 +1,7 @@
 'use strict';
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
-let w=0,h=0,active=null,within=sites,markers=[],hover=null,pinSize=40;
+let w=0,h=0,active=null,within=sites,markers=[],hover=null;
 const portraits=new Image(),scenes=new Image();
 portraits.src='monuments.webp';
 scenes.src='scenes.webp';
