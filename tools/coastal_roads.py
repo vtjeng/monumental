@@ -20,7 +20,7 @@ def continuations(road, ends):
                 yield route
 
 
-def bridged_routes(ways, key, minimum, *, through_fork=False):
+def groups(ways, key):
     roads,bridges = defaultdict(list),defaultdict(list)
     for way in ways:
         tags = way['tags']
@@ -31,6 +31,10 @@ def bridged_routes(ways, key, minimum, *, through_fork=False):
         roads[ref].append(line)
         if tags.get('bridge','no')!='no':
             bridges[ref].append(line)
+    return roads,bridges
+
+
+def routes(roads, bridges, minimum, through_fork):
     for ref,parts in bridges.items():
         decks = STRtree([p for p in get_parts(line_merge(MultiLineString(parts))) if p.length>minimum])
         chains = get_parts(line_merge(MultiLineString(roads[ref])))
@@ -43,6 +47,10 @@ def bridged_routes(ways, key, minimum, *, through_fork=False):
             for j in decks.query(road,predicate='covers'):
                 for route in continuations(road,ends):
                     yield route,decks.geometries[j]
+
+
+def bridged_routes(ways, key, minimum, *, through_fork=False):
+    yield from routes(*groups(ways,key),minimum,through_fork)
 
 
 def crossings(ways, minimum):
@@ -96,6 +104,115 @@ def confirmed(old, new, bridge, bounds, water):
         return True
 
 
+def surveyed_junctions(ways):
+    # A numbered road ends at a vertex of the through highway. Split
+    # there, never at a nearby flyover or an inferred intersection.
+    roads,bridges = groups(ways,'ref')
+    ends = defaultdict(list)
+    for parts in roads.values():
+        for road in get_parts(line_merge(MultiLineString(parts))):
+            if road.length>.02:
+                ends[road.coords[0]].append(road)
+                ends[road.coords[-1]].append(road.reverse())
+    for road,deck in routes(roads,bridges,.003,True):
+        for xy in road.coords[1:-1]:
+            if xy not in ends or Point(xy).distance(deck)>.03:
+                continue
+            point = Point(xy)
+            k = road.project(point)
+            for branch in ends[xy]:
+                if not road.intersection(branch).equals(point):
+                    continue
+                left,right = substring(road,k,0),substring(road,k,road.length)
+                if right.covers(deck):
+                    left,right = right,left
+                if left.covers(deck):
+                    yield deck,(left,right,branch)
+
+
+def tie_arm(old, arm, inland):
+    # Find a tie beyond the junction and any bridge. Blend only a small
+    # residual offset into the unchanged road.
+    if min(old.length,arm.length)<inland+.01:
+        return
+    x,y = nearest_points(substring(old,inland,.07),substring(arm,inland,.075))
+    a,b = old.project(x),arm.project(y)
+    offset = x.distance(y)
+    if offset>.003 or b<=0 or not .6<a/b<1.5:
+        return
+    new = substring(arm,0,b).simplify(.00008)
+    if offset>1e-10:
+        a += 3*offset
+        if a>=old.length:
+            return
+        new = LineString([*new.coords,old.interpolate(a)])
+    before = substring(old,0,a)
+    if before.hausdorff_distance(new)<.02:
+        return before,new,substring(old,a,old.length)
+
+
+def junction_edit(folder, paths, indices, node, deck, arms):
+    inland = max(arms[0].project(Point(p)) for p in deck.coords)+.003
+    pieces = []
+    for j,arm in zip(indices,arms):
+        line = paths.geometries[j]
+        reverse = line.coords[-1]==node
+        change = tie_arm(line.reverse() if reverse else line,arm,inland if not pieces else .02)
+        if not change:
+            return
+        before,new,tail = change
+        if any(k not in indices for p in (before,new)
+               for k in paths.query(p,predicate='dwithin',distance=.001)):
+            return
+        coords = [*new.coords,*list(tail.coords)[1:]]
+        full = LineString([(round(x,4),round(y,4)) for x,y in coords])
+        if not full.is_simple:
+            return
+        pieces.append((before,new,full.reverse() if reverse else full))
+    # Preserve exactly one common node and check all three approaches
+    # together. The incoming bridge can still span most of the water.
+    revised = [full for _,_,full in pieces]
+    if not MultiLineString(revised).is_simple:
+        return
+    old = MultiLineString([p for p,_,_ in pieces])
+    new = MultiLineString([p for _,p,_ in pieces])
+    area = old.union(new)
+    bounds,water = worldcover.coverage(folder,area)
+    corridor = deck.buffer(.0005)
+    if (bounds.buffer(1e-8).covers(area) and deck.intersection(water).length>.5*deck.length
+            and old.intersection(water).difference(corridor).length>.009
+            and new.intersection(water).difference(corridor).length<.0005):
+        return revised
+
+
+def restore_junctions(folder, lines, gaps, ways):
+    options = list(surveyed_junctions(ways))
+    paths = STRtree(lines)
+    for i,gap in gaps:
+        for node in (lines[i].coords[0],lines[i].coords[-1]):
+            point = Point(node)
+            if point.distance(gap)>.02:
+                continue
+            others = [j for j in paths.query(point,predicate='intersects') if j!=i]
+            indices = [i,*others]
+            if len(others)!=2 or any(node not in (lines[j].coords[0],lines[j].coords[-1]) for j in others):
+                continue
+            matches = []
+            for deck,(bridge,x,y) in options:
+                if Point(bridge.coords[0]).distance(point)>.02 or deck.distance(gap)>.02:
+                    continue
+                for arms in ((bridge,x,y),(bridge,y,x)):
+                    change = junction_edit(folder,paths,indices,node,deck,arms)
+                    if change:
+                        matches.append(change)
+            # Parallel carriageways can describe the same junction.
+            if matches and all(a.hausdorff_distance(b)<.001 for alt in matches[1:]
+                               for a,b in zip(matches[0],alt)):
+                for j,line in zip(indices,matches[0]):
+                    lines[j] = line
+                paths = STRtree(lines)
+
+
 def restore(folder, lines, coast, home):
     mainland = max((Polygon(r) for r in home.geoms if len(r.coords)>3),key=lambda p:p.area).buffer(0)
     shore = mainland.boundary.intersection(coast)
@@ -128,3 +245,4 @@ def restore(folder, lines, coast, home):
         revised = transport.revise(lines[i],options,paths,i)
         if revised:
             lines[i] = LineString([(round(x,4),round(y,4)) for x,y in revised.coords])
+    restore_junctions(folder,lines,gaps,ways)

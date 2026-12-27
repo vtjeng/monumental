@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from shapely import LineString, STRtree, box
 
@@ -58,3 +59,49 @@ class BridgeCrossings(unittest.TestCase):
         self.assertEqual(len(trace()),1)
         ways[-1] = way(fork,east,'primary','B')
         self.assertFalse(trace())
+
+    def test_discover_a_numbered_branch_only_at_a_shared_vertex(self):
+        def way(a,b,ref='A',bridge='no'):
+            return dict(tags=dict(ref=ref,bridge=bridge),
+                        geometry=[dict(lon=x,lat=y) for x,y in (a,b)])
+        through = [way((-.08,0),(-.01,0)),way((-.01,0),(.01,0),bridge='yes'),
+                   way((.01,0),(.02,0)),way((.02,0),(.09,0))]
+        def candidates(point):
+            return list(coastal_roads.surveyed_junctions(through+[way(point,(.02,.08),'B')]))
+        deck,arms = candidates((.02,0))[0]
+        self.assertTrue(arms[0].covers(deck))
+        self.assertEqual({arm.coords[0] for arm in arms},{(.02,0)})
+        self.assertFalse(candidates((.019,0)))
+        self.assertFalse(candidates((.02,-.01)))
+
+    def test_relocate_a_bridge_junction_only_with_all_three_approaches(self):
+        # The old junction is on the bank. Moving only the bridge road
+        # would detach it from the two roads on the far side.
+        node = (.014,.01)
+        a,b,c = (-.09,0),(.09,0),(.02,.09)
+        old = [LineString([a,(-.035,0),node]),LineString([node,(.045,0),b]),
+               LineString([c,(.02,.04),node])]
+        centre = (.02,0)
+        deck = LineString([(-.01,0),(.01,0)])
+        arms = tuple(LineString([centre,end]) for end in (a,b,c))
+        water = box(-.009,-.015,.009,.015)
+        options = [(deck,arms)]
+
+        def draw(candidates=options,lines=old,mask=water):
+            result = list(lines)
+            with patch('coastal_roads.surveyed_junctions',return_value=candidates), \
+                 patch('worldcover.coverage',return_value=(self.bounds,mask)):
+                coastal_roads.restore_junctions(None,result,[(0,old[0].intersection(water))],[])
+            return result
+
+        revised = draw()
+        self.assertTrue(revised[0].covers(deck))
+        for line,end in zip(revised,(a,b,c)):
+            self.assertEqual({line.coords[0],line.coords[-1]},{centre,end})
+        self.assertEqual(draw([(deck,(arms[0],arms[1],arms[1]))]),old)
+        other = (deck,(*arms[:2],LineString([centre,(.024,.015),(.02,.04),c])))
+        self.assertNotEqual(draw([other]),old)
+        self.assertEqual(draw(options+[other]),old)
+        spur = LineString([(.02,.026),(.04,.026)])
+        self.assertEqual(draw(lines=old+[spur]),old+[spur])
+        self.assertEqual(draw(mask=water.union(box(.018,.02,.023,.03))),old)
