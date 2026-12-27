@@ -469,6 +469,51 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(plan(channel.difference(box(-.05,.001,.05,.002))))
         self.assertIsNone(plan(channel,box(-.01,-.05,.05,.05)))
 
+    def test_follow_the_route_to_a_hidden_bridge_at_the_end_of_a_gap(self):
+        # The drawn mainland covers the west channel. A single deck
+        # on the east would also fit a peninsula.
+        route = LineString([(-.05,0),(.05,0)])
+        gap = LineString([(-.009,0),(.02,0)])
+        island = box(-.01,-.01,.01,.01)
+        mask = island.union(box(-.06,-.03,-.02,.03)).union(box(.02,-.03,.06,.03))
+        bounds = box(-.07,-.04,.07,.04)
+        west = LineString([(-.021,0),(-.009,0)])
+        east = LineString([(.009,0),(.021,0)])
+
+        def evidence(decks,water=bounds.difference(mask),lines=(route,)):
+            with patch('bridges.survey',return_value={'roads':STRtree(decks)}):
+                return water_edges.island_bridges(None,gap,island,mask,water,STRtree(lines))
+
+        self.assertIsNotNone(evidence([west,east]))
+        self.assertIsNone(evidence([east]))
+        self.assertIsNone(evidence([west,east],water=box(0,-.03,.05,.03)))
+        self.assertIsNone(evidence([west,east],lines=[gap]))
+
+        # Restore both the bank and the island in a single revision.
+        # A second road on the old bank still blocks the cut.
+        old = list(box(-60,-50,-9,50).exterior.coords)
+        bank = LineString([(-.008,-.13),(-.009,-.024),(-.02,-.02),
+                           (-.02,.02),(-.009,.024),(-.008,.13)])
+        def redraw(extra=(),land=mask):
+            group = dict(india=[old],coast=[old],states={'one':[old]})
+            with patch('bridges.survey',return_value={'roads':STRtree([west,east])}), \
+                 patch('worldcover.coverage',return_value=(bounds,bounds.difference(land))):
+                water_edges.crossing_islands(None,group,[gap],bounds,land,STRtree([bank]),
+                                             {'one':[box(-60,-50,60,50)]},STRtree([route,*extra]))
+            return group
+        revised = redraw()
+        self.assertEqual(len(revised['coast']),2)
+        self.assertEqual(revised['coast'],revised['india'])
+        self.assertEqual(revised['coast'],revised['states']['one'])
+        # A second island off the route lies inside the cut.
+        nearby = box(-.017,.012,-.013,.016)
+        self.assertEqual(len(redraw(land=mask.union(nearby))['coast']),3)
+        self.assertEqual(redraw([LineString([(-.03,.008),(0,.008)])])['coast'],[old])
+
+    def test_collapsed_bank_changes_no_land(self):
+        chord = LineString([(.02,.05),(.03,.05)])
+        self.assertTrue(water_edges.changed_area(chord,chord).is_empty)
+
     def test_restore_land_between_crossings_even_if_a_bank_clips_the_island(self):
         # A north-south track crosses two channels. The drawn bank
         # obscures the eastern tip of the intervening island.

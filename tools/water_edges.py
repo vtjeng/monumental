@@ -881,6 +881,8 @@ def inlet_crossings(shore, edges):
 def changed_area(old, new):
     # Count crossings by parity. Filling every bounded face would
     # include unchanged water between the two arms of a hairpin.
+    if len(old.coords)==len(new.coords)==2:
+        return Polygon()
     delta = Polygon([*new.coords,*list(old.coords)[-2:0:-1]])
     return union_all([p for p in get_parts(make_valid(delta)) if p.area])
 
@@ -1183,6 +1185,44 @@ def bay_islands(folder, bay, mask):
             yield from islands
 
 
+def island_bridges(folder, gap, island, mask, water, protected):
+    # One bank can hide a crossing. Follow the full route out of the
+    # radar island and verify a distinct deck on each side.
+    for i in protected.query(island,predicate='intersects'):
+        route = protected.geometries[i]
+        if not isinstance(route,LineString) or not route.buffer(1e-8).covers(gap):
+            continue
+        reach = route.intersection(island.buffer(.02))
+        if not isinstance(reach.intersection(island),LineString):
+            continue
+        channels = [p for p in get_parts(reach.difference(mask))
+                    if p.length>.001 and p.distance(island)<1e-8]
+        if len(channels)!=2 or any(p.intersection(water).length<.8*p.length for p in channels):
+            continue
+        for network in bridges.survey(folder,channels).values():
+            decks = [m[1] for p in channels if (m:=bridges.match(p,network)) and m[0]>=90]
+            if len(decks)==2 and decks[0].disjoint(decks[1]):
+                return i,union_all(decks).buffer(.0005)
+
+
+def island_banks(shore, edges, island, paired):
+    candidates = sections.crossings if paired else sections.stretches
+    for a,b,arc in candidates(shore,edges):
+        if b>shore.length or not .0005<arc.distance(island)<.03:
+            continue
+        if not substring(shore,a,b).intersects(island):
+            continue
+        if paired:
+            source = edges.geometries[edges.nearest(arc.interpolate(.5,normalized=True))]
+            patches = inlet_patches(shore,source,a,b)
+            if not patches or len(patches)!=1:
+                continue
+            (a,b,arc), = patches
+        bank = arc.simplify(.00015)
+        if bank.is_simple and bank.distance(island)>.0005:
+            yield bank,changed_area(substring(shore,a,b),bank)
+
+
 def crossing_islands(folder, group, gaps, frame, mask, edges, borders, protected):
     """Recover the dry interval between two water crossings on one route."""
     islands = STRtree([p for p in get_parts(mask) if p.area and frame.contains_properly(p)])
@@ -1191,14 +1231,21 @@ def crossing_islands(folder, group, gaps, frame, mask, edges, borders, protected
             continue
         for j in islands.query(gap,predicate='intersects'):
             radar = islands.geometries[j]
-            # A dry stretch at one end is an approach, not evidence for
-            # an island. Check both channels independently of the drawing.
-            if (gap.intersection(radar).length<.002
-                    or any(radar.distance(Point(gap.coords[k]))<.001 for k in (0,-1))):
+            if gap.intersection(radar).length<.002:
                 continue
             bounds,water = worldcover.coverage(folder,radar.buffer(.002))
-            dry = [p for p in get_parts(bounds.difference(water))
-                   if bounds.contains_properly(p) and p.intersection(radar).area>.75*radar.area]
+            pair = None
+            if any(radar.distance(Point(gap.coords[k]))<.001 for k in (0,-1)):
+                pair = island_bridges(folder,gap,radar,mask,water,protected)
+                if not pair:
+                    continue
+                # A road deck can join the dry pixels to the mainland.
+                # Confine the finer outline to the independent survey.
+                dry = [p for p in get_parts(set_precision(radar.difference(water),.0001))
+                       if p.area>.000001 and p.intersection(gap).length>.002]
+            else:
+                dry = [p for p in get_parts(bounds.difference(water))
+                       if bounds.contains_properly(p) and p.intersection(radar).area>.75*radar.area]
             if len(dry)!=1:
                 continue
             island = Polygon(dry[0].exterior).simplify(.00015)
@@ -1224,21 +1271,25 @@ def crossing_islands(folder, group, gaps, frame, mask, edges, borders, protected
             mainland = Polygon([(x/1000,y/1000) for x,y in land[0].exterior.coords])
             shore = mainland.exterior
             overlap = mainland.intersection(island)
-            for a,b,arc in sections.stretches(shore,edges):
-                if b>shore.length or not .0005<arc.distance(island)<.03:
+            for bank,cut in island_banks(shore,edges,island,pair):
+                if not cut.area or overlap.difference(cut).area>1e-10:
                     continue
-                old = substring(shore,a,b)
-                if not old.intersects(island):
-                    continue
-                bank = arc.simplify(.00015)
-                cut = Polygon([*bank.coords,*list(old.coords)[-2:0:-1]])
-                if (not cut.is_valid or not cut.area or not mainland.contains(cut.representative_point())
-                        or overlap.difference(cut).area>1e-10 or bank.distance(island)<.0005
-                        or len(protected.query(cut,predicate='intersects'))):
-                    continue
+                touched = protected.query(cut,predicate='intersects')
+                if len(touched):
+                    if not pair or list(touched)!=[pair[0]]:
+                        continue
+                    crossing = protected.geometries[pair[0]].intersection(cut)
+                    if crossing.difference(pair[1]).length>.0005:
+                        continue
                 area,seen = worldcover.coverage(folder,cut)
-                if (area.buffer(1e-8).covers(cut) and cut.intersection(seen).area>.8*cut.area
+                # Count only former mainland confirmed as water. A
+                # winding bank can also regain ground around a bend.
+                if (area.buffer(1e-8).covers(cut)
+                        and cut.intersection(mainland).intersection(seen).area>.8*cut.area
                         and splice_plate(group,[bank],[island],owner=owners[0])):
+                    # The route can cross just one of several islands
+                    # uncovered when the bank moves inland.
+                    add_islands(group,borders,list(bay_islands(folder,cut,mask)))
                     break
 
 
