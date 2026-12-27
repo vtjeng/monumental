@@ -307,6 +307,13 @@ assert(closeUp(position,label,village.start,chartLimit).last<chartLimit,
 const inlandTown=planLabel([[],[],[],[],[],[],[]],label,chartLimit,true);
 assert.equal(village.start,inlandTown.start,'town waited for the coast to clear');
 
+// On this smaller island all four halos touch the shore at full
+// zoom. The southern edge is 13.6 pixels away, just outside the ink.
+const spit=[-.002,-.002,1,.002,-.002,1,.002,.0023,1,-.002,.0023,1,-.002,-.002,1];
+const smallIsland=planLabel([[{samples:spit}],[],[],[],[],[],[]],label,chartLimit,true);
+assert(smallIsland.dy>0,'a halo touching the shore is preferable to a line through the letters');
+assert.equal(smallIsland.start,inlandTown.start);
+
 // The bank wraps around three sides of a village. The open side is
 // initially too close to a coast, but clears it with a little more zoom.
 const inlet=[-.002,.004,-.002,-.002,.002,-.002,.002,.004];

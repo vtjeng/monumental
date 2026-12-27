@@ -137,7 +137,14 @@ function planNames(p){
     // Only the score changes. Even a crowded name can keep its slot.
     if(wetUntil>=end){
      if(feature)cost*=shortWait;
-     if(village)cost=Math.max(cost,Math.min(end,s*villageShoreWait))
+     if(village){
+      // Where there is space, treat a shore through the letters at
+      // full zoom as a last resort. A line in the halo can stay.
+      const ink={...word,margin:0};
+      const cutsInk=!crowded(b,word)&&(lastContact(b,ink,show,end,borders)===end||
+                                       lastContact(b,ink,show,end,banks)===end);
+      cost=cutsInk?end:Math.max(cost,Math.min(end,s*villageShoreWait))
+     }
     }
     if(village&&coversFineSign(b))cost=Math.max(cost,s*shortWait)
    }
