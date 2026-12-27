@@ -1,7 +1,49 @@
 """Restore survey vertices without folding an outline back on itself."""
 from itertools import pairwise
 
-from shapely import LineString, MultiPoint, Polygon, STRtree, linestrings
+from shapely import LineString, MultiPoint, Polygon, STRtree, build_area, get_parts, linestrings, node, union_all
+
+import survey
+
+
+def surveyed_bends(folder, coasts, candidates, protected, cached):
+    """Check wider coastal bends against the independent radar land mask."""
+    def degrees(coords):
+        return [(x/1000,y/1000) for x,y in coords]
+    land = STRtree([Polygon(degrees(ring)).buffer(0) for ring in coasts if len(ring)>3])
+    barriers = STRtree(protected)
+    changes = {}
+    for (a,b),middle in candidates.items():
+        path = degrees([a,*middle,b])
+        if not LineString(path).is_simple:
+            continue
+        # The detailed shore may cross the chord several times. Compare
+        # the area between them, including both headlands and bays.
+        change = build_area(node(LineString([*path,path[0]])))
+        if not change.area or len(barriers.query(change,predicate='intersects')):
+            continue
+        owners = land.query(change,predicate='intersects')
+        if len(owners)!=1:
+            continue
+        body = land.geometries[owners[0]]
+        if body.boundary.covers(LineString([path[0],path[-1]])):
+            changes[a,b] = change,body.intersection(change)
+
+    names = survey.radar_tiles(folder,[area for area,_ in changes.values()],cached)
+    cells = STRtree([survey.tile_bounds(name) for name in names])
+    for edge,(area,old) in changes.items():
+        hits = cells.query(area,predicate='intersects')
+        if not union_all(cells.geometries[hits]).covers(area):
+            continue
+        radar = union_all([survey.tile(folder,names[i],'BA040').intersection(area) for i in hits])
+        # The bend switches land and water throughout the changed area.
+        # Require a clear majority for the switch, and reject any sizable
+        # lobe where it would increase the discrepancy.
+        wrong = old.symmetric_difference(radar)
+        if wrong.area>.7*area.area and all(
+                part.area<.00001 or wrong.intersection(part).area>=.5*part.area
+                for part in get_parts(area)):
+            yield edge,candidates[edge]
 
 
 def conflicts(points, owners):

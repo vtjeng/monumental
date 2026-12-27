@@ -1,12 +1,35 @@
 """Check shared outlines on a synthetic millidegree grid."""
 import unittest
+from unittest.mock import patch
 
-from shapely import Polygon, box
+from shapely import LineString, Polygon, box
 
-from outline_detail import refine, remove_seams, restore_bends, prevent_false_crossings
+from outline_detail import surveyed_bends, refine, remove_seams, restore_bends, prevent_false_crossings
 
 
 class OutlineDetail(unittest.TestCase):
+    def test_restore_a_headland_only_where_the_radar_agrees(self):
+        # A generalised shore cuts through a headland and fills in
+        # a smaller bay. The radar comparison must cover both lobes.
+        a,b = (0,0),(180,0)
+        coast = [a,b,(180,100),(0,100),a]
+        detail = [(50,-40),(100,0),(140,20)]
+        land = Polygon([(x/1000,y/1000) for x,y in [a,*detail,*coast[1:]]])
+        area = box(-1,-1,1,1)
+        def draw(radar, barriers=(), bounds=area, islands=()):
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('survey.tile_bounds',return_value=bounds), \
+                 patch('survey.tile',return_value=radar):
+                return dict(surveyed_bends(None,[coast,*islands],{(a,b):detail},barriers,True))
+        self.assertEqual(draw(land),{(a,b):detail})
+        self.assertFalse(draw(box(0,0,.18,.1)))
+        self.assertFalse(draw(land,bounds=box(0,-1,.11,1)))
+        self.assertFalse(draw(land,[LineString([(.14,.01),(.14,.04)])]))
+        self.assertFalse(draw(land,islands=[list(box(48,-25,52,-20).exterior.coords)]))
+        # Recovering the larger headland alone looks good in aggregate,
+        # but the survey contradicts the proposed bay.
+        self.assertFalse(draw(land.union(box(0,0,.18,.1))))
+
     def test_retain_a_tight_bend_on_both_sides_of_a_border(self):
         # Rounding the bend to (5, 2) puts it on the opposite bank of
         # the narrow district. Only one of the two neighbours sees a loop.

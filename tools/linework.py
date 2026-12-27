@@ -81,7 +81,7 @@ def areas(name):
 
 def expand(d, files, tolerance):
     # Only replace a chord if both ends occur on the same original feature
-    # and the entire arc fits the generalisation corridor around it.
+    # and the arc stays close to it or has independent support.
     coastlines = []
     index = collections.defaultdict(list)
     wanted = {p for line in lines(d) for p in line if 60000<p[0]<104000 and 2000<p[1]<42000}
@@ -95,13 +95,14 @@ def expand(d, files, tolerance):
                     for j,p in enumerate(pts):
                         if p in wanted:
                             index[p].append((pts,j,name,raw))
-    coast_edges = {frozenset((a,b)) for line in d.get('coast',[]) for a,b in zip(line,line[1:])}
+    coast_edges = {tuple(sorted((a,b))) for line in d.get('coast',[]) for a,b in zip(line,line[1:]) if a!=b}
+    wide = {}
     def arc(a,b):
         x,y = a
         dx,dy = b[0]-x,b[1]-y
         length = math.hypot(dx,dy)
         best = None
-        shore = coast_edges and frozenset((a,b)) in coast_edges
+        shore = (a,b) in coast_edges
         for pts,i,name,raw in index.get(a,()):
             for other,j,_,_ in index.get(b,()):
                 if pts is not other:
@@ -115,9 +116,11 @@ def expand(d, files, tolerance):
                 if not mouth:
                     if best is not None:
                         continue
-                    if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
-                        continue
                     if sum(math.dist(m,n) for m,n in zip(path,path[1:]))>3.5*length:
+                        continue
+                    if any(abs(dx*(v-y)-dy*(u-x))>length*tolerance for u,v in path):
+                        if shore and name=='coastline':
+                            wide[a,b] = path[1:-1] if path[0]==a else path[-2:0:-1]
                         continue
                 original = raw[hi:]+raw[1:lo+1] if wrap else raw[lo:hi+1]
                 middle = original[1:-1] if path[0]==a else original[-2:0:-1]
@@ -126,7 +129,16 @@ def expand(d, files, tolerance):
                     return best
         return best or []
     if 'coast' in d:
-        outline_detail.refine(lines(d),arc)
+        # Compare only unresolved chords. Use the same choice wherever
+        # the national border or a state shares the coast in reverse.
+        selected = {edge:arc(*edge) for edge in coast_edges}
+        candidates = {edge:path for edge,path in wide.items() if not selected[edge]}
+        barriers = [LineString([(x/1000,y/1000) for x,y in q]) for q in lines(result) if len(q)>1]
+        barriers.extend(Point(x,y) for _,x,y,*_ in data['places'])
+        barriers.extend(LineString(list(zip(p[::2],p[1::2]))) for _,p in data['roadLines'])
+        selected.update(outline_detail.surveyed_bends(root,d['coast'],candidates,barriers,
+                                                       '--cached-alternatives' in sys.argv))
+        outline_detail.refine(lines(d),lambda a,b: selected[a,b] if (a,b) in selected else arc(a,b))
         return coastlines
     for line in lines(d):
         updated = [line[0]]
