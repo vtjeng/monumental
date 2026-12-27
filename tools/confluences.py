@@ -7,7 +7,9 @@ from urllib.request import urlretrieve
 import shapefile
 import worldcover
 from shapely import LineString, MultiPoint, Point, STRtree, distance, line_interpolate_point
-from shapely.ops import substring
+from shapely import MultiLineString, get_parts, line_merge, maximum_inscribed_circle
+from shapely.affinity import scale
+from shapely.ops import nearest_points, substring
 
 from coastal_sections import vertices
 
@@ -183,7 +185,13 @@ def join_over_water(lines, numbers, starts, folder, *, units=1):
             lines[j][:] = b[::-1] if f else b
 
 
-def candidates(lines, starts):
+def receiver(parts):
+    if len(parts)==1:
+        return LineString(parts[0])
+    return line_merge(MultiLineString(parts))
+
+
+def candidates(lines, starts, numbers):
     index = STRtree([LineString(line) if len(line)>1 else LineString() for line in lines])
     for i,line in enumerate(index.geometries):
         if line.length<200:
@@ -193,14 +201,20 @@ def candidates(lines, starts):
             # One isolated tip close to the interior of an earlier or
             # simultaneous stroke. Do not choose a branch at a fork.
             near = [j for j in index.query(tip,predicate='dwithin',distance=8) if j!=i]
-            if len(near)!=1 or starts[near[0]]>starts[i]:
+            if len(near) not in (1,2) or any(starts[j]>starts[i] for j in near):
                 continue
-            j = near[0]
-            main = index.geometries[j]
+            # Two strokes can be the same river split at a sheet seam.
+            if len(near)==2:
+                a,b = near
+                if not numbers[a] or numbers[a]!=numbers[b] or starts[a]!=starts[b]:
+                    continue
+            main = receiver([lines[j] for j in near])
+            if not isinstance(main,LineString) or main.is_closed:
+                continue
             at = main.project(tip)
             if min(at,main.length-at)<200 or main.distance(tip)<1:
                 continue
-            yield i,end,j,tip
+            yield i,end,near,tip
 
 
 def archive(folder, region):
@@ -271,7 +285,124 @@ def placements(network, upstream, key, approaches):
                 errors = [distance(path,samples).mean() for path,samples in
                           ((branch,tributary),(trunk,before),(outlet,after))]
                 if max(errors)<=40:
-                    yield sum(errors),key
+                    yield sum(errors),key,i
+
+
+def draw_inflow(lines, i, end, ids, branch, way, water, cell):
+    """Tie all three arms to one wet vertex, preserving neighbouring junctions."""
+    point = Point(way.coords[0])
+    j = min(ids,key=lambda k:LineString(lines[k]).distance(point))
+    trunk = LineString(lines[j])
+    at = trunk.project(point)
+    coords,offsets = vertices(trunk)
+    if trunk.distance(point)<.1:
+        updated,xy = pin(trunk,at,point.coords[0])
+        changed = Point(xy)
+    else:
+        # If the drawn receiver itself runs along the wrong bank, keep
+        # the first wet bend beyond the junction on each side.
+        def shoulder(order):
+            for k in order:
+                d = abs(offsets[k]-at)
+                if d>10*cell:
+                    break
+                if (d>=2*cell or k in (0,len(coords)-1)) and water.covers(Point(coords[k])):
+                    return k
+        pos = bisect_left(offsets,at)
+        a = shoulder(range(pos-1,-1,-1))
+        b = shoulder(range(pos,len(coords)))
+        if a is None or b is None:
+            return
+        xy = point.coords[0]
+        bridge = LineString([coords[a],xy,coords[b]])
+        if not within_banks(water,bridge):
+            return
+        changed = LineString(coords[a:b+1]).union(bridge)
+        updated = [*coords[:a+1],xy,*coords[b:]]
+
+    cut = branch.project(Point(way.coords[-1]))
+    changed = changed.union(substring(branch,cut,branch.length)).union(way)
+    if any(changed.intersects(LineString(r)) for k,r in enumerate(lines)
+           if k!=i and k not in ids and len(r)>1):
+        return
+    revised = [*substring(branch,0,cut).coords,*way.coords[-2:0:-1],xy]
+    path = LineString(revised)
+    main = receiver([updated if k==j else lines[k] for k in ids])
+    if path.is_simple and main.is_simple and path.intersection(main).equals(Point(xy)):
+        lines[i][:] = revised if end else revised[::-1]
+        lines[j][:] = updated
+        return xy
+
+
+def within_banks(water, path):
+    grid = LineString([(round(x,1),round(y,1)) for x,y in path.coords])
+    return water.covers(path) and water.covers(grid) and grid.is_simple
+
+
+def retrace_inflow(folder, branch, main, guide):
+    """Follow observed water from the surveyed fork back to the drawn inflow."""
+    # HydroRIVERS cells are 15 arcseconds. Work in plate millidegrees.
+    cell = 1000/240
+    fork = Point(guide.coords[0])
+    if main.distance(fork)>cell or fork.distance(Point(branch.coords[-1]))<cell:
+        return
+    # The drainage grid locates the valley. Use the banks to locate
+    # the channel. Limit the revision to the last 10 km or so.
+    reach = substring(guide,0,100)
+    belt = reach.buffer(2*cell)
+    area = scale(belt,.001,.001,origin=(0,0))
+    _,mask = worldcover.coverage(folder,area)
+    water = scale(mask,1000,1000,origin=(0,0))
+    corridor = water.intersection(belt)
+    inlet = substring(branch,branch.length,max(0,branch.length-100))
+    spans = [p for p in get_parts(corridor) if p.intersects(main) and p.intersects(inlet)]
+    if len(spans)!=1:
+        return
+    body, = spans
+    inside = body.buffer(-.12)
+    channel = main.intersection(inside)
+    if channel.is_empty:
+        return
+    join = nearest_points(fork,channel)[1]
+    if join.distance(fork)>2*cell:
+        return
+    if join.distance(fork)>cell:
+        # Projecting to the nearest wet bank can send the last segment
+        # back upstream. Look for open water close to the survey fork.
+        basin = body.intersection(fork.buffer(2*cell))
+        join = Point(maximum_inscribed_circle(basin,tolerance=.05).coords[0])
+        if join.distance(fork)>cell:
+            return
+    # Use the first upstream overlap with both the drainage survey and
+    # the observed channel. Skip glancing contacts with either bank.
+    ties = [p for p in get_parts(inlet.intersection(inside)) if p.length>=1]
+    for piece in sorted(ties,key=lambda p:inlet.project(Point(p.coords[0]))):
+        start = piece.interpolate(min(1,piece.length/2))
+        if start.distance(reach)<cell:
+            break
+    else:
+        return
+    length = reach.project(start)
+    if length<2*cell:
+        return
+    # Take one bank-to-bank section per drainage cell. The final
+    # line must stay wet between samples even after plate rounding.
+    points = [join]
+    for step in range(1,round(length/cell)):
+        at = step*cell
+        a,b = [reach.interpolate(at+d) for d in (-cell/2,cell/2)]
+        centre = reach.interpolate(at)
+        u,v = 2*(b.y-a.y),2*(a.x-b.x)
+        section = LineString([(centre.x-u,centre.y-v),(centre.x+u,centre.y+v)])
+        choices = [p for p in get_parts(section.intersection(body)) if p.length>.3]
+        if not choices:
+            return
+        bend = min(choices,key=centre.distance).interpolate(.5,normalized=True)
+        if bend.distance(join)>cell and bend.distance(points[-1])>cell/2:
+            points.append(bend)
+    path = LineString([*points,start])
+    if within_banks(body,path):
+        return path,water,cell
 
 
 def pin(main, at, xy):
@@ -287,9 +418,9 @@ def pin(main, at, xy):
     return coords,xy
 
 
-def join(lines, starts, folder):
+def join(lines, starts, folder, numbers):
     """Pin a confluence only when all three arms have a unique survey match."""
-    targets = list(candidates(lines,starts))
+    targets = list(candidates(lines,starts,numbers))
     if not targets:
         return set()
     survey = network(folder,[p for _,_,_,p in targets],'as',1000,.35)
@@ -299,9 +430,9 @@ def join(lines, starts, folder):
     forks = sorted(k for k in survey if len(upstream[k])>=2)
     locations = STRtree([Point(survey[k][-1].coords[0]) for k in forks])
     fixed = set()
-    for i,end,j,tip in targets:
+    for i,end,ids,tip in targets:
         branch = LineString(lines[i] if end else lines[i][::-1])
-        main = LineString(lines[j])
+        main = receiver([lines[j] for j in ids])
         at = main.project(tip)
         # Compare roughly 5–22 km of each approach so local meanders and
         # systematic differences in the two surveys do not decide the match.
@@ -313,7 +444,20 @@ def join(lines, starts, folder):
         matches = sorted(m for n in nearby for m in placements(survey,upstream,forks[n],approaches))
         if not matches or (len(matches)>1 and matches[1][0]-matches[0][0]<20):
             continue
-        vertex = survey[matches[0][1]][-1].coords[0]
+        _,key,inflow = matches[0]
+        vertex = survey[key][-1].coords[0]
+        # Across a seam only a continuous surveyed course can tell
+        # which side receives the inflow. Never snap to the nearer half.
+        if not main.intersects(branch):
+            way = retrace_inflow(folder,branch,main,arm(survey,upstream,inflow))
+            if way is not None:
+                xy = draw_inflow(lines,i,end,ids,branch,*way)
+                if xy:
+                    fixed.add(xy)
+                continue
+        if len(ids)!=1:
+            continue
+        j, = ids
         point = main.interpolate(at)
         # An overshoot already supplies the junction. Trim only a short,
         # unbranched tail beyond a single crossing.

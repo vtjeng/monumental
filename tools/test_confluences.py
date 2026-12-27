@@ -21,7 +21,7 @@ class Confluences(unittest.TestCase):
 
     def join(self):
         with patch.object(confluences,'network',return_value=self.network):
-            return confluences.join([self.branch,self.trunk],[1,0],None)
+            return confluences.join([self.branch,self.trunk],[1,0],None,[1,2])
 
     def test_follow_three_arms_in_either_drawing_direction(self):
         self.trunk.reverse()
@@ -41,7 +41,45 @@ class Confluences(unittest.TestCase):
 
     def test_reject_a_competing_receiver(self):
         other = [(-240,-2),(240,-2)]
-        self.assertFalse(confluences.join([self.branch,self.trunk,other],[1,0,0],None))
+        self.assertFalse(confluences.join([self.branch,self.trunk,other],[1,0,0],None,[1,2,3]))
+
+    def split_receiver(self, water, *, ids=(2,2), crossing=False):
+        # An inflow drawn towards the wrong bank, with a seam on
+        # the receiving river. The surveyed junction is at the origin.
+        self.branch[:] = [(0,-240),(0,-32),(6,-4)]
+        pieces = [self.branch,[(-240,0),(0,0)],[(240,0),(0,0)]]
+        if crossing:
+            pieces.append([(-10,-18),(1,-18)])
+        with patch.object(confluences,'network',return_value=self.network), \
+             patch('worldcover.coverage',return_value=(water,water)):
+            return confluences.join(pieces,[1,0,0,0],None,[1,*ids,3])
+
+    def test_follow_a_displaced_inflow_across_a_split_receiver(self):
+        water = box(-.001,-.05,.001,.001)
+        self.assertEqual(self.split_receiver(water),{(0,0)})
+        self.assertEqual(self.branch[-1],(0,0))
+        self.assertNotIn((6,-4),self.branch)
+        self.assertTrue(all(abs(x)<=1 for x,y in self.branch))
+
+    def test_realign_a_displaced_receiver_between_its_wet_bends(self):
+        # The lower channel meets the river in a broad pool. Its drawn
+        # receiver bows onto dry land between two surveyed bends.
+        self.branch[:] = [(0,-240),(0,-32),(6,-4)]
+        self.trunk[:] = [(-240,0),(-12,0),(-3,2),(3,2),(12,0),(240,0)]
+        water = box(-.001,-.045,.001,.001).union(box(-.02,-.001,.02,.001))
+        with patch('worldcover.coverage',return_value=(water,water)):
+            fixed = self.join()
+        self.assertEqual(len(fixed),1)
+        self.assertIn(self.branch[-1],self.trunk)
+        self.assertNotIn((3,2),self.trunk)
+        self.assertLess(abs(self.branch[-1][1]),1)
+
+    def test_leave_crossings_and_unproven_forks_alone(self):
+        water = box(-.001,-.05,.001,.001)
+        self.assertFalse(self.split_receiver(water,ids=(2,4)))
+        self.assertFalse(self.split_receiver(water,crossing=True))
+        self.assertFalse(self.split_receiver(water.difference(box(-.002,-.02,.002,-.019))))
+        self.assertEqual(self.branch[-1],(6,-4))
 
     def test_only_drop_closed_retraces_at_drawing_precision(self):
         # Rounding can collapse a narrow channel loop to a point or
