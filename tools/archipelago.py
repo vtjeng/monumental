@@ -21,9 +21,11 @@ import coastal_roads
 import water_edges
 import named_lakes
 import big_rivers
+import big_coast
 import broad_rivers
 import estuaries
 import river_gaps
+import river_courses
 import river_seams
 import confluences
 from river_order import reaches, simplify_course, main_stems, river_links, zoom, bank_zoom, final_reveals
@@ -386,6 +388,10 @@ print('Offshore ends retraced along BIG rivers:',retraced)
 print('Estuaries restored:',estuaries.restore(root,out,scales,fixed,anchors,STRtree(road_paths)))
 print('Broad lower courses restored:',broad_rivers.restore(
     root,out,scales,bank_islands,fixed,STRtree([p for p,_ in places]),STRtree(road_paths),network))
+visible = [r for k in (2,4) for r,z in zip(out[k],scales[k]) if z]
+print('Displaced lower courses restored:',river_courses.restore(
+    root,visible,out[1],out[6],network,STRtree(big_coast.coastlines(root)),
+    STRtree(road_paths),fixed,captions))
 contacts = river_gaps.bank_contacts(out[1],out[6])
 barriers = STRtree([*(p for p,_ in places),*road_paths,*routes.geometries,*river_gaps.drawing(out[2]+out[4]).geometries])
 if estuaries.realign(root,out,bank_islands,contacts,fixed,barriers):

@@ -355,23 +355,26 @@ def trim_seams(groups, scales, fixed):
         scales[k][j] = 0
 
 
+def coastal_ends(islands, lines, group):
+    """Loose ends within five hundredths of a degree of the coast."""
+    for j in group:
+        line = lines.geometries[j]
+        for end in (0,-1):
+            p = Point(line.coords[end])
+            if len(lines.query(p,predicate='dwithin',distance=.0002))!=1:
+                continue
+            for i in islands.query(p,predicate='within'):
+                gap = islands.geometries[i].exterior.distance(p)
+                if gap<.05:
+                    yield gap,i,j,end,p
+
+
 def coastal_gaps(islands, lines, groups):
     """Search from the seaward end of each isolated group, never a fork."""
     for group in groups:
-        ends = []
-        for j in group:
-            line = lines.geometries[j]
-            for end in (0,-1):
-                p = Point(line.coords[end])
-                if len(lines.query(p,predicate='dwithin',distance=.0002))!=1:
-                    continue
-                for i in islands.query(p,predicate='within'):
-                    gap = islands.geometries[i].exterior.distance(p)
-                    if gap<.05:
-                        ends.append((gap,i,j,end,p))
-        if ends:
-            _,i,j,end,p = min(ends)
-            yield i,j,end,p
+        nearest = min(coastal_ends(islands,lines,group),default=None)
+        if nearest:
+            yield nearest[1:]
 
 
 def shore_options(folder, shore, targets, sources, lines):

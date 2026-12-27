@@ -765,7 +765,15 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         return 0,STRtree([]),STRtree([])
     locations = [p.coords[0] for _,_,_,p in tips]
     sea = STRtree(big_coast.coastlines(folder))
-    ways = network(windows(folder,locations,(566,673)))
+    rows = windows(folder,locations,(566,673))
+    if not offshore:
+        # A branch away from the nearest shore can have the stronger
+        # survey match. Cache its window separately from the main set.
+        other = {p.coords[0] for group in isolated
+                 for *_,p in river_gaps.coastal_ends(islands,lines,group)}-set(locations)
+        if other:
+            rows.update(windows(folder,other,(566,673)))
+    ways = network(rows)
     if offshore:
         ways = (w for w in ways if single_outlet(w,sea))
     network_lines = STRtree(list(ways))
