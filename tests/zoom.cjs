@@ -17,6 +17,19 @@ assert.equal(clearFrom(moving,15),15);
 // An overview name that retires before the second crossing fits in the gap.
 assert.equal(clearFrom(moving,8,24,9),8);
 
+// A second placement pass can change sides without changing the
+// lifetime of a word or taking space already promised to a neighbour.
+const grid=reservations(1,24);
+const original=box(0,0),replacement=box(0,1);
+grid.reserve(original,2,12);
+grid.reserve(box(1,0),9);
+assert.equal(grid.relocate(original,box(0,10)),false); // Occupied at 9–12.
+assert(grid.clearFrom(box(0,-1),2)>2);
+assert(grid.relocate(original,replacement)); // Only the old box overlaps.
+assert.equal(grid.clearFrom(box(0,-1),2),2);
+assert(grid.clearFrom(box(0,2),2)>2);
+assert.equal(grid.clearFrom(box(0,2),12),12);
+
 // Check the last admissible name, including an overview label that
 // retires earlier. An opening label needs no fade.
 for(const width of [.145,.18]){

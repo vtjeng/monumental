@@ -109,13 +109,30 @@ function channelPoints(branch){
 }
 // Keep shores and the national border in map coordinates. The pen releases
 // the original vertices after building its strokes.
-const nameEdges=borderIndex([land,lakes,frontier].flatMap(path=>segments.get(path).map(({points})=>({
- points:Float32Array.from(points,(v,i)=>v*(i%2?-1:.93)/1000)
-}))));
-function edgeUntil(x,y,dx,dy,width,height,t,margin){
+function nameLines(path,starts){
+ return segments.get(path).map(({points},i)=>{
+  const projected=new Float32Array(points.length);
+  for(let j=0;j<points.length;j+=2){
+   projected[j]=points[j]*.93/1000;
+   projected[j+1]=-points[j+1]/1000
+  }
+  return {points:projected,first:starts?.[i]||0}
+ })
+}
+const nameEdges=borderIndex([land,lakes,frontier].flatMap(path=>nameLines(path)));
+const nameRivers=water.flatMap((path,i)=>nameLines(path,i===3?geometry.fineRiverStarts:null));
+function riverIndex(){
+ // Invert the pen's reveal scale, then express it in the same optical
+ // units as the lettering. A narrow sheet reveals tributaries later.
+ return borderIndex(nameRivers.map(({points,first})=>{
+  const z=Math.max(1,first/detailScale(1,base));
+  return {points,start:base*z/inkRatio(z)}
+ }))
+}
+function edgeUntil(x,y,dx,dy,width,height,t,margin,lines=nameEdges){
  const b={x:(x-w/2)/base+centreLon()*.93,y:(y-h/2)/base-principal,dx,dy};
  const word={angle:0,margin,width:width/2,height:height/2,a:width/2+2,b:height/2+2};
- const last=lastContact(b,word,t*base,maxT*base,nameEdges);
+ const last=lastContact(b,word,t*base,maxT*base,lines);
  return last===maxT*base?maxT:last/base
 }
 function composeNames(inBatches=false,priority=null){
@@ -126,7 +143,7 @@ function composeNames(inBatches=false,priority=null){
  const overviewTowns=new Set(cities.slice(22,32).map(t=>t[0]));
  // Work in opening-sheet pixels at zoom / optical scale. Treat projected
  // anchors within a ten-thousandth of a pixel as coincident.
- const {reserve,clearFrom}=reservations(small?3:6,maxT,.0001);
+ const {reserve,clearFrom,relocate}=reservations(small?3:6,maxT,.0001);
  const box=(x,y,dx,dy,width,height)=>({x,y,dx,dy,rx:width/2,ry:height/2});
  // Keep lettering clear of the furniture on the opening sheet. This is
  // evaluated once during placement, never during a zoom. A crowded name
@@ -596,6 +613,11 @@ function composeNames(inBatches=false,priority=null){
   const narrow=smooth((25-base)/12);
   const initial=48-28*narrow,perName=3.75-2.55*narrow;
   const later=[],anchors=[dir.E,dir.W,dir.N,dir.S,dir.NE,dir.NW,dir.SE,dir.SW];
+  function villagePosition(x,y,W,fs,village,side,vertical){
+   const pad=village?6:0;
+   const b=box(x,y,side*(W/2+.6),vertical*fs/2,W+(vertical?17:20)+pad,fs+(side?11:15)+pad);
+   return {b,dx:side*(W/2+2.9),dy:vertical*(fs/2+2.65)}
+  }
   function settle(i,first,limit){
    const [str,lo,la]=localTowns[i],[x,y]=planPoint(lo,la);
    const village=i>=900;
@@ -611,12 +633,10 @@ function composeNames(inBatches=false,priority=null){
     // A clear margin around the whole name and dot also protects nearby
     // monument captions and more important towns. A corner needs
     // the smaller margin on each axis, as for the larger towns.
-    const pad=village?6:0;
-    const b=box(x,y,side*(W/2+.6),vertical*fs/2,W+(vertical?17:20)+pad,fs+(side?11:15)+pad);
+    const {b,dx,dy}=villagePosition(x,y,W,fs,village,side,vertical);
     const t=startFor(b,first,score);
     if(t>=maxT||t>score)continue;
     earliest=Math.min(t,earliest);
-    const dx=side*(W/2+2.9),dy=vertical*(fs/2+2.65);
     const last=edgeUntil(x,y,dx,dy,W,fs,t);
     // If even the best halo touches an edge, prefer to keep the
     // letters themselves clear. Approximate their height by 0.8 em.
@@ -638,7 +658,19 @@ function composeNames(inBatches=false,priority=null){
    if(earliest<limit)add(pick,[pick.b],pick.t);
    else if(limit<maxT)later.push([i,limit])
   }
+  function clearRiver(item,rivers){
+   const {x,y,W,fs,t}=item;
+   if(!edgeUntil(x,y,item.dx,item.dy,W,fs,t,0,rivers))return;
+   for(const [side,vertical] of anchors){
+    const {b,dx,dy}=villagePosition(x,y,W,fs,item.village,side,vertical);
+    if(edgeUntil(x,y,dx,dy,W,fs,t)||edgeUntil(x,y,dx,dy,W,fs,t,0,rivers))continue;
+    if(!relocate(item.b,b))continue;
+    Object.assign(item,{b,dx,dy});
+    return
+   }
+  }
   function* fitVillages(){
+   const from=placed.length;
    for(let i=0;i<localTowns.length;i++){
     if(i&&i%128===0)yield;
     if(pilgrimageTowns.has(localTowns[i]))continue;
@@ -653,6 +685,13 @@ function composeNames(inBatches=false,priority=null){
     if(j%128===0)yield;
     const [i,first]=later[j];
     settle(i,first,maxT)
+   }
+   // These villages have not yet been painted. Change sides only in
+   // space left after every other name has secured its full zoom range.
+   let rivers;
+   for(let i=from;i<placed.length;i++){
+    if(i%128===0)yield;
+    if(placed[i].village)clearRiver(placed[i],rivers??=riverIndex())
    }
   }
   const job=fitVillages();

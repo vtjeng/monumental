@@ -49,6 +49,16 @@ function fixture(){
    for(const [key,runs] of shore)nameEdges.set(key,runs);
    return compose(1000,850).items.find(n=>n.minor)
   }
+  function villageBesideRiver(first){
+   nameEdges.clear();
+   const [,lon,lat]=localTowns.at(-1);
+   const [u,v]=conic(lon,lat),x=.93*u+.12;
+   // An eastward name crosses the channel early but clears it before
+   // the last zoom levels. At 25× the offset projects to about 59 px,
+   // beyond the 48 px occupied by the word and its gap from the dot.
+   nameRivers.splice(0,nameRivers.length,{points:[x,-v-1,x,-v+1],first});
+   return compose(1000,850).items.find(n=>n.village)
+  }
   function neighbours(assert){
    // Two island forts about four kilometres apart. Only the wider
    // sheet has room for both signs, with the names facing outwards.
@@ -64,7 +74,7 @@ function fixture(){
    landmarks.push(requestedLandmark);
    assert.deepEqual(names(200,350),['Wood']);
   }
-  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,neighbours,checkFrontier}
+  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,villageBesideRiver,neighbours,checkFrontier}
  }
 const setup=new Function('document','Path2D','localTowns',src+'\nreturn ('+fixture+')()');
 const doc={querySelector:()=>({getContext:()=>ctx})};
@@ -212,4 +222,12 @@ assert.equal(east.t,west.t,'changing side delayed an equally early name');
 const island=villageBesideShore(0);
 assert(island.dx&&island.dy,'the coast runs through the lettering despite a clear corner');
 assert.equal(island.t,east.t,'the island name waited for its halo to clear');
+// Earlier records belong to the district tier. Repeat a distant point
+// to exercise the village pass without crowding the test channel.
+const locals=[];
+const {villageBesideRiver}=setup(doc,Path2D,locals);
+locals.push(...Array(900).fill(['District',81,15]),['Village',87,12]);
+const bank=villageBesideRiver(0),late=villageBesideRiver(25);
+assert(bank.dx<0&&late.dx>0,'village ignored when its river comes into view');
+assert.equal(bank.t,late.t,'moving away from the river delayed the label');
 console.log(frames+' frames inside state boundaries, '+layouts+' layouts checked over continuous zoom');

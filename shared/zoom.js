@@ -72,7 +72,19 @@ function reservations(step,maxScale,epsilon=0){
   }
   return start
  }
- return {reserve,clearFrom}
+ // Keep the entire original interval. An empty interval releases the
+ // old box in every cell while testing the replacement against its peers.
+ function relocate(original,replacement){
+  const {start,end}=original;
+  original.end=start;
+  if(clearFrom(replacement,start,start,end)>start){
+   original.end=end;
+   return false
+  }
+  reserve(replacement,start,end);
+  return true
+ }
+ return {reserve,clearFrom,relocate}
 }
 
 // Index short runs from the pen paths. Both banks of a shared border
