@@ -348,22 +348,21 @@ function markSites(controls){
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
- const clusters=groupPlan(),artwork=new Map();
- const groups=overview&&drawGroups(clusters,controls);
+ const stops=reserveStops(),artwork=[];
  for(const pin of plan.pins){
   const {s,size,art,side,bw,bh,cw,ch}=pin;
-  if(groups&&!groups.singles.has(s))continue;
   const [x,y]=project(s.lon,s.lat);
   if(!inside(x,y))continue;
   const {alpha,full,size:factor,caption}=inscription(z,pin);
-  // Only the anchor decides when a building leaves the frame. Neither
-  // its growing roof nor the oval can turn it back into a dot.
-  const ink=(groups?1:alpha)*edgeInk(x,y,0,0,controls);
-  if(ink<.01)continue;
-  // Keep a dot until the drawing clears every other stop and seal.
-  const nearby=groups&&groups.stops.filter(p=>p.site!==s);
-  const blend=groups?alpha*full*edgeInk(x,y,bw*factor*growth/2,bh*factor*growth/2,nearby):full;
-  const opacity=ink*blend,point=ink*(1-blend);
+  const stop=stops.get(s);
+  const nearby=[...stops.values(),...artwork].filter(b=>b!==stop);
+  const dx=bw*factor*growth/2,dyArt=bh*factor*growth/2;
+  const room=smooth(clearance(x,y,dx,dyArt,nearby)/6);
+  const many=stop?.group.sites.length>1;
+  const ink=edgeInk(x,y,0,0,controls);
+  const opacity=ink*alpha*full*room,point=stop&&!many?ink-opacity:0;
+  if(many&&!placeSeal(stop,side,opacity?dx:0,dyArt,controls,nearby))continue;
+  if(opacity+point<.01)continue;
   const el=s.button;
   let offset=0,dy=0;
   if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
@@ -385,7 +384,7 @@ function markSites(controls){
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const Y=y+pin.dy*growth;
-   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,groups?controls.concat(nearby):controls);
+   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls.concat(nearby,many?[stop]:[]));
    if(visible){
     offset=side*cw/2*growth;
     dy=pin.dy;
@@ -402,10 +401,10 @@ function markSites(controls){
   el.style.opacity=opacity||point;
   // Keep painting the fade without making blank paper clickable.
   // Count the dot too, even when the building is only just appearing.
-  el.inert=ink<.25;
-  const rx=opacity?bw*factor*growth/2:11,ry=opacity?bh*factor*growth/2:11;
-  artwork.set(s,{x,y,dx:rx,dy:ry,side});
-  if(offset)artwork.set(pin,{x:x+side*(rx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
+  el.inert=opacity+point<.25;
+  const rx=opacity?dx:11,ry=opacity?dyArt:11;
+  artwork.push({x,y,dx:rx,dy:ry});
+  if(offset)artwork.push({x:x+side*(rx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
@@ -418,9 +417,9 @@ function markSites(controls){
  c.restore()
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
- const obstacles=controls.concat(groups?groups.stops:localSeals(clusters,artwork,controls));
+ const obstacles=controls.concat([...stops.values()]);
  region.hidden=true;
- if(groups&&!flight)drawRegion(obstacles,[...artwork.values()]);
+ if(!flight)drawRegion(obstacles,artwork);
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
@@ -441,7 +440,7 @@ function markSites(controls){
  c.restore()
 }
 function paint(){
- updateExplorer();
+ updateCount();
  const used=[];
  const rect=frame.getBoundingClientRect();
  for(const ctrl of [$('#views'),$('.zoom')]){

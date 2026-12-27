@@ -312,6 +312,9 @@ def interactions(browser,url):
             assert p.evaluate('sheet.z')==1
         p.locator('#map').press('0')
         p.wait_for_function(zoom+'===1')
+        if volume=='japan':
+            p.wait_for_selector('#map[data-painted]')
+            assert set(p.evaluate(Path('tools/japan_explore.js').read_text()))==set(range(1,VOLUMES[volume]['entries']+1))
         if volume=='indonesia':
             assert p.locator('.pin:visible').count()==9
             p.locator('#locator').tap()
@@ -763,30 +766,25 @@ def check(browser,url):
                 here=p.evaluate('saveCamera()')
                 local=p.evaluate('sites.filter(s=>inside(...project(s.lon,s.lat))).length')
                 assert local>len(visible_ranks(p))
-                assert p.locator('#explore .tally').text_content()==f'{local}箇所'
+                assert p.locator('#siteCount .tally').text_content()==f'{local}箇所'
                 assert p.locator('#unit').inner_text()=='sites'
-                p.locator('#explore').click()
-                p.wait_for_selector('#map[data-painted]')
-                assert p.evaluate('saveCamera()')==here
+                shortcuts=p.locator('#views button[data-view]:visible')
+                assert shortcuts.count()==4
                 # The inset counts only the matching sites outside the frame.
                 extra=int(p.locator('#region b').inner_text())
                 assert extra>0
                 assert p.locator('#region span').text_content()==f'+{extra}箇所'
                 p.locator('#region').press('Enter')
                 p.wait_for_selector('#map[data-painted]')
-                assert int(p.locator('#explore b').inner_text())==local+extra
-                p.keyboard.press('Escape')
+                assert int(p.locator('#siteCount b').inner_text())==local+extra
+                assert shortcuts.count()==4
+                p.locator('[data-view=kyoto]').click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera()')==here
-                assert p.locator('#region').is_hidden()
-                p.locator('#explore').click()
-                p.wait_for_selector('#map[data-painted]')
                 p.locator('.site-group:visible:not([inert])').first.click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera().z')>here['z']
-                p.keyboard.press('Escape')
-                p.wait_for_selector('#map[data-painted]')
-                assert p.evaluate('saveCamera()')==here
+                assert shortcuts.count()==4
             p.locator('#home').click()
             p.wait_for_function('!motion')
         # A volume can distribute its pins across the overview and shortcuts.
@@ -810,12 +808,8 @@ def check(browser,url):
             assert visible_ranks(p)==opening,(volume,shortcut.inner_text())
         expected=set(range(1,count+1))
         if volume=='japan':
-            p.locator('#explore').press('Enter')
-            p.wait_for_selector('#map[data-painted]')
             assert set(p.evaluate(Path('tools/japan_explore.js').read_text()))==expected
-            p.keyboard.press('Escape')
-            p.wait_for_selector('#map[data-painted]')
-            assert p.evaluate('!overview && view==="all"')
+            assert p.evaluate('saveCamera()')==home
             # The index also reaches sites too close together for the four views.
             for rank in sorted(expected-ranks):
                 p.evaluate('rank=>{select(sites[rank-1]);centreButton.click();stopMotion()}',rank)

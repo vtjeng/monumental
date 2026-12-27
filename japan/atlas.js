@@ -197,26 +197,19 @@ function findPlace(q){
  if(point)return {lon:point[0],lat:point[1],name:point[2]}
 }
 function showPlace(place){
- if(overview)setOverview(null);
  if(place.shortcut)go(place.shortcut);
  else{focusSite=null;locate(place)}
 }
 let focusSite=null;
 frame.addEventListener('monumentchange',event=>{
- if(active&&overview){
-  departure={...saveCamera(),overview};
-  setOverview(null);
-  centreOnSite()
- }
  // Reopening and dismissing a pin leaves its priority intact until
  // another site is chosen or Back actually returns to the departure.
  if(active&&active!==focusSite)focusSite=null;
  if(!active&&departure){
   // Back retraces the trip. Closing with × leaves the destination open.
-  const {x,y,z,view:name,focusSite:previous,overview:groups}=departure;
+  const {x,y,z,view:name,focusSite:previous}=departure;
   departure=null;
   if(!event.detail.keepView){
-   if(groups)setOverview(groups);
    focusSite=previous;
    travel(name?destination(name):{lon:x,lat:y,scale:z*base},name)
   }

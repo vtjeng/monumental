@@ -1,21 +1,24 @@
 'use strict';
-// Merge the closest pair of stops into the higher-ranked one. Each
-// split keeps one seal anchored and releases the next at its true site.
-// Neither the hierarchy nor its counts depend on the viewport.
+// Merge the closest pair of stops into the higher-ranked one. Use the
+// larger axis gap because the touch targets are squares. Panning keeps
+// the groups intact, even when some members go off the sheet.
 function siteGroups(order){
- const nodes=order.map(site=>({site,at:0}));
+ const nodes=order.map(({s,bw,bh})=>({site:s,r:Math.max(bw,bh)/2,at:0}));
  const pairs=[];
  nodes.forEach((a,i)=>{
   for(const b of nodes.slice(i+1)){
-   const distance=Math.hypot((a.site.lon-b.site.lon)*east,a.site.lat-b.site.lat);
+   const distance=Math.max(Math.abs(a.site.lon-b.site.lon)*east,Math.abs(a.site.lat-b.site.lat));
    pairs.push({a,b,distance})
   }
  });
  for(const {a,b,distance} of pairs.sort((p,q)=>p.distance-q.distance)){
   if(a.parent||b.parent)continue;
   b.parent=a;
-  // The 40px hit areas need a little space between their centres.
-  b.at=42/distance
+  // Let two 40px seals separate, or leave room for the larger drawing
+  // beside a seal (20px radius plus 4px clearance) as the drawing grows.
+  const radius=Math.max(a.r,b.r);
+  const space=24+radius*nameScale((24+radius)/distance);
+  b.at=Math.max(42,space)/distance
  }
  return nodes
 }
@@ -44,69 +47,24 @@ function groupDestination({sites,split}){
  const scale=Math.min(maxScale,Math.max(fit,split*1.02));
  return {scale,lon:(l+r)/2+24/(east*scale),lat:(t+b)/2+22/scale}
 }
-const explore=$('#explore'),tally=$('#explore b'),groupLayer=$('#groups');
-let overview=null,groupOrder,groupNodes;
+const siteCount=$('#siteCount'),tally=$('#siteCount b'),groupLayer=$('#groups');
+let groupOrder,groupHeight,groupNodes;
 function inView(site){
  return inside(...project(site.lon,site.lat))
 }
-function updateExplorer(){
- explore.hidden=!within.length;
+function updateCount(){
+ siteCount.hidden=!within.length;
  const local=within.filter(inView).length;
- const unit=local===1?'site':'sites';
- const count=local+' '+unit+' in view';
  if(tally.textContent!==String(local)){
   tally.textContent=local;
-  $('#unit').textContent=unit
+  $('#unit').textContent=local===1?'site':'sites'
  }
- const action=overview?'Return to previous view':local?'Explore sites here':'Show sites across Japan';
- const label=count+' out of '+within.length+' sites. '+action;
- if(explore.getAttribute('aria-label')!==label)explore.setAttribute('aria-label',label);
- if(overview&&!within.length)setOverview(null)
 }
-function setOverview(origin){
- overview=origin;
- $('#views').classList.toggle('exploring',!!origin);
- explore.setAttribute('aria-pressed',String(!!origin));
- groupLayer.classList.toggle('local',!origin);
- tip.hidden=true;
- hideTip()
-}
-function enterOverview(){
- if(active)back(true);
- stopMotion();
- setOverview({...saveCamera(),focusSite})
-}
-function leaveOverview(){
- const {x,y,z,view:name,focusSite:previous}=overview;
- setOverview(null);
- focusSite=previous;
- travel(name?destination(name):{lon:x,lat:y,scale:z*base},name)
-}
-explore.onclick=event=>{
- if(overview){leaveOverview();return}
- enterOverview();
- // Tab from the map reaches the first mark, ahead of the toolbar.
- if(!event.detail)frame.focus({preventScroll:true});
- if(within.some(inView))draw();
- else go('all')
-};
-// A different filter may put every matching sight outside the district
-// just opened. Show the new selection across Japan.
-function fitMatches(){
- if(overview&&within.length&&within!==groupOrder&&!within.some(inView))go('all')
-}
-index.addEventListener('input',fitMatches);
-index.addEventListener('click',fitMatches);
-frame.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&overview){
-  event.stopPropagation();leaveOverview();explore.focus({preventScroll:true})
- }
-});
 function seal(site){
  const ctx=surface(120,120);
  ctx.scale(3,3);ctx.translate(20,20);
  const rand=brush(107*site.num);
- const rx=16.3,ry=18;
+ const rx=17.5,ry=18;
  oval(ctx,rx+1.3,ry+1.3,'#fff0ce',rand);
  oval(ctx,rx,ry,'#983720',rand);
  ctx.strokeStyle='#fff1ceab';ctx.lineWidth=.7;ctx.beginPath();
@@ -118,12 +76,11 @@ function groupButton(nodeInfo){
  const {site}=nodeInfo;
  button.append(seal(site));
  node('span','',button);
- button.append($('#groupKey small').cloneNode(true));
+ button.append($('#siteCount small').cloneNode(true));
  button.onclick=e=>{
   if(e.detail&&dragged)return;
   clear();
   frame.focus({preventScroll:true});
-  if(!overview)enterOverview();
   travel(groupDestination(nodeInfo.group))
  };
  function hint(){
@@ -147,28 +104,13 @@ function groupButton(nodeInfo){
  return button
 }
 function groupPlan(){
- if(groupOrder!==within){
-  groupOrder=within;
-  groupNodes=siteGroups(within);
+ if(groupOrder!==plan.pins||groupHeight!==h){
+  groupOrder=plan.pins;
+  groupHeight=h;
+  groupNodes=siteGroups(plan.pins);
   groupLayer.replaceChildren()
  }
  return groupsAt(groupNodes,camera.scale)
-}
-function drawGroups(groups,controls){
- const singles=new Set(),stops=[];
- for(const n of groupNodes){
-  const group=groups.get(n);
-  const [x,y]=project(n.site.lon,n.site.lat);
-  const many=group?.sites.length>1;
-  if(group){
-   const radius=many?20:11;
-   stops.push({site:n.site,x,y,dx:radius,dy:radius});
-   if(!many)singles.add(n.site)
-  }
-  const ink=many?edgeInk(x,y,17,18,controls):0;
-  positionSeal(n,group,x,y,ink)
- }
- return {singles,stops}
 }
 function positionSeal(n,group,x,y,ink){
  if(!ink){
@@ -186,39 +128,39 @@ function positionSeal(n,group,x,y,ink){
  }
  n.group=group;n.x=x;n.y=y
 }
-// Tuck small seals opposite the cartouche. If that space is taken,
-// use the margin above or below the drawing. Decide against the ink
-// first, so a toolbar never pushes a count around as the sheet moves.
-function localSeals(groups,artwork,controls){
- const placed=[];
+// Reserve each group's location first. If the drawing and count both
+// fit, move the count beside the drawing and free its original position.
+function reserveStops(){
+ const groups=groupPlan(),stops=new Map();
  for(const n of groupNodes){
   const group=groups.get(n);
-  if(!group||group.sites.length<2){
-   if(n.button)n.button.hidden=true;
-   continue
-  }
-  const anchor=artwork.get(n.site);
   const [x,y]=project(n.site.lon,n.site.lat);
-  const offsets=anchor?[
-   [-anchor.side*(anchor.dx+19),-anchor.dy*.55],
-   [0,-anchor.dy-21],[0,anchor.dy+21]
-  ]:[[0,0]];
-  const obstacles=[...artwork.values(),...placed].filter(a=>a!==anchor);
-  let ink=0,u=x,v=y;
-  for(const [dx,dy] of offsets){
-   let gap=Infinity;
-   for(const a of obstacles){
-    gap=Math.min(gap,Math.max(Math.abs(x+dx-a.x)-a.dx,Math.abs(y+dy-a.y)-a.dy))
-   }
-   const room=smooth((gap-17)/5);
-   if(room>ink){ink=room;u=x+dx;v=y+dy}
-   if(ink===1)break
-  }
-  ink*=edgeInk(u,v,16,18,controls);
-  positionSeal(n,group,u,v,ink);
-  if(ink)placed.push({x:u,y:v,dx:17,dy:19})
+  if(n.button&&(!group||group.sites.length===1||!inside(x,y)))n.button.hidden=true;
+  if(!group||!inside(x,y,100))continue;
+  const radius=group.sites.length>1?20:11;
+  stops.set(n.site,{n,group,x,y,dx:radius,dy:radius})
  }
- return placed
+ return stops
+}
+function clearance(x,y,dx,dy,boxes){
+ let gap=Infinity;
+ for(const b of boxes)gap=Math.min(gap,Math.max(Math.abs(x-b.x)-dx-b.dx,Math.abs(y-b.y)-dy-b.dy));
+ return gap
+}
+function placeSeal(stop,side,rx,ry,controls,nearby){
+ const {n,group,x,y}=stop;
+ const offsets=rx?[
+  [-side*(rx+21),-ry*.55],[-side*(rx+21),ry*.55],
+  [-side*rx,-ry-21],[-side*rx,ry+21],[0,-ry-21],[0,ry+21],[side*(rx+21),0]
+ ]:[];
+ for(const [dx,dy] of offsets){
+  const u=x+dx,v=y+dy;
+  if(edgeInk(u,v,18,18,controls)<.5||clearance(u,v,20,20,nearby)<1)continue;
+  stop.x=u;stop.y=v;
+  break
+ }
+ positionSeal(n,group,stop.x,stop.y,edgeInk(stop.x,stop.y,18,18,controls));
+ return stop.x!==x||stop.y!==y
 }
 
 // Keep a district in sight even when the main map shows one compound.
