@@ -93,15 +93,20 @@ function decode(volume,mapData,root){
  if(html.includes('"brush.js"')){
   const {shores,lakes,rivers,roads,posts,peaks,roadStarts,riverStarts}=new Function(read(mapData)+';return geography')();
   const {sites,towns}=new Function(read('monuments.js')+';return {sites,towns}')();
-  const nationalTowns=()=>[...towns,...posts].map(([x,y,name])=>[name,x,y]);
+  // Post towns mark historic stopping places. Keep them in the border
+  // check without treating a modern namesake as a replacement anchor.
+  const settlements=[
+   ...towns.map(([x,y,name])=>[name,x,y,'town']),
+   ...posts.map(([x,y,name])=>[name,x,y,'historic post town'])
+  ];
   const lines=(paths,starts)=>paths.map((points,i)=>({points,start:starts?starts[i]:0}));
   return {
    tolerance:1/115000,units:'px/degree',home:shores,shores,
    lakes:lines(lakes),rivers:lines(rivers,riverStarts),routes:{roads:lines(roads,roadStarts)},
    project:(x,y)=>[x,y],lonlat:(x,y)=>[x,y],
-   nationalTowns,
+   nationalTowns:()=>settlements,
    places:()=>[...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
-    ...nationalTowns().map(([name,x,y])=>[name,x,y,'town']),
+    ...settlements,
     ...peaks.map(([x,y])=>['Summit',x,y,'peak'])]
   }
  }

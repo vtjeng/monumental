@@ -70,7 +70,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 <label>Layer<select id="layer"><option value="">All layers</option></select></label>
 <label>Finding<select id="kind"><option value="">All findings</option></select></label>
 <label>Water surveys<select id="evidence"><option value="">Any evidence</option><option value="conflict">Places where surveys differ</option><option value="land">SWBD · all on land</option><option value="water">SWBD · all in water</option><option value="mixed">SWBD · mixed</option><option value="absent">SWBD · unchecked</option></select></label>
-<label>Search<input type="search" id="query" placeholder="Place, area or crossing"></label>
+<label>Search<input type="search" id="query" placeholder="Place, type, area or crossing"></label>
 </form>
 <nav aria-label="Review pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button><button id="clear">Reset</button></nav>
 <main id="cards"></main>
@@ -192,11 +192,14 @@ function alternative(r){
  const [id,xy]=r.alternative;
  return '<small><span style="color:var(--coast)">◆</span> <a href="https://www.geonames.org/'+id+'/">GeoNames '+id+'</a> · '+coord(xy)+' · Natural Earth links this town to a position on dry land.</small>'
 }
+function feature(r){
+ return [r.name||title(r.mode),r.type].filter(Boolean).join(' · ')
+}
 function card({c,id,rows}){
  const legend=[['red',rows.some(r=>r.deck)?'Review mark and matching bridge':'Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
  const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
  const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
- const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+readings(r)+'</small>'+waterHistory(r)+alternative(r)+'</div></div>').join('');
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(feature(r))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+readings(r)+'</small>'+waterHistory(r)+alternative(r)+'</div></div>').join('');
  return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
 }
 function evidence(r){
@@ -226,16 +229,19 @@ const fold=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 function render(){
  const [volume,scope,layer,kind,source,query]=fields.map(id=>$(id).value.trim());
  const crossing=/^crossing\s+(\d+)$/i.exec(query);
+ const area=/^#?\d+$/.test(query)?Number(query.replace('#','')):null;
+ const term=area===null&&!crossing?fold(query):'';
  const matches=[];
  let count=0;
  cases.forEach((c,i)=>{
   if(volume&&volume!==c.volume)return;
   const id=i+1,more=c.rows[0].region==='surroundings';
   if(scope==='local'&&more||scope==='out'&&!more)return;
-  const rows=c.rows.filter(r=>(!crossing||r.crossing===Number(crossing[1]))&&(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(source==='conflict'?disagree(r):!source||source===evidence(r)));
+  if(area!==null&&area!==id)return;
+  const wholeArea=!term||fold(c.title).includes(term);
+  const rows=c.rows.filter(r=>(wholeArea||fold(feature(r)).includes(term))&&
+   (!crossing||r.crossing===Number(crossing[1]))&&(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(source==='conflict'?disagree(r):!source||source===evidence(r)));
   if(!rows.length)return;
-  if(query&&!crossing&&(/^#?\d+$/.test(query)?Number(query.replace('#',''))!==id:
-     !fold([c.title,...rows.map(r=>r.name||'')].join(' ')).includes(fold(query))))return;
   count+=rows.length;
   matches.push({c,id,rows})
  });

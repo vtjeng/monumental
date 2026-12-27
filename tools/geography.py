@@ -530,7 +530,8 @@ def report(folder,fetch=False,fetch_bridges=False):
                 match = bridges.match(LineString(row['path']),decks[row['mode']])
                 if match:
                     row['overlap'],row['deck'] = match
-        data['towns'] = [(name,x,y) for name,x,y,k in data['landPlaces'] if k=='town']
+        data['towns'] = [(name,x,y) for name,x,y,k in data['landPlaces']
+                         if k in ('town','historic post town')]
         towns = STRtree([Point(x,y) for _,x,y in data['towns']])
         clusters = groups(data['issues'])
         print(volume,len(data['issues']),'findings in',len(clusters),'areas',flush=True)

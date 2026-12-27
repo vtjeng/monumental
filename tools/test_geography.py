@@ -263,6 +263,7 @@ class Geography(unittest.TestCase):
         self.assertEqual(check(),('23',new))
         self.assertIsNone(check(name='East Port'))
         self.assertIsNone(check(type='monument'))
+        self.assertIsNone(check(type='historic post town'))
         self.assertIsNone(check(shore=Polygon()))
         self.assertIsNone(check(shore=frame))
         self.assertIsNone(check(occurrence=[0,0,90]))
