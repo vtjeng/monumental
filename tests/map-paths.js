@@ -102,6 +102,7 @@ function decode(volume,mapData,root){
     tolerance:.001,units:'zoom',
     project(lon,lat){const [x,y]=conic(lon,lat);return [x*.93,y]},
     places:()=>places(localTowns),
+    nationalTowns:()=>localTowns,
     routes:{
      roads:roadLines.map(([rank,places])=>{
       const points=[];
@@ -164,6 +165,7 @@ function decode(volume,mapData,root){
   paper.slice(0,paper.indexOf('function parchment')),paper.slice(paper.indexOf('const shorePen=')),read('linework.js')];
  // Read the point layers only for the place audit. The landmark generator
  // also decodes the coast, before it can write landmarks.js.
+ const nationalTowns=()=>new Function(read('detail.js')+';return detailTowns')();
  const places=()=>new Function(read('monuments.js')+'\n'+read('detail.js')+'\n'+read('landmarks.js')+`
   // The gazetteer extends beyond the survey clipped in archipelago.py.
   const inSheet=cities.filter(([,x,y])=>x>=82&&x<=156&&y>=-24&&y<=21);
@@ -172,12 +174,12 @@ function decode(volume,mapData,root){
    ...[...inSheet,...detailTowns].map(([name,x,y])=>[name,x,y,'town']),
    ...detailPeaks.map(([name,x,y])=>[name,x,y,'peak']),...chartLandmarks,...localLandmarks]
  `)();
- return new Function('Path2D','places','joinRings','riverReaches',source.join('\n')+`
+ return new Function('Path2D','places','nationalTowns','joinRings','riverReaches',source.join('\n')+`
   const lines=i=>paths[i].map(({p,start,continuation})=>({points:p.points,start,continuation}));
   return {
    tolerance:1/5000,units:'px/degree',
    project:(x,y)=>[x,-y],
-   places,
+   places,nationalTowns,
    routes:{roads:Object.keys(roadStarts).flatMap(i=>lines(i).map(({points})=>({points,start:roadStarts[i]})))},
    *simplifications(){
     for(let tier=2;tier<=128;tier*=2){
@@ -194,7 +196,7 @@ function decode(volume,mapData,root){
    }))]),rivers:[...riverReaches(lines(2)),...riverReaches(lines(4))],
    lonlat:(x,y)=>[x,-y]
   }
- `)(Path,places,outlines,riverReaches)
+ `)(Path,places,nationalTowns,outlines,riverReaches)
 }
 
 
