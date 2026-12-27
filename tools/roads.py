@@ -7,29 +7,12 @@ from urllib.parse import urlencode
 from shapely import LineString, Point, Polygon, STRtree, union_all
 from shapely.ops import substring
 
+import arterials
 import interchanges
 
 SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
 NATIONAL = 'Jalan/Road_Network_National/MapServer/0'
 TOLL = 'Tol/Jalan_Tol_Operasi/MapServer/0'
-
-# The national links stop at the city streets in Padang. Complete the
-# arterial circuit to the shared junction in BIG Rupabumi Indonesia,
-# layer 833, OBJECTIDs 611, 620 and 562 respectively. The last joins the
-# bypass at their surveyed crossing. Coordinates rounded to the chart grid.
-# https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer/833
-PADANG = [
-    [(100.37786,-.94555),(100.37633,-.94465),(100.37601,-.94339),
-     (100.36662,-.94653),(100.36299,-.94830)],
-    [(100.35098,-.90417),(100.35104,-.90596),(100.35349,-.90813),
-     (100.35722,-.91298),(100.35992,-.91712),(100.36132,-.91989),
-     (100.36133,-.93848),(100.36299,-.94830)],
-    [(100.38343,-.98875),(100.38413,-.98606),(100.38331,-.98293),
-     (100.38234,-.98017),(100.37977,-.97646),(100.37899,-.96940),
-     (100.37928,-.96256),(100.37857,-.95920),(100.37752,-.95814),
-     (100.37491,-.95703),(100.37089,-.95679),(100.36914,-.95571),
-     (100.36397,-.95444),(100.36354,-.95027),(100.36299,-.94830)]
-]
 
 
 def query(folder, layer, name, **params):
@@ -129,8 +112,7 @@ def connected_ranks(lines, ranks):
 
 
 def network(root):
-    lines = [LineString(path) for path in PADANG]
-    major = [True]*len(lines)
+    lines,major = [],[]
     motorways = []
     for main,road in links(root):
         for path in road['geometry']['paths']:
@@ -141,6 +123,9 @@ def network(root):
                 if 'JALUR' in road['attributes']:
                     motorways.append(line)
 
+    city = list(arterials.connections(root,lines,major,motorways))
+    lines.extend(city)
+    major.extend([True]*len(city))
     through_roads(lines,major)
     candidates = list(interchanges.approaches(motorways))
     ways = interchanges.survey(root/'roads',candidates)
