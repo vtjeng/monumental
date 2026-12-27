@@ -60,7 +60,17 @@ def coverage(folder, region, *, fetch=True):
              for i in range(floor(west*10),floor(east*10)+1)
              for j in range(floor(south*10),floor(north*10)+1)
              if region.intersects(box(i/10,j/10,(i+1)/10,(j+1)/10))]
-    tiles = [window(folder,x,y) for x,y in cells if fetch or window_file(folder,x,y).exists()]
+    tiles = []
+    for x,y in cells:
+        if not fetch and not window_file(folder,x,y).exists():
+            continue
+        try:
+            tiles.append(window(folder,x,y))
+        except OSError as error:
+            # Some ocean tiles are absent from the catalogue. Leave
+            # their footprints out of both masks. Fail on read errors.
+            if not fetch or str(error) != 'HTTP response code: 404':
+                raise
     return union_all([b for b,_ in tiles]),union_all([w for _,w in tiles])
 
 

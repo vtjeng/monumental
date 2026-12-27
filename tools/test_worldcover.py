@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from rasterio.errors import RasterioIOError
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from shapely import Point, box
@@ -13,6 +14,20 @@ import worldcover
 
 
 class WaterMask(unittest.TestCase):
+    def test_unpublished_tile_leaves_a_hole_in_the_observations(self):
+        # Cross a three-degree tile edge. Only the western cell exists.
+        west = box(2.9,0,3,.1)
+        zone = box(2.99,.01,3.01,.02)
+        missing = RasterioIOError('HTTP response code: 404')
+        with TemporaryDirectory() as tmp, patch('worldcover.window') as read:
+            read.side_effect = [(west,west), missing]
+            bounds,wet = worldcover.coverage(Path(tmp),zone)
+            self.assertTrue(bounds.equals(west))
+            self.assertTrue(wet.equals(west))
+            read.side_effect = RasterioIOError('HTTP response code: 503')
+            with self.assertRaises(RasterioIOError):
+                worldcover.coverage(Path(tmp),zone)
+
     def test_enclosed_water_is_not_the_sea(self):
         bounds = box(-1,-1,2,2)
         land = box(0,0,1,1)
