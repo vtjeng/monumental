@@ -2,12 +2,20 @@
 from enum import Enum, auto
 from math import dist
 import re
+from typing import NamedTuple
 import unicodedata
 
 from shapely import Point, get_parts, union_all
 
 import openstreetmap
-from water_survey import WaterSurvey
+from water_survey import MARGIN, WaterSurvey
+
+
+class SurveyPlace(NamedTuple):
+    name: str
+    lon: float
+    lat: float
+    seat: bool = False
 
 
 class Role(Enum):
@@ -84,15 +92,23 @@ def local_spelling(name, label):
     return unicodedata.normalize('NFC',label)
 
 
-def replacement(town, candidates, regional, *, require_both=False):
+def national_matches(town, candidates, regional):
     name,x,y = town
-    local = {(u,v) for _,u,v,_ in candidates}
     names = {compact_name(name),*(compact_name(label) for label,_,_,_ in candidates)}
-    official = {(u,v) for other,u,v in regional
-                if max(abs(u-x),abs(v-y))<.08 and compact_name(other) in names}
+    return [p for p in regional if max(abs(p.lon-x),abs(p.lat-y))<.08
+            and compact_name(p.name) in names]
+
+
+SEARCH_RADIUS = .04
+
+
+def replacement(town, candidates, matches, *, require_both=False):
+    _,x,y = town
+    local = {(u,v) for _,u,v,_ in candidates}
+    official = {(p.lon,p.lat) for p in matches}
     if require_both and not (local and official):
         return
-    radius,agreement = .04,.009
+    agreement = .009
     choices = local or official
     if len(local)>1 and official:
         # Duplicate markers for one administrative area can be kilometres
@@ -103,7 +119,7 @@ def replacement(town, candidates, regional, *, require_both=False):
             choices = {p for p in local if all(dist(p,q)<agreement for q in official)}
     if len(choices)==1:
         point, = choices
-        if dist(point,(x,y))<radius and all(dist(point,p)<agreement for p in official):
+        if dist(point,(x,y))<SEARCH_RADIUS and all(dist(point,p)<agreement for p in official):
             return point
     elif not local and len(official)>=3:
         # Several surveyed seats may describe the same settlement. Allow
@@ -113,7 +129,7 @@ def replacement(town, candidates, regional, *, require_both=False):
             return
         ranked = sorted((sum(dist(p,q) for q in official),p) for p in official)
         score,point = ranked[0]
-        if score<ranked[1][0] and dist(point,(x,y))<radius+agreement:
+        if score<ranked[1][0] and dist(point,(x,y))<SEARCH_RADIUS+agreement:
             return point
 
 
@@ -134,12 +150,21 @@ def check_positions(folder, samples, national_places=None):
     for i,(town,role,aliases) in enumerate(samples):
         if i in conflicts:
             local = list(local_names(town,aliases,candidates))
-            point = replacement(town,local,regional,require_both=role==Role.SEAT)
+            matches = national_matches(town,local,regional)
+            point = replacement(town,local,matches,require_both=role==Role.SEAT)
             if point and water.dry(*point):
                 name = town[0]
                 labels = {label for label,u,v,_ in local if (u,v)==point}
                 if len(labels)==1:
                     name = local_spelling(name,labels.pop())
+                # Once the identity is settled, prefer a single surveyed
+                # seat over an outlying hamlet or a general map marker.
+                # Keep the local position within the same dry margin.
+                seats = {(p.lon,p.lat) for p in matches if p.seat}
+                if len(seats)==1:
+                    seat, = seats
+                    if dist(point,seat)>MARGIN and dist(town[1:],seat)<SEARCH_RADIUS and water.dry(*seat):
+                        point = seat
                 result.append([name,*point])
                 continue
             if role==Role.OPTIONAL and water.submerged(*town[1:]):
@@ -183,20 +208,16 @@ anchors = {
     1627777: ((108.85, 0.45), ('Semudun', 108.9371, 0.4539)),  # 9/230831
     1625648: ((123.0164, -1.9281), ('Taduno', 123.0637, -1.9239)),  # 9/350892
     1645315: ((118.7333, -2.85), ('Dungkait', 118.7987, -2.854)),  # 9/356171
-    1625671: ((123.0462, -1.8222), ('Tabulang', 123.0648, -1.8268)),  # 9/347881
     8423677: ((118.0645, 0.9011), ('Tanjungmanis', 118.0657, 0.9092)),  # 9/272846
     1624906: ((107.9667, -3.25), ('Tanjung Kelumpang', 107.9748, -3.2351)),  # 9/3096
     1627636: ((129.0667, -3.3667), ('Sepa', 129.1114, -3.3498)),  # 9/160617
     1622019: ((136.3342, -2.2645), ('Waren', 136.3795, -2.2408)),  # 6/25988
-    1630522: ((109.8333, -1.1), ('Pulau Kumbang', 109.8419, -1.0781)),  # 9/239308
     1628927: ((139.9667, -8.1833), ('Domande', 139.9841, -8.1783)),  # 9/200044
     1651341: ((139.4333, -2.1667), ('Anus', 139.4425, -2.1881)),  # 9/186263
     1628112: ((102.4833, 1.25), ('Sekodi', 102.4529, 1.2994)),  # 9/73757
-    1633511: ((120.5833, 0.5), ('Oya', 120.5888, 0.5183)),  # 9/378200
     8551002: ((116.5947, -2.1732), ('Tanjung Aru', 116.5844, -2.1738)),  # 9/261589
     8776434: ((103.6629, -1.5303), ('Talang Duku', 103.6623, -1.5377)),  # 9/116528
     1634881: ((103.6714, -1.4821), ('Muaro Jambi', 103.6588, -1.4805)),  # 9/144772
-    1636192: ((114.7687, -3.0136), ('Marabahan', 114.7634, -2.9788)),  # 6/17078
     1899892: ((114.6604, -3.0715), ('Belawang', 114.6027, -3.1138)),  # 6/16964
     8647259: ((114.5667, -3.1973), ('Anjir Muara', 114.5389, -3.1911)),  # 9/244223
     8776432: ((103.6857, -1.4751), ('Kemingking Luar', 103.6877, -1.4726)),  # 9/144771

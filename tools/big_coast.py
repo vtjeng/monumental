@@ -66,15 +66,18 @@ def windows(cache, locations, layers, radius, *, fields=('NAMOBJ',), where=''):
 
 
 def settlements(folder, locations):
+    from settlements import SurveyPlace
+
     # Both toponym layers also name physical features and districts.
     # Only a populated place or its seat can locate a settlement.
     records = windows(folder/'big-places',locations,(6,9),.08,fields=('NAMOBJ','REMARK'))
     for row in records.values():
         attrs = row['attributes']
         kind = attrs.get('REMARK') or ''
-        if attrs.get('NAMOBJ') and (kind.startswith('Ibukota ') or kind in ('Kampung/Dusun','Permukiman Lainnya')):
+        seat = kind.startswith('Ibukota ')
+        if attrs.get('NAMOBJ') and (seat or kind in ('Kampung/Dusun','Permukiman Lainnya')):
             point = row['geometry']
-            yield attrs['NAMOBJ'],round(point['x'],4),round(point['y'],4)
+            yield SurveyPlace(attrs['NAMOBJ'],round(point['x'],4),round(point['y'],4),seat)
 
 
 def paths(folder):

@@ -9,7 +9,7 @@ from shapely import Point, Polygon, box
 import big_coast
 import settlements
 import water_survey
-from settlements import Role
+from settlements import Role, SurveyPlace
 
 
 class VillagePositions(unittest.TestCase):
@@ -32,7 +32,7 @@ class VillagePositions(unittest.TestCase):
             big_coast.windows(Path(folder)/'big-places',points,(6,9),.08)
             for _ in range(2):
                 names = set(big_coast.settlements(Path(folder),points))
-                self.assertEqual(names,{('Bay',i,0) for i in (2,5,6)})
+                self.assertEqual(names,{('Bay',i,0,i==2) for i in (2,5,6)})
             self.assertEqual(query.call_count,4)
 
     def setUp(self):
@@ -159,7 +159,7 @@ class VillagePositions(unittest.TestCase):
         river = box(.18,.18,.21,.22)
         old = ['Southbank',.2,.2]
         village = dict(tags={'name':'South Bank','place':'village'},lon=.23,lat=.2)
-        seat = ('Southbank',.2301,.2)
+        seat = SurveyPlace('Southbank',.2301,.2,seat=True)
         def check(local,official):
             with patch('water_survey.radar_water',return_value=([],[river],{'e000n00'})), \
                  patch('worldcover.coverage',return_value=(box(0,0,1,1),river)), \
@@ -168,9 +168,18 @@ class VillagePositions(unittest.TestCase):
                                                    lambda folder,locations:official)
         self.history.return_value = [99]*25
         self.assertEqual(check([village],[seat]),[['South Bank',.23,.2]])
+        # Keep the local spelling even if a distinct surveyed seat
+        # supplies the coordinates. Duplicate records count only once.
+        centre = SurveyPlace('Southbank',.233,.2,seat=True)
+        self.assertEqual(check([village],[centre,centre]),[['South Bank',.233,.2]])
+        self.assertEqual(check([village],[centre,seat]),[['South Bank',.23,.2]])
+        self.assertEqual(check([village],[centre._replace(seat=False)]),[['South Bank',.23,.2]])
+        # Another shore floods the seat while leaving the village dry.
+        river = river.union(box(.232,.19,.235,.21))
+        self.assertEqual(check([village],[centre]),[['South Bank',.23,.2]])
         self.assertEqual(check([], [seat]),[old])
         self.assertEqual(check([village],[]),[old])
-        self.assertEqual(check([village],[seat,('Southbank',.26,.2)]),[old])
+        self.assertEqual(check([village],[seat,SurveyPlace('Southbank',.26,.2)]),[old])
 
     def test_distinguish_seats_reviewed_positions_and_optional_samples(self):
         def record(code='PPL',population='0'):
@@ -254,7 +263,7 @@ class VillagePositions(unittest.TestCase):
         # agree on one village. A repeated record adds no new evidence.
         source = ['Crossing',.2,.2]
         def find(*xs):
-            return settlements.replacement(source,[],[('Crossing',x,.2) for x in xs])
+            return settlements.replacement(source,[],[SurveyPlace('Crossing',x,.2) for x in xs])
         self.assertEqual(find(.242,.241,.244),(.242,.2))
         self.assertIsNone(find(.242,.242,.244))
         self.assertIsNone(find(.242,.241,.244,.23))
@@ -266,7 +275,7 @@ class VillagePositions(unittest.TestCase):
         town = ['Northbay',.2,.2]
         target = ('North Bay',.21,.2,('Q1','district.1'))
         other = ('North Bay',.26,.2,('Q1','district.1'))
-        official = [('Northbay',.2102,.2)]
+        official = [SurveyPlace('Northbay',.2102,.2)]
         def pick(second,regional=official):
             return settlements.replacement(town,[target,second],regional,require_both=True)
         self.assertEqual(pick(other),(.21,.2))
@@ -275,7 +284,7 @@ class VillagePositions(unittest.TestCase):
         self.assertIsNone(pick((*other[:3],None)))
         self.assertIsNone(pick((*other[:3],('Q1','district.2'))))
         self.assertIsNone(pick(('North Bay',.211,.2,('Q1','district.1'))))
-        self.assertIsNone(pick(other,[*official,('North Bay',.26,.2)]))
+        self.assertIsNone(pick(other,[*official,SurveyPlace('North Bay',.26,.2)]))
 
     def test_check_national_survey_against_nearby_namesakes(self):
         source = ['North Bay',.2,.2]
@@ -289,9 +298,9 @@ class VillagePositions(unittest.TestCase):
                                                    lambda folder,locations:regional)
         self.history.return_value = [99]*25
         # A second scale repeats the same position with different spacing.
-        match = ('Northbay',.221,.2)
+        match = SurveyPlace('Northbay',.221,.2)
         self.assertEqual(check([match,match]),[['North Bay',.221,.2]])
         self.assertEqual(check([match],[point]),[['North Bay',.22,.2]])
-        self.assertFalse(check([match,('North Bay',.26,.2)]))
-        self.assertFalse(check([('North Bay',.17,.2)],[point]))
-        self.assertFalse(check([('Northbay',.201,.2)]))
+        self.assertFalse(check([match,SurveyPlace('North Bay',.26,.2)]))
+        self.assertFalse(check([SurveyPlace('North Bay',.17,.2)],[point]))
+        self.assertFalse(check([SurveyPlace('Northbay',.201,.2)]))
