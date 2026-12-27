@@ -102,10 +102,9 @@ function borderIndex(lines){
 let borderPass=0;
 // A fixed word can cross several islands with clear water in between.
 // Keep the individual scale intervals so a later fit may start in a gap.
-function borderContacts(b,word,start,end,grid){
+function borderContacts(b,word,start,end,grid,margin=word.margin??1.5){
  const id=++borderPass;
  const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
- const margin=word.margin??1.5;
  const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+margin,h=word.height+margin;
  const rx=(Math.abs(dx)+word.a)/start,ry=(Math.abs(dy)+word.b)/start;
  const left=x-rx,right=x+rx,top=y-ry,bottom=y+ry;

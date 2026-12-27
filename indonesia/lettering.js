@@ -29,7 +29,7 @@ function inkStamp(item){
  stamps.set(word,{color,stamp});
  return stamp
 }
-let borders,banks;
+let borders,banks,channels;
 function chartBorders(){
  return borderIndex([...paths[0],...paths[1]].map(line=>({points:line.samples,stride:3,start:line.start})))
 }
@@ -48,6 +48,26 @@ function coversFineSign(box){
   for(const [,x,y] of localLandmarks)fineSigns.reserve(block(x,y,0,0,r,r),nameFade.lastStart)
  }
  return fineSigns.clearFrom(box,nameFade.lastStart)>nameFade.lastStart
+}
+// The planner visits names in batches. Before switching sides for a
+// river, leave space for one similar name near the proposed position
+// when the last villages appear. Include anchors still waiting to print.
+let neighbours;
+function crowded(b,word){
+ neighbours??=[...detailTowns,...chartLandmarks,...localLandmarks].sort((a,b)=>a[1]-b[1]);
+ const room=2*word.width;
+ const rx=(word.width+Math.abs(b.dx)+room)/nameFade.lastStart;
+ const ry=(word.height+Math.abs(b.dy)+room)/nameFade.lastStart;
+ let lo=0,hi=neighbours.length;
+ while(lo<hi){
+  const mid=(lo+hi)>>1;
+  if(neighbours[mid][1]<b.x-rx)lo=mid+1;else hi=mid
+ }
+ for(let i=lo;i<neighbours.length&&neighbours[i][1]<=b.x+rx;i++){
+  const [,x,y]=neighbours[i];
+  if((x!==b.x||-y!==b.y)&&Math.abs(-y-b.y)<ry)return true
+ }
+ return false
 }
 function borderClearance(b,word,start,end){
  let contacts;
@@ -83,7 +103,7 @@ function planNames(p){
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
  function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,village=false,feature=null,region=false}={}){
-  let score=Infinity,waterEnd=Infinity,start,choice;
+  let score=Infinity,waterEnd=Infinity,crossesRiver=false,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
    if(s>score||s>=end)continue;
@@ -117,9 +137,16 @@ function planNames(p){
     }
     if(village&&coversFineSign(b))cost=Math.max(cost,s*shortWait)
    }
-   if(cost>score||cost===score&&wetUntil>=waterEnd)continue;
-   choice=b;start=show;score=cost;waterEnd=wetUntil;
-   if(cost===at&&!wetUntil)break
+   if(cost>score||cost===score&&wetUntil>waterEnd)continue;
+   // A single river stroke matters only when it crosses the letters.
+   // Break a tie if the alternative stays clear throughout the zoom.
+   const tied=cost===score&&wetUntil===waterEnd;
+   if(tied&&!crossesRiver)continue;
+   const crosses=dot&&!b.leader&&borderContacts(b,word,show,end,
+    channels??=borderIndex([...paths[2],...paths[4]]),0).length>0;
+   if(tied&&(crosses||b.leader||crowded(b,word)))continue;
+   choice=b;start=show;score=cost;waterEnd=wetUntil;crossesRiver=crosses;
+   if(cost===at&&!wetUntil&&!crossesRiver)break
   }
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);

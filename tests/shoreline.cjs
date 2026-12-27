@@ -217,7 +217,7 @@ for(const {start} of sample.marks){
 // An offset name can cross a coast halfway through a zoom even if the
 // endpoints are both clear. The same word on the opposite side stays clear.
 const zoom=fs.readFileSync('shared/zoom.js','utf8');
-const borderTest=new Function('paths',zoom+'\n'+lettering.slice(lettering.indexOf('let borders,banks;'),
+const borderTest=new Function('paths',zoom+'\n'+lettering.slice(lettering.indexOf('let borders,'),
  lettering.indexOf('function planNames('))+';return borderClearance');
 const crossing=borderTest([[{samples:[1,-2,1,1,2,1]}],[]]);
 const label={width:6.5,height:3.5,angle:0,a:8.5,b:5.5};
@@ -237,10 +237,10 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // An inland bank can pass through the preferred town name well after
 // first paint. Choose the clear side at the same scale, but ignore a
 // bank that will only be drawn after the word has cleared it.
-const planLabel=new Function('paths','word','chartLimit','local','feature','fine',zoom+
+const planLabel=new Function('paths','word','chartLimit','local','feature','fine','otherTowns',zoom+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
  const chartBase=60;
- const towns=feature?[]:[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];
+ const towns=feature?[]:[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns.concat(otherTowns||[]):[];
  const labels=[],coastalNames=[],peaks=[],riverNames=[];
  const lettering=()=>word,note=()=>null;
  const neighbouringTemples=[],localLandmarks=fine||[],chartLandmarks=feature?[['Landmark',0,0,feature]]:[];
@@ -255,6 +255,29 @@ function beside(start,feature){
 const early=beside(100),late=beside(2000);
 assert(early.dy>0&&late.dy<0,'town did not choose the clear side of a visible bank');
 assert.equal(early.start,late.start,'town waited for the riverbank to clear');
+
+// The same placement choice applies to rivers drawn with one stroke.
+// A late tributary arrives only after the name has cleared its course.
+for(const pen of [2,4]){
+ function byRiver(start,points=[-.1,-.01,.1,-.01]){
+  const paths=[[],[],[],[],[],[],[]];
+  paths[pen].push({points,start});
+  return planLabel(paths,label,chartLimit,true)
+ }
+ const visible=byRiver(100),late=byRiver(2000);
+ assert(visible.dy>0&&late.dy<0,'village ignored a river crossing the preferred name');
+ assert.equal(visible.start,late.start,'village waited for a river to clear');
+ // Even an unavoidable crossing must leave a label on the sheet.
+ const loop=[-.01,-.01,.01,-.01,.01,.01,-.01,.01,-.01,-.01];
+ assert.equal(byRiver(100,loop).start,late.start)
+}
+
+// Keep the ordinary order in a crowded neighbourhood. Before moving
+// the word to the south, leave room for a later village at close range.
+const channel={points:[-.1,-.01,.1,-.01],start:100};
+const crowded=planLabel([[],[],[channel],[],[],[],[]],label,chartLimit,true,null,null,
+ [['Neighbour',0,-15/chartLimit]]);
+assert(crowded.dy<0,'river preference displaced a neighbouring village');
 
 // The same bank runs through the first choice above a lake sign.
 const lakeName=beside(100,'lake');
