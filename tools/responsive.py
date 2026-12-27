@@ -280,6 +280,31 @@ def check_resize_ink(browser,url):
     finally:
         page.close()
 
+def check_japan_text(page):
+    # Text-only zoom leaves the map at its original pixel size.
+    page.locator('#entry .close').press('Enter')
+    page.locator('#splitter').press('Enter')
+    page.set_viewport_size(dict(width=1024,height=640))
+    page.evaluate("document.documentElement.style.fontSize='200%'")
+    page.locator('#search').fill('')
+    page.locator('.filters [data-f=all]').click()
+    page.wait_for_function('!frame.hasAttribute("data-resizing")')
+    def check_fit(selector):
+        assert page.locator(selector).evaluate_all("""nodes=>{
+            const {left,right}=panel.getBoundingClientRect();
+            return nodes.length && nodes.every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=left-1 && r.right<=right+1 && el.scrollWidth<=el.clientWidth+1
+            })
+        }"""),selector
+    check_fit('.filters button, footer a, footer button, #list')
+    assert page.locator('#list').bounding_box()['height']>=100
+    page.locator('#search').fill('61')
+    page.locator('#search').press('Enter')
+    check_fit('#entry nav button, #entry .page, .paging, .copyLink')
+    page.locator('#entry .close').press('Enter')
+    page.wait_for_selector('#index')
+
 def check_responsive(browser,url,volumes):
     check_resize_ink(browser,url)
     for volume,config in volumes.items():
@@ -295,6 +320,8 @@ def check_responsive(browser,url,volumes):
                 delayed_map(page,url+volume+'/',config['mapData'],session)
                 if not mobile:check_zoom_input(page)
                 live_resize(page,session)
+                if volume=='japan' and not mobile:
+                    check_japan_text(page)
                 if volume=='indonesia':
                     detail_resize(page)
                     check_views(page,mobile)

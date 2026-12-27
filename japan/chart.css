@@ -1,5 +1,6 @@
 @font-face{font-family:Brush;src:url(fonts/Kouzan.woff2);font-display:swap}
-:root{--paper:#faf7ed;--ink:#302b21;--dim:#595140;--inset:5px;--blue:#78402c}
+:root{--paper:#faf7ed;--ink:#302b21;--dim:#595140;--inset:5px;--blue:#78402c;
+ font-size:100%;--index-min:max(300px,min(18.75rem,46vw))}
 [data-f=temple]{--color:#83580e}
 [data-f=shrine]{--color:#a13723}
 [data-f=other]{--color:#326459}
@@ -35,6 +36,38 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
  .shortTitle span{display:none}
 }
 
+/* Enlarged text can leave fewer than 18 em in a desktop column.
+   Keep the divider under the reader's control and reflow within it. */
+.row .number{width:max(26px,1.45em)}
+.row,.page,.building-row{overflow-wrap:anywhere}
+@container (width < 18rem){
+ #entry nav,.paging{height:auto;min-height:41px;gap:6px}
+ #entry nav button,.paging button{padding-block:5px}
+ #entry nav .close{flex:none}
+ #centre .suffix{display:none}
+ .kind{flex-wrap:wrap}
+ #panel .copyLink{margin:0}
+ footer{flex:none}
+ footer .contents,footer #about{white-space:normal;text-align:center;height:auto;min-height:36px;line-height:1.15}
+ .heading span:last-child{white-space:nowrap}
+}
+@media (min-width:761px) and (min-height:541px) and (orientation:landscape),(min-width:931px) and (min-height:541px){
+ @container (width < 18rem){
+  .filters{flex-wrap:wrap;column-gap:8px;margin-bottom:7px}
+  .filters button{padding-block:7px}
+  .engraving{display:none}
+ }
+}
+@container (width < 14rem){
+ #entry nav button{font-size:min(.92rem,7.5cqw)}
+ #back svg,#centre svg{display:none}
+ .paging{display:flex}
+ .paging button{font-size:min(.92rem,6.6cqw);padding-inline:1px}
+ .paging span{font-size:min(.865rem,6cqw);white-space:nowrap}
+ footer .contents,footer #about{font-size:min(.8rem,6cqw)}
+ .page h2{font-size:min(1.72rem,12cqw)}
+ .search input::placeholder{font-size:1em}
+}
 .buildings{margin:0 0 18px}
 .building-row{display:flex;gap:10px;text-align:left;align-items:center;min-height:46px;width:100%;padding:7px 2px;border-bottom:1px solid var(--rule);line-height:1.25}
 .buildings .building-row:last-child{border-bottom:0}
