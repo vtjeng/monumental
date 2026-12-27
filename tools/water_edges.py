@@ -792,6 +792,25 @@ def dry_crossing(folder, gap):
     return not water.is_empty and coverage.covers(gap) and water.disjoint(gap)
 
 
+def bank_retreats(lake, gap, sources):
+    # Follow a single surveyed bank between its two crossings of the
+    # old outline. A river mouth or the edge of a tile is never a tie.
+    for a,b,arc in sections.crossings(lake.exterior,sources,attached=True):
+        if arc.distance(gap)>.01 or arc.length>=4*(b-a):
+            continue
+        path = sections.join(lake.exterior,[(a,b,arc.simplify(.00006))])
+        outline = sections.polygon(sections.grid(LineString(path)))
+        trial = Polygon(outline.exterior,lake.interiors)
+        if not trial.is_valid or not trial.disjoint(gap):
+            continue
+        cut = lake.difference(trial)
+        # Moving a rounded crossing by one grid step is harmless.
+        # Never move a road from one side of a waterway to the other.
+        if not cut.area or not lake.buffer(.000015).covers(trial):
+            continue
+        yield trial,cut,arc,arc.length<=.25*(b-a)
+
+
 def confirm_banks(folder, body, gap, banks, pins, land, roads, streams, *, extended=False):
     """Use the national bank shape where satellite water supports the change."""
     bounds,water,channel,islands = surveyed_banks(banks,gap)
@@ -824,6 +843,40 @@ def confirm_banks(folder, body, gap, banks, pins, land, roads, streams, *, exten
         # A single 10 m pixel can straddle a narrow channel. Allow that
         # much uncertainty at its margins, but score the unbuffered data.
         if overlap.buffer(.00009).intersection(added).area>=.6*added.area:
+            best = improvement,ring,new
+            gain = improvement
+    if best or not extended:
+        return best
+
+    # Sometimes only the bank beside the road was generalised. Follow
+    # that bank between real ties, leaving the opposite side in place.
+    sources = STRtree([p.exterior for p in get_parts(channel) if isinstance(p,Polygon)])
+    for new,cut,arc,shortcut in bank_retreats(body,gap,sources):
+        # A shortcut across a bend can sever the tail of a river.
+        if shortcut or not bounds.contains_properly(cut):
+            continue
+        ring = sections.grid(new.exterior)
+        if not pins.issubset(ring) or len(streams.query(cut,predicate='intersects')):
+            continue
+        added = new.difference(body)
+        if len(land.query(added,predicate='intersects')) or len(streams.query(added,predicate='intersects')):
+            continue
+        if observed is None:
+            coverage,observed = worldcover.water(folder,gap)
+        if not coverage.covers(cut) or observed.intersects(gap):
+            continue
+        # Check exposed land and adjacent water independently. Allow
+        # small gaps in the satellite mask along the surveyed edge.
+        if any(cut.intersection(source).area>.1*cut.area for source in (water,observed)):
+            continue
+        near = observed.intersection(arc.buffer(.001)).buffer(.0005)
+        if arc.difference(near).length>.1*arc.length:
+            continue
+        if any(len(roads.query(cut.intersection(source),predicate='intersects'))
+               for source in (water,observed)):
+            continue
+        improvement = cut.area-2*cut.intersection(observed).area
+        if improvement>gain:
             best = improvement,ring,new
             gain = improvement
     return best

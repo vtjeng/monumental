@@ -812,6 +812,40 @@ class WaterEdges(unittest.TestCase):
         # A short window cannot verify the joins at the ends.
         self.assertEqual(repair(box(-.02,-.02,.02,.02)),original)
 
+    def test_one_bank_can_retreat_without_moving_the_opposite_shore(self):
+        # A road runs through a spurious bulge. Both surveys put the
+        # bank between the road and the island in midstream.
+        river = box(-.002,-.08,.002,.08)
+        island = box(-.001,-.001,.001,.001)
+        old = river.union(box(.001,-.003,.005,.003)).difference(island)
+        road = LineString([(.004,-.004),(.004,.004)])
+        bank = Polygon([(-.002,-.08),(.002,-.08),(.002,-.006),(.0015,0),
+                        (.002,.006),(.002,.08),(-.002,.08)]).difference(island)
+        gap = road.intersection(old)
+        def repair(seen=bank,streams=(),pins=()):
+            with patch('worldcover.water',return_value=(box(-1,-1,1,1),seen)):
+                return water_edges.confirm_banks(None,old,gap,STRtree([bank]),set(pins),
+                                                 STRtree([]),STRtree([road]),STRtree(streams),extended=True)
+        _,_,new = repair()
+        self.assertTrue(new.disjoint(road))
+        self.assertEqual(new.interiors[0],old.interiors[0])
+        self.assertEqual(new.bounds,river.bounds)
+        self.assertIsNone(repair(seen=old))
+        self.assertIsNone(repair(seen=box(.02,0,.03,.01)))
+        self.assertIsNone(repair(streams=[LineString([(.006,0),(.005,0)])]))
+        self.assertIsNone(repair(pins=[(500,300)]))
+
+    def test_do_not_cut_a_river_short_to_uncover_a_road(self):
+        # A different course crosses both banks near the old mouth.
+        # The short tie between them would amputate the last kilometre.
+        old = box(-.001,-.06,.001,.012)
+        bend = box(-.02,0,.02,.002)
+        gap = LineString([(-.001,.009),(.001,.009)])
+        with patch('worldcover.water',return_value=(box(-1,-1,1,1),bend)):
+            self.assertIsNone(water_edges.confirm_banks(
+                None,old,gap,STRtree([bend]),set(),STRtree([]),STRtree([gap]),STRtree([]),
+                extended=True))
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.

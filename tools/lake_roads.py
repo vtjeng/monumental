@@ -4,7 +4,6 @@ from itertools import pairwise
 from shapely import LineString, Polygon, STRtree, get_parts, set_precision
 from shapely.ops import substring
 
-import coastal_sections as sections
 import lake_rivers
 import survey
 import water_edges
@@ -64,25 +63,6 @@ def preserve_channels(old, lake, streams, lookup):
     return changes
 
 
-def banks(lake, gap, sources):
-    # Follow a single surveyed bank between its two crossings of the
-    # old outline. A river mouth or the edge of a tile is never a tie.
-    for a,b,arc in sections.crossings(lake.exterior,sources,attached=True):
-        if arc.distance(gap)>.01 or arc.length>=4*(b-a):
-            continue
-        path = sections.join(lake.exterior,[(a,b,arc.simplify(.00006))])
-        trial = sections.polygon(sections.grid(LineString(path)))
-        if not trial.is_valid or not trial.disjoint(gap):
-            continue
-        cut = lake.difference(trial)
-        # Moving a rounded crossing by one grid step is harmless.
-        # Never move a road from one side of a waterway to the other.
-        if not cut.area or not lake.buffer(.000015).covers(trial):
-            continue
-        shortcut = arc if arc.length<=.25*(b-a) else None
-        yield trial,cut,shortcut
-
-
 def revise(folder, lake, gap, surveyed, routes, streams, neighbours, lookup):
     zone = gap.envelope.buffer(.05)
     tiles = survey.radar_tiles(folder,[zone],False)
@@ -94,7 +74,7 @@ def revise(folder, lake, gap, surveyed, routes, streams, neighbours, lookup):
     local = set_precision(water.boundary,0).intersection(zone) if not water.is_empty else water
     radar = STRtree([p for p in get_parts(local) if isinstance(p,LineString)])
     for sources in (surveyed,radar):
-        for trial,cut,shortcut in banks(lake,gap,sources):
+        for trial,cut,arc,shortcut in water_edges.bank_retreats(lake,gap,sources):
             if (not bounds.contains_properly(cut) or not zone.contains_properly(cut)
                     or water.intersection(cut).area>.1*cut.area
                     or len(neighbours.query(cut,predicate='intersects'))>1):
@@ -106,7 +86,7 @@ def revise(folder, lake, gap, surveyed, routes, streams, neighbours, lookup):
             # A short cut across the head of an inlet could close an
             # entire branch. Require water along the new bank to within
             # two radar pixels as well as dry ground beyond it.
-            if shortcut is not None and not wet.intersection(zone).buffer(.0005).covers(shortcut):
+            if shortcut and not wet.intersection(zone).buffer(.0005).covers(arc):
                 continue
             # Preserve separate crossings and shared routes, including
             # bridges on the same road a short distance from this gap.
