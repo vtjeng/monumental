@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, Point, box
+from shapely import LineString, Point, Polygon, box
 
 import named_lakes
 
@@ -36,6 +36,53 @@ class NamedLakes(unittest.TestCase):
         for ring in (box(1.2,0,1.4,.5), box(.1,.1,.2,.3)):
             with patch('worldcover.coverage',return_value=(updated,updated)):
                 self.assertFalse(list(named_lakes.refine(None,[old,ring],[updated],[])))
+
+    def test_radar_grid_steps_can_soften_without_losing_an_island(self):
+        # A diagonal crossing eight radar cells becomes a staircase.
+        cell = 1/3600
+        steps = [(i*cell,j*cell) for i in range(8) for j in (i,i+1)]
+        basin = Polygon([*steps,(8*cell,8*cell),(8*cell,0)]).difference(
+            box(4*cell,cell,6*cell,3*cell))
+        revised = named_lakes.radar_outline(basin)
+        self.assertLess(revised.exterior.length,basin.exterior.length)
+        self.assertLessEqual(revised.boundary.hausdorff_distance(basin.boundary),cell)
+        self.assertFalse(revised.covers(Point(5*cell,2*cell)))
+
+    def test_refine_an_unlisted_lake_only_with_two_independent_surveys(self):
+        old = box(.10,.1,.14,.14)
+        shore = box(.12,.095,.155,.135)
+        road = LineString([(.11,.08),(.11,.16)])
+        frame = box(0,0,1,1)
+
+        def restore(*, water=shore, bodies=(), streams=(), paths=(road,), others=()):
+            with patch('named_lakes.sources',return_value=[shore,*others]), \
+                 patch('worldcover.coverage',return_value=(frame,water)):
+                return dict(named_lakes.unlisted(None,[old],bodies,streams,paths))
+
+        revised = restore()[0]
+        self.assertTrue(revised.disjoint(road))
+        self.assertLess(revised.boundary.hausdorff_distance(shore.boundary),1/3600)
+        self.assertFalse(restore(water=old))
+        self.assertFalse(restore(bodies=[old]))
+        self.assertFalse(restore(streams=[road]))
+        self.assertFalse(restore(paths=[LineString([(.13,.08),(.13,.16)])]))
+        self.assertFalse(restore(others=[box(.1,.11,.105,.115)]))
+        # A dry bank in the radar survey can be flooded in the later
+        # image. Never remove a crossing when the road is still wet.
+        self.assertFalse(restore(water=shore.union(road.buffer(.0005))))
+
+    def test_lake_anchor_can_overlap_only_part_of_a_survey_across_a_seam(self):
+        anchor = box(.92,.45,.985,.55)
+        whole = box(.96,.4,1.03,.6)
+        def tile(folder,name,code):
+            return whole.intersection(named_lakes.survey.tile_bounds(name))
+        with TemporaryDirectory() as tmp, patch('survey.tile',tile):
+            folder = Path(tmp)
+            (folder/'e000n00e.zip').touch()
+            self.assertFalse(list(named_lakes.sources(folder,[anchor],True,overlap=True)))
+            (folder/'e001n00e.zip').touch()
+            lake, = named_lakes.sources(folder,[anchor],True,overlap=True)
+            self.assertTrue(lake.equals(whole))
 
     def test_join_tile_seams_but_never_draw_the_edge_of_coverage(self):
         # Only the first lake closes inside the two surveyed cells.

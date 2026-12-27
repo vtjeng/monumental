@@ -67,15 +67,15 @@ def draw_lakes(data, structures, towns, lookup):
     lakes = data['lakes']
     rings = [Polygon(zip(row[::2], row[1::2])) for row in lakes]
     paths = [LineString(zip(row[::2],row[1::2])) for row in data['roads']]
-    protected = paths + [LineString(zip(row[::2],row[1::2])) for row in data['shores']]
+    protected = [LineString(zip(row[::2],row[1::2])) for row in data['shores']]
     sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
     protected.extend(sites.values())
     for layer in (towns,data['posts'],data['villages'],data['peaks']):
         protected.extend(Point(x,y) for x,y,*_ in layer)
 
     channels = [LineString(zip(row[::2],row[1::2])) for row in data['rivers']]
-    proposals = named_lakes.refine(root,rings,bodies,protected)
-    for i,body,changes in lake_rivers.connected(proposals,rings,channels,protected,lookup):
+
+    def apply(i,body,changes):
         for j,line in changes.items():
             channels[j] = line
             data['rivers'][j] = points(line.coords)
@@ -83,10 +83,14 @@ def draw_lakes(data, structures, towns, lookup):
         lakes[i] = points(body.exterior.coords)
         lakes.extend(points(island.coords) for island in body.interiors)
 
-    for i,body,changes in lake_roads.recover(root,rings,bodies,paths,channels,lookup):
-        lakes[i] = points(body.exterior.coords)
-        for j,line in changes.items():
-            data['rivers'][j] = points(line.coords)
+    barriers = protected+paths
+    proposals = named_lakes.refine(root,rings,bodies,barriers)
+    for revision in lake_rivers.connected(proposals,rings,channels,barriers,lookup):
+        apply(*revision)
+    for i,body in named_lakes.unlisted(root,rings,bodies,protected+channels,paths):
+        apply(i,body,{})
+    for revision in lake_roads.recover(root,rings,bodies,paths,channels,lookup):
+        apply(*revision)
 
     # The artist enlarges the island around Hōgon-ji at smaller scales.
     # Find its surveyed outline using the same anchor as the drawing.

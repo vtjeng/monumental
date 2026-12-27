@@ -1,8 +1,16 @@
-"""Recover named lake outlines where radar and satellite water agree."""
+"""Recover lake outlines where surveys and satellite water agree."""
+import numpy as np
 from shapely import Point, Polygon, STRtree, get_parts, set_precision, union_all
 
 import survey
 import worldcover
+
+
+def outline(basin):
+    # Keep islands through simplification and rounding to the atlas grid.
+    new = set_precision(basin.simplify(.00006), .00001)
+    if isinstance(new,Polygon) and not new.is_empty and len(new.interiors)==len(basin.interiors):
+        return new
 
 
 def refine(folder, rings, bodies, protected):
@@ -19,10 +27,8 @@ def refine(folder, rings, bodies, protected):
         basin = bodies[hits[0]]
         if not isinstance(basin, Polygon) or not basin.is_valid or not old.intersection(basin).area:
             continue
-        # Test the simplified outline on the final coordinate grid.
-        new = set_precision(basin.simplify(.00006), .00001)
-        if (not isinstance(new, Polygon) or new.is_empty
-                or len(new.interiors)!=len(basin.interiors)):
+        new = outline(basin)
+        if new is None:
             continue
         area = old.union(new)
         # Preserve adjacent lakes, existing islands and points of contact
@@ -46,9 +52,73 @@ def refine(folder, rings, bodies, protected):
             yield i,new
 
 
-def sources(folder, anchors, cached):
-    # Follow only named basins across seams. The label can be on the
-    # seam itself, so require a strict interior point only after joining.
+def radar_outline(basin):
+    # The vectorised radar mask retains steps from its one-arcsecond
+    # grid. Average locally around the closed ring, bounding the movement
+    # by one cell even after rounding and simplification.
+    cell = 1/3600
+
+    def bank(ring):
+        xy = np.asarray(ring.segmentize(cell).coords)[:-1]
+        for _ in range(3):
+            xy = (np.roll(xy,1,axis=0) + 2*xy + np.roll(xy,-1,axis=0))/4
+        return xy
+
+    shape = Polygon(bank(basin.exterior),[bank(r) for r in basin.interiors])
+    if not shape.is_valid:
+        return
+    new = outline(shape)
+    if new is not None and new.boundary.hausdorff_distance(basin.boundary)<=cell:
+        return new
+
+
+def unlisted(folder, rings, bodies, protected, roads):
+    """Check isolated basins outside a lake register against radar and satellite water."""
+    chart = STRtree(rings)
+    register = STRtree(bodies)
+    occupied = STRtree(protected)
+    routes = STRtree(roads)
+    candidates = {}
+    for i,lake in enumerate(rings):
+        if (lake.is_valid and not lake.is_empty and not lake.interiors
+                and len(chart.query(lake,predicate='intersects'))==1
+                and not len(register.query(lake,predicate='intersects'))
+                and not len(occupied.query(lake,predicate='dwithin',distance=.0002))):
+            candidates[i] = lake
+
+    radar = STRtree(list(sources(folder,list(candidates.values()),False,overlap=True)))
+    for i,old in candidates.items():
+        hits = radar.query(old,predicate='intersects')
+        if len(hits)!=1:
+            continue
+        basin = radar.geometries[hits[0]]
+        # Without a name to match, require substantial overlap in both
+        # directions. A tiny corner of a neighbouring pond is ambiguous.
+        if old.intersection(basin).area<.25*max(old.area,basin.area):
+            continue
+        new = radar_outline(basin)
+        if new is None or len(chart.query(new,predicate='intersects'))!=1:
+            continue
+        if any(len(t.query(new,predicate='dwithin',distance=.0002))
+               for t in (register,occupied,routes)):
+            continue
+        area = old.union(new)
+        bounds,water = worldcover.coverage(folder,area)
+        if not bounds.buffer(1e-8).covers(area):
+            continue
+        observed = area.intersection(water)
+        if (new.intersection(observed).area<.75*max(new.area,observed.area)
+                or new.symmetric_difference(observed).area>=old.symmetric_difference(observed).area):
+            continue
+        if any(routes.geometries[k].intersects(observed) for k in routes.query(old,predicate='intersects')):
+            continue
+        yield i,new
+
+
+def sources(folder, anchors, cached, *, overlap=False):
+    # A polygon may straddle the seam. A label can sit on the seam
+    # itself, so require a strict interior point only after joining.
+    match = 'intersects' if overlap else 'contains'
     sites = STRtree(anchors)
     pending = survey.radar_cells(anchors)
     tried = set()
@@ -62,7 +132,7 @@ def sources(folder, anchors, cached):
             for part in get_parts(survey.tile(folder,name,'BH080')):
                 if part.intersects(border):
                     edges.append(part)
-                elif len(sites.query(part,predicate='contains')):
+                elif len(sites.query(part,predicate=match)):
                     yield part
         # Keep the unlabelled pieces too. A long inlet can turn back
         # into a previously visited cell on the far side of a peninsula.
@@ -72,13 +142,13 @@ def sources(folder, anchors, cached):
         edges = []
         for part in pieces:
             if part.disjoint(limit):
-                if len(sites.query(part,predicate='contains')):
+                if len(sites.query(part,predicate=match)):
                     # Tile batches can change the first vertex of a closed
                     # ring, which changes the bends kept by simplify().
                     joined.append(part.normalize())
                 continue
             edges.append(part)
-            if len(sites.query(part,predicate='covers')):
+            if len(sites.query(part,predicate='intersects')):
                 # Sample both sides of the edge at survey precision.
                 cut = part.intersection(limit)
                 pending.update(survey.radar_cells([cut.buffer(1e-6)]))
