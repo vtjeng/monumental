@@ -69,7 +69,7 @@ def towns(path,folder):
     return check_positions(folder,selected)
 def roads(path):
     import shapefile
-    from shapely import LineString, MultiLineString
+    from shapely import LineString, MultiLineString, Polygon
     import coastal_roads
     import island_roads
     import survey
@@ -92,6 +92,11 @@ def roads(path):
     coast,home = edges('coast'),edges('india')
     island_roads.restore(Path(path).parent,lines,coast,home)
     coastal_roads.restore(Path(path).parent,lines,coast,home)
+    network = (out/'network.js').read_text()
+    lakes = json.loads(subprocess.check_output(['node'],input=(network+'\nconsole.log(JSON.stringify(lakePath))').encode()))
+    basins = [Polygon([(x/1000,y/1000) for x,y in ring]).buffer(0)
+              for ring in survey.plate_paths(lakes) if len(ring)>=3]
+    coastal_roads.reservoir_roads(Path(path).parent,lines,basins)
     for rank,line in zip(connected_ranks(lines,ranks),lines):
         yield [rank,[v for point in line.coords for v in point]]
 

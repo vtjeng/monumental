@@ -215,9 +215,10 @@ def restore_junctions(folder, lines, gaps, ways):
                 paths = STRtree(lines)
 
 
-def arterial_query(zone):
+def arterial_query(zone, *, local=False):
     x,y,u,v = zone.bounds
-    return f'way["highway"~"^(motorway|trunk|primary)$"]({y:.2f},{x:.2f},{v:.2f},{u:.2f});'
+    kinds = "motorway|trunk|primary" + ("|secondary|tertiary" if local else "")
+    return f'way["highway"~"^({kinds})$"]({y:.2f},{x:.2f},{v:.2f},{u:.2f});'
 
 
 def inland_gaps(folder, paths, ways):
@@ -267,11 +268,11 @@ def apply_edits(lines, edits, paths, *, precision=4):
                 paths = STRtree(lines)
 
 
-def highways(folder, gaps, *, key='ref'):
+def highways(folder, gaps, *, key='ref', local=False):
     # Include the approaches and batch overlapping windows together.
     # Each response can include complete ways from adjacent windows.
     areas = union_all([p.envelope.buffer(.12).envelope for p in gaps])
-    clauses = sorted(arterial_query(zone) for zone in get_parts(areas))
+    clauses = sorted(arterial_query(zone,local=local) for zone in get_parts(areas))
     ways = {}
     for j in range(0,len(clauses),10):
         query = '('+''.join(clauses[j:j+10])+');'
@@ -282,6 +283,75 @@ def highways(folder, gaps, *, key='ref'):
     network = STRtree([r for parts in roads.values() for r in get_parts(line_merge(MultiLineString(parts)))])
     decks = STRtree([d for parts in bridges.values() for d in parts])
     return network,decks
+
+
+def reservoir_approach(folder, old, route, lake, decks):
+    # A long submerged approach can predate a reservoir. Require the
+    # replacement to meet the drawing and continue along the same valley.
+    ties = sorted((old.project(p),route.project(p)) for p in get_parts(old.intersection(route))
+                  if isinstance(p,Point))
+    for a,b in ties:
+        if a+.04>old.length or b+.04>route.length or not .8*a<b<1.5*a:
+            continue
+        approach = substring(old,a,a+.04)
+        if (not substring(old,a,old.length).disjoint(lake)
+                or not substring(route,b,b+.06).buffer(.01).covers(approach)):
+            continue
+        before = substring(old,0,a)
+        new = substring(route,0,b).simplify(.00015)
+        if before.hausdorff_distance(new)>.3*a or len(decks.query(before,predicate='dwithin',distance=.0005)):
+            continue
+        # Both surveys must show extensive flooding on the old road
+        # and a completely dry alternative, including its new endpoint.
+        area = before.union(new)
+        tiles = survey.radar_tiles(folder,[area],False)
+        bounds,radar = water_edges.masks(folder,tuple(tiles))
+        if not bounds.covers(area) or radar.intersects(new) or before.intersection(radar).length<.3*a:
+            continue
+        bounds,wet = worldcover.coverage(folder,area)
+        if (bounds.buffer(1e-8).covers(area) and new.disjoint(wet)
+                and before.intersection(radar.intersection(wet)).length>.3*a):
+            return 0,a,new
+
+
+def reservoir_roads(folder, lines, lakes):
+    paths = STRtree(lines)
+    for lake in lakes:
+        for i in sorted(paths.query(lake,predicate='intersects')):
+            line = lines[i]
+            if line.is_closed or not line.is_simple or line.intersection(lake).length<.01:
+                continue
+            for old in (line,line.reverse()):
+                tip = Point(old.coords[0])
+                if tip.distance(lake)>.03 or len(paths.query(tip,predicate='dwithin',distance=.001))>1:
+                    continue
+                network,decks = highways(folder,[lake],key='highway',local=True)
+                options = []
+                for j in sorted(network.query(tip,predicate='dwithin',distance=.03)):
+                    route = network.geometries[j]
+                    if not route.is_simple or route.is_closed:
+                        continue
+                    if route.project(tip)>route.length/2:
+                        route = route.reverse()
+                    start = Point(route.coords[0])
+                    # An apparent endpoint at the survey limit is no
+                    # destination. Look for a fork near the former end.
+                    arms = network.geometries[network.query(start,predicate='intersects')]
+                    if start.distance(tip)>.03 or sum(arm.touches(start) for arm in arms)<3:
+                        continue
+                    change = reservoir_approach(folder,old,route,lake,decks)
+                    if change:
+                        options.append(change)
+                if len(options)==1:
+                    revised = transport.revise(old,options,paths,i)
+                    if revised:
+                        coords = [(round(x,4),round(y,4)) for x,y in revised.coords]
+                        result = LineString(coords if old is line else coords[::-1])
+                        if not result.is_simple:
+                            continue
+                        lines[i] = result
+                        paths = STRtree(lines)
+                        break
 
 
 def bank_gaps(folder, lines, water):

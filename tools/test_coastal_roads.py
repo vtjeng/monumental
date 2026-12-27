@@ -27,6 +27,36 @@ class BridgeCrossings(unittest.TestCase):
             if coastal_roads.confirmed(substring(self.old,a,b),new,deck,bounds or self.bounds,water or self.water):
                 return change
 
+    def test_replace_a_flooded_dead_end_only_along_a_continuing_road(self):
+        # An isolated spur runs into a reservoir. A newer road leaves
+        # a nearby fork, passes the lake and follows the same dry valley.
+        old = LineString([(0,0),(.3,0)])
+        lake = box(.01,-.03,.14,.03)
+        bypass = LineString([(0,.01),(.012,.04),(.14,.04),(.16,0),(.22,-.001)])
+        fork = [LineString([(0,.01),(.001,.012)]),LineString([(0,.01),(-.001,.012)])]
+        bounds = box(-1,-1,1,1)
+        def draw(highway=bypass,arms=fork,wet=lake,others=(),coverage=bounds):
+            lines = [old,*others]
+            with patch('coastal_roads.highways',return_value=(STRtree([highway,*arms]),STRtree([]))), \
+                 patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(bounds,lake)), \
+                 patch('worldcover.coverage',return_value=(coverage,wet)):
+                coastal_roads.reservoir_roads(None,lines,[lake])
+            return lines[0]
+        for road in [bypass,bypass.reverse()]:
+            result = draw(road)
+            self.assertTrue(result.disjoint(lake))
+            self.assertEqual(result.coords[0],bypass.coords[0])
+            self.assertEqual(result.coords[-1],old.coords[-1])
+        self.assertEqual(draw(arms=[]),old)
+        self.assertEqual(draw(wet=box(.04,-.04,.13,.05)),old)
+        self.assertEqual(draw(wet=box(.2,.1,.3,.2)),old)
+        self.assertEqual(draw(coverage=box(-.1,-.1,.1,.1)),old)
+        self.assertEqual(draw(others=[LineString([(.08,0),(.08,-.1)])]),old)
+        self.assertEqual(draw(others=[LineString([(0,0),(-.2,0)])]),old)
+        # A road that merely crosses the approach is unrelated.
+        self.assertEqual(draw(LineString([*bypass.coords[:-1],(.16,-.12)])),old)
+
     def test_follow_a_highway_around_the_same_bank(self):
         # Both approaches meet the finer road. Its shallow bend clears
         # a bank that the straight national road crosses for 200 m.
