@@ -50,6 +50,7 @@ function passClearance(lines){
   return start
  }
 }
+const clearRoads=passClearance(geography.roads);
 const clearPasses=passClearance([...geography.roads,...geography.rivers]);
 function planLandscape(){
  const clearBanks=passClearance([...geography.shores,...geography.lakes]);
@@ -122,7 +123,7 @@ function planNames(order,small){
   // Bound both axes so narrow pagodas and broad halls share a scale.
   const [,,sw,sh]=s.drawing;
   const art=Math.round(Math.min(small?55:82,(small?64:90)*sw/sh));
-  const {bw,bh,cw,ch}=dimensions(s,size,art);
+  const {bw,bh,cw,ch,height}=dimensions(s,size,art);
   const rx=bw/2+3,ry=bh/2+3;
   const building=box(s.lon,s.lat,rx,ry);
   const initial=buildingSize(1);
@@ -148,7 +149,10 @@ function planNames(order,small){
    }
    if(!choice||score<choice.score)choice={b,label,side,score}
   }
-  pins.push({s,size,art,bw,bh,cw,ch,start,label:choice.label,side:choice.side});
+  // Measure the zoom where even the full drawing clears the road.
+  // Below 1,000 px/degree the sheet is too small to show crossings.
+  const roadClearance=clearRoads(s.lon,s.lat,art/2,art/2,height/2,height/2,1000,Infinity);
+  pins.push({s,size,art,bw,bh,cw,ch,start,roadClearance,label:choice.label,side:choice.side});
   layout.reserve(building,start);
   layout.reserve(choice.b,choice.label)
  }

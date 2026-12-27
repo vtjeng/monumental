@@ -79,10 +79,10 @@ function dimensions(site,size,art){
  const height=art*site.drawing[3]/site.drawing[2];
  return {tall,wide,height,bw:art+8,bh:Math.ceil(height+8),cw:Math.ceil(wide+8),ch:Math.ceil(tall+9)}
 }
-// Reserve a strip of paper under the stamp. Trace the outside of the
-// painted rows so a road cannot show between columns or through a gate.
-function stampOutline({data,width,height}){
- const outline=new Path2D(),left=[],right=[];
+// Preserve the timberwork even where the paint has small gaps.
+function stampOutline({data,width,height},building){
+ const outline=new Path2D(),left=[],right=[],rows=[];
+ let minX=width,maxX=0;
  // Follow the convex hull from the finial to the eaves. A road grazing
  // a stepped roof would otherwise leave a sliver of ink in each recess.
  function extend(side,x,y,sign){
@@ -99,19 +99,45 @@ function stampOutline({data,width,height}){
   while(a<width&&data[(row+a)*4+3]<8)a++;
   if(a===width)continue;
   while(b>a&&data[(row+b)*4+3]<8)b--;
+  if(building){
+   minX=Math.min(minX,a);maxX=Math.max(maxX,b+1);
+   rows.push({y,a,b:b+1,left:minX,right:maxX})
+  }
   extend(left,a,y,-1);
   extend(right,b+1,y,1)
  }
  for(const [x,y] of left.concat(right.reverse()))outline.lineTo((x-width/2)/3,(y-height/2)/3);
  outline.closePath();
- return outline
+ if(!building)return {outline};
+ // Let a crossing reach a lower roof beside a tall spire. Trace each
+ // side towards its widest point from both ends, bridging the narrow
+ // recesses under the eaves so no road shows through timberwork.
+ const edge=new Path2D();
+ minX=width;maxX=0;
+ for(let i=rows.length-1;i>=0;i--){
+  const row=rows[i];
+  minX=Math.min(minX,row.a);maxX=Math.max(maxX,row.b);
+  row.left=Math.max(minX,row.left);
+  row.right=Math.min(maxX,row.right);
+  edge.lineTo((row.left-width/2)/3,(row.y-height/2)/3)
+ }
+ for(const {right,y} of rows)edge.lineTo((right-width/2)/3,(y-height/2)/3);
+ edge.closePath();
+ return {outline,edge}
 }
+// [left, top, width, height] in pixels relative to each source drawing.
+// Inset from the painted posts. Open gates extend below the drawing
+// to admit the road, while Nanzen-ji has a solid sill.
+const gateways={
+ 'nanzen-ji':[[56,115,8,12],[82,115,12,12],[111,115,7,12]],
+ 'to-ji':[[198,203,10,32]]
+};
 function stamp(site,size,art){
  const key=[size,art].join('/');
  if(site.impression?.key===key)return site.impression;
  const {tall,wide,height,bw,bh,cw,ch}=dimensions(site,size,art);
  const rand=brush(site.num);
- function print(w,h,draw){
+ function print(w,h,draw,building=false){
   const pen=surface(w*3,h*3);
   pen.scale(3,3);pen.translate(w/2,h/2);
   draw(pen);
@@ -120,9 +146,15 @@ function stamp(site,size,art){
   for(let i=3;i<d.length;i+=4)if(d[i])d[i]*=.78+.22*rand();
   pen.putImageData(image,0,0);
   Object.assign(pen.canvas.style,{width:w+'px',height:h+'px'});
-  return {canvas:pen.canvas,outline:stampOutline(image)}
+  return {canvas:pen.canvas,...stampOutline(image,building)}
  }
- const building=print(bw,bh,pen=>pen.drawImage(portraits,...site.drawing,-art/2,-height/2,art,height));
+ const building=print(bw,bh,pen=>pen.drawImage(portraits,...site.drawing,-art/2,-height/2,art,height),true);
+ const spans=gateways[site.slug];
+ if(spans){
+  const mask=building.mask=new Path2D(),unit=art/site.drawing[2];
+  mask.rect(-bw,-bh,bw*2,bh*2);
+  for(const [x,y,w,h] of spans)mask.rect(x*unit-art/2,y*unit-height/2,w*unit,h*unit)
+ }
  const label=print(cw,ch,pen=>{
   pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
   oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));

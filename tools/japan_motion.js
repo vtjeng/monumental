@@ -92,6 +92,38 @@ async()=>{
   paint()
  }
  checkRoof();
+ // At Nanzen-ji the bend passes behind the Sanmon at district scale.
+ // Check the centre bay in the original drawing, independent of the
+ // masking path. The road must be visible there, never on the posts.
+ function checkGate(){
+  const temple=sites.find(s=>s.slug==='nanzen-ji'),previous=focusSite;
+  focusSite=temple;
+  planSheet();
+  const pin=plan.pins[0],ratio=mapInk.canvas.width/w;
+  let through=false;
+  for(const scale of [4000,5000,6200,7400,8200,9600]){
+   camera={lon:temple.lon,lat:temple.lat,scale};
+   paint();
+   const growth=nameScale(scale);
+   const unit=ratio*growth*inscription(scale/growth,pin).size*pin.art/temple.drawing[2];
+   const x=w*ratio/2,y=h*ratio/2;
+   // Bay centre (88,121) and flanking posts in a 246 by 138 drawing.
+   function roadAt(dx){
+    const pixels=mapInk.getImageData(Math.round(x+dx*unit)-1,Math.round(y+52*unit)-1,2,2).data;
+    for(let i=0;i<pixels.length;i+=4){
+     if(pixels[i+3]>130&&pixels[i]>180&&pixels[i+2]<165)return true
+    }
+    return false
+   }
+   through ||= roadAt(-35);
+   if(roadAt(-50)||roadAt(-21))throw Error('Road on a gatepost at '+scale)
+  }
+  if(!through)throw Error('Road missing through the gate at Nanzen-ji');
+  focusSite=previous;
+  camera=origin;
+  paint()
+ }
+ checkGate();
  // Track the river's rendered centre as Sanjūsangen-dō grows from
  // a dot. Undo camera magnification before comparing screen pixels.
  function checkWaterMotion(){

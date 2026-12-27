@@ -169,7 +169,7 @@ function drawRidges(k,pen){
   hill(x,y,size,height,seed,ridgeScale(k,clearance),pen)
  }
 }
-function landscape(){
+function landscape(stamps){
  const k=camera.scale;
  const land=pathOf(shores,1,true),water=pathOf(lakes,1,true);
  const detailInk=reveal(k,80,.6);
@@ -197,8 +197,9 @@ function landscape(){
  drawRidges(k,pen);
  drawVillages(k,pen);
  pen.globalAlpha=1;
- drawRoutes(k,detailInk,pen);
- pen.restore()
+ drawRoutes(k,detailInk,pen,stamps);
+ pen.restore();
+ for(const stamp of stamps)reservePaper(stamp)
 }
 function drawVillages(k,pen){
  if(k<=550)return;
@@ -240,7 +241,7 @@ function routePaths(groups,k){
  if(solid.length)paths.unshift({path:pathOf(solid,0,false,groups===drainage),alpha:1});
  return paths
 }
-function drawRoutes(k,detailInk,pen){
+function drawRoutes(k,detailInk,pen,stamps){
  function trace(paths,colour,width,weight=1){
   if(!weight)return;
   for(const {path,alpha} of paths){
@@ -260,6 +261,11 @@ function drawRoutes(k,detailInk,pen){
   pen.setLineDash([3,8,6,9,1,5]);
   trace(streams,'#32495f94',.6,reveal(k,1100));pen.setLineDash([])
  }
+ // Clear terrain and water beneath a crossing before laying the road
+ // over them. The road can then show through open bays in the gate.
+ for(const stamp of stamps){
+  if(stamp.crossing)reservePaper(stamp,true)
+ }
  const ways=routePaths(highways,k);
  const width=roadWidth(k);
  trace(ways,'#c181391f',width*1.8);
@@ -270,27 +276,41 @@ function drawRoutes(k,detailInk,pen){
 }
 const dotOutline=new Path2D();
 dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
-// Keep a fine rim around an oval so the road reads as a continuous
-// stroke behind the name. Only a roof needs the wider, soft margin.
-const buildingMargin=5,cartoucheMargin=1.25;
-function reservePaper(outline,x,y,scale,opacity,pad=3,building=false){
+// A grazing road keeps the soft edge that hides slivers above roofs.
+// A crossing gets the same narrow strip of paper as a cartouche.
+const rim=1.25,buildingMargin=5;
+function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask},beforeRoads=false){
  const pen=mapInk;
  pen.save();pen.translate(x,y);pen.scale(scale,scale);
  pen.globalCompositeOperation='destination-out';
- pen.globalAlpha=smooth(opacity/.14);
- pen.strokeStyle='#000';pen.lineWidth=2*pad/scale;
- pen.fill(outline);pen.stroke(outline);
- if(building&&pad===buildingMargin){
-  const ink=pen.globalAlpha;
-  for(let gap=1;gap<buildingMargin;gap++){
-   pen.globalAlpha=ink*(1-gap/buildingMargin);
-   pen.lineWidth=2*(pad+gap)/scale;
-   pen.stroke(outline)
+ const ink=smooth(opacity/.14);
+ pen.strokeStyle='#000';
+ if(crossing&&!beforeRoads){
+  pen.save();
+  if(mask)pen.clip(mask,'evenodd');
+  pen.globalAlpha=ink;
+  pen.lineWidth=2*rim/scale;
+  pen.fill(edge);pen.stroke(edge);pen.restore()
+ }
+ const strength=beforeRoads?crossing:1-crossing;
+ if(strength){
+  // Keep water out of open gateways throughout the handover.
+  pen.globalAlpha=beforeRoads?ink:ink*strength;
+  pen.fill(outline);
+  pen.globalAlpha=ink*strength;
+  pen.lineWidth=2*pad/scale;
+  pen.stroke(outline);
+  if(building&&pad===buildingMargin){
+   for(let gap=1;gap<buildingMargin;gap++){
+    pen.globalAlpha=ink*strength*(1-gap/buildingMargin);
+    pen.lineWidth=2*(pad+gap)/scale;
+    pen.stroke(outline)
+   }
   }
  }
  pen.restore();
  // Keep the wash and the shoreline out of the fine timberwork too.
- if(!building)return;
+ if(!building||beforeRoads)return;
  c.save();c.translate(x,y);c.scale(scale,scale);
  c.globalAlpha=opacity;
  c.fillStyle=c.strokeStyle='#fff9ea';c.lineWidth=8/scale;
@@ -320,7 +340,7 @@ function planSheet(){
 }
 function markSites(controls){
  markers=[];
- const shown=new Set(),points=[];
+ const shown=new Set(),points=[],stamps=[];
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
@@ -336,21 +356,27 @@ function markSites(controls){
   const opacity=ink*full,point=ink*(1-full);
   const el=s.button;
   let offset=0;
-  if(point)reservePaper(dotOutline,x,y,1,point);
+  if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
   if(opacity){
    const {building,label}=stamp(s,size,art);
    // The button and its lettering follow the map scale. Only the
    // drawing grows from a miniature as new space opens around it.
    building.canvas.style.width=bw*factor+'px';
    building.canvas.style.height=bh*factor+'px';
-   reservePaper(building.outline,x,y,growth*factor,opacity,s.slug==='megane-bridge'?2:buildingMargin,true);
+   const bridge=s.slug==='megane-bridge';
+   // At district scale let through roads meet the drawing. Fade the
+   // wider margin back in over the outer 30% as a road clears the roof.
+   const distance=z/(factor*pin.roadClearance);
+   const crossing=bridge?0:reveal(scale,1500,.55)*smooth((1-distance)/.3);
+   stamps.push({outline:building.outline,edge:building.edge,mask:building.mask,x,y,scale:growth*factor,opacity,
+    building:true,pad:bridge?2:buildingMargin,crossing});
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const visible=caption*edgeInk(X,y,cw/2*growth,ch/2*growth,controls);
    if(visible){
     offset=side*cw/2*growth;
-    reservePaper(label.outline,X,y,growth,opacity*visible,cartoucheMargin);
+    stamps.push({outline:label.outline,x:X,y,scale:growth,opacity:opacity*visible,pad:rim});
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
@@ -361,6 +387,7 @@ function markSites(controls){
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
+ landscape(stamps);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
  c.save();
  for(const {s,x,y,point} of points){
@@ -395,7 +422,7 @@ function paint(){
   const box=ctrl.getBoundingClientRect();
   used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
  }
- planSheet();landscape();markSites(used);
+ planSheet();markSites(used);
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }
