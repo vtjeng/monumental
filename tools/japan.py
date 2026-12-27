@@ -21,6 +21,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, nearest_points
 
+import directed_forks
 import japan_rivers
 import river_order
 import survey
@@ -201,7 +202,9 @@ def anchor_mouths(data):
     lakes = grid('lakes')
     survey.complete_outlets(shores, lakes, rivers, set(), coast_tolerance=0)
     routes = STRtree([LineString(zip(line[::2], line[1::2])) for line in data['roads']])
-    japan_rivers.restore(shores, lakes, rivers, routes, japan_rivers.surveys(root))
+    lookup = japan_rivers.surveys(root)
+    japan_rivers.restore(shores, lakes, rivers, routes, lookup)
+    directed_forks.restore(shores, lakes, rivers, routes, lookup)
     for key, paths in [('shores', shores), ('rivers', rivers)]:
         data[key] = [[v / 100000 for xy in line for v in xy] for line in paths]
 
