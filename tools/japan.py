@@ -24,6 +24,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, nearest_points
 
 import river_order
+import survey
 
 root = Path(sys.argv[1])
 
@@ -202,6 +203,18 @@ def road_scale(code, length):
     return round(55 + 310 / (length + .07))
 
 
+def anchor_mouths(data):
+    # On the district map even a single grid step can leave a gap.
+    # Share an actual vertex before choosing the main stem and its scale.
+    def grid(key):
+        return [list(map(survey.vertex, zip(line[::2], line[1::2]))) for line in data[key]]
+
+    shores, rivers = grid('shores'), grid('rivers')
+    survey.complete_outlets(shores, grid('lakes'), rivers, set(), coast_tolerance=0)
+    for key, paths in [('shores', shores), ('rivers', rivers)]:
+        data[key] = [[v / 100000 for xy in line for v in xy] for line in paths]
+
+
 def river_scales(data):
     # Use the same rounded paths the map draws. A lake as well as the
     # coast can receive a channel. File direction does not indicate flow.
@@ -301,6 +314,7 @@ data['lakes'].append(chikubu())
 data['rivers'].append(nagasaki_river(coast))
 nagasaki_bay(data['shores'])
 draw_water(data)
+anchor_mouths(data)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(

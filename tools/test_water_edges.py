@@ -316,6 +316,20 @@ class WaterEdges(unittest.TestCase):
             if expected==0:
                 self.assertIn(reach[0],shore)
 
+    def test_exact_shore_contact_on_a_close_scale_map(self):
+        # A one-grid-step gap is invisible on the regional sheet but
+        # opens at close zoom. A parallel reach is just as close.
+        shore = list(box(0,0,10000,10000).exterior.coords)
+        stream = [(2000,6000),(2000,1)]
+        parallel = [(1,2000),(1,3000)]
+        pins = set()
+        survey.complete_outlets([shore],[],[stream,parallel],pins)
+        self.assertFalse(pins)
+        survey.complete_outlets([shore],[],[stream,parallel],pins,coast_tolerance=0)
+        self.assertEqual(pins,{(2000,0)})
+        self.assertIn(stream[-1],shore)
+        self.assertEqual(parallel,[(1,2000),(1,3000)])
+
     def test_no_second_outlet_upstream_of_a_junction(self):
         shore = list(box(0,0,10000,10000).exterior.coords)
         branch = [(100,5000),(7000,5000)]

@@ -679,7 +679,7 @@ def extend_outlets(rings, reaches, approaches, revised, fixed):
         river[end] = pin(rings[i],crossing,fixed)
 
 
-def isolated(land, water, lines):
+def isolated(land, water, lines, *, coast_tolerance=.0002):
     """Find whole components with no visible outlet, in geographic degrees."""
     edges = STRtree([p.exterior for p in land.geometries])
     graph = connections(lines,.0002)
@@ -695,7 +695,7 @@ def isolated(land, water, lines):
                 line = lines.geometries[j]
                 for xy in (line.coords[0],line.coords[-1]):
                     tip = Point(xy)
-                    if (len(edges.query(tip,predicate='dwithin',distance=.0002)) or
+                    if (len(edges.query(tip,predicate='dwithin',distance=coast_tolerance)) or
                         len(water.query(tip,predicate='dwithin',distance=.0002)) or
                         not len(land.query(tip,predicate='within'))):
                         drains = True
@@ -704,13 +704,13 @@ def isolated(land, water, lines):
             yield component
 
 
-def complete_outlets(coasts, banks, rivers, fixed):
+def complete_outlets(coasts, banks, rivers, fixed, *, coast_tolerance=.0002):
     """Extend an isolated component only along a single clear approach to sea."""
     land = STRtree(list(map(polygon,coasts)))
     edges = STRtree([p.exterior for p in land.geometries])
     water = STRtree(list(map(polygon,banks)))
     lines = STRtree([LineString([(x/1e5,y/1e5) for x,y in line]) for line in rivers])
-    for component in isolated(land,water,lines):
+    for component in isolated(land,water,lines,coast_tolerance=coast_tolerance):
         possible = []
         for j in component:
             line = rivers[j]
