@@ -86,11 +86,15 @@ function enlarge(p,image){
   const hash='#plate-'+p.rank;
   const previousHash=typeof monumentHash==='function'?monumentHash(sites[p.rank-1]):'';
   if(location.hash!==hash)history.pushState({photo:true},'',hash);
-  dialog.addEventListener('close',()=>{
-   if(location.hash!==hash||dialog.open)return;
+  // Forward can reopen the viewer before Back's queued close arrives.
+  // Keep the current handler until the viewer has actually closed.
+  dialog.onclose=()=>{
+   if(dialog.open)return;
+   dialog.onclose=null;
+   if(location.hash!==hash)return;
    if(history.state?.photo)history.back();
    else history.replaceState(null,'',location.pathname+location.search+previousHash)
-  },{once:true})
+  }
  }
 }
 function addPlate(container,site,options){

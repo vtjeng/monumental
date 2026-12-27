@@ -706,6 +706,19 @@ def check_buildings(p):
     p.go_back()
     p.wait_for_selector('#complex',state='hidden')
     assert p.evaluate(position)==before
+    # A quick Back then Forward can reopen the site photo before the
+    # previous close event arrives. Replay that ordering in one turn.
+    reader_url=p.url
+    p.locator('#entry .plate[data-state=ready]').click()
+    p.wait_for_selector('#print[open]')
+    p.evaluate("""()=>new Promise(resolve=>{
+        $('#print').addEventListener('close',()=>resolve(true),{once:true});
+        openFragment()
+    })""")
+    assert p.locator('#print').is_visible()
+    p.keyboard.press('Escape')
+    p.wait_for_url(reader_url)
+    assert p.locator('#print').is_hidden()
     p.locator('#back').click()
     p.wait_for_selector('#index')
 
