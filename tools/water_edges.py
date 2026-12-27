@@ -67,7 +67,10 @@ def bank_bends(ring):
             yield b
 
 
-def bank_patch(body, source, zone):
+MAX_BANK_OFFSET = .01
+
+
+def bank_patch(body, source, zone, taper_limit):
     """Trace both banks together, or one edge of a lake. Reject forks."""
     shore = body.exterior
     old = spans(shore,zone)
@@ -85,7 +88,7 @@ def bank_patch(body, source, zone):
             if dist(a,after.coords[-1])<dist(a,after.coords[0]):
                 after = after.reverse()
             gap = max(dist(a,after.coords[0]),dist(b,after.coords[-1]))
-            if gap>.006 or after.hausdorff_distance(before)>.01:
+            if gap>.006 or after.hausdorff_distance(before)>MAX_BANK_OFFSET:
                 break
             error += gap**2
             u,v = shore.project(Point(a)),shore.project(Point(b))
@@ -93,7 +96,7 @@ def bank_patch(body, source, zone):
                 v += shore.length
             if abs(v-u-before.length)>.00001 or min(before.length,after.length)<.005:
                 break
-            parts.append((u,v,transition(before,after)))
+            parts.append((u,v,transition(before,after,taper_limit)))
         if len(parts)==len(old):
             options.append((error,parts))
     for _,parts in sorted(options,key=lambda option:option[0]):
@@ -102,14 +105,14 @@ def bank_patch(body, source, zone):
             return coords
 
 
-def transition(before,after):
+def transition(before,after,taper_limit):
     # Fade the offset between surveys over the approaches. Never draw
     # the straight edge of a survey tile or a clipping window.
     start,end = before.coords[0],before.coords[-1]
     pts = [start]
     # Match the surveyed channel within the maximum search margin.
     # Long reaches can hug a road for kilometres, so retain finer bends.
-    taper = min(.02,after.length/5)
+    taper = min(taper_limit,after.length/5)
     trace = after.simplify(.00006 if after.length>.1 else .00015)
     for p in list(trace.segmentize(after.length/6).coords)[1:-1]:
         t = after.project(Point(p))/after.length
@@ -642,7 +645,7 @@ def dry_crossing(folder, gap):
     return not water.is_empty and coverage.covers(gap) and water.disjoint(gap)
 
 
-def confirm_banks(folder, body, gap, banks, pins, land, roads, streams):
+def confirm_banks(folder, body, gap, banks, pins, land, roads, streams, *, extended=False):
     """Use the national bank shape where satellite water supports the change."""
     bounds,water,channel,islands = surveyed_banks(banks,gap)
     if water.is_empty or water.intersects(gap):
@@ -650,7 +653,8 @@ def confirm_banks(folder, body, gap, banks, pins, land, roads, streams):
     best = None
     gain = 0
     observed = None
-    for _,ring,new in bank_options(body,gap,water,bounds,channel,islands,pins,land,roads):
+    for _,ring,new in bank_options(body,gap,water,bounds,channel,islands,pins,land,roads,
+                                   extended=extended):
         if observed is None:
             coverage,observed = worldcover.water(folder,gap)
             if observed.is_empty or observed.intersects(gap):
@@ -787,21 +791,26 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
             # different repairs to one bend. Compare them on the same
             # banks and prefer the largest gain in satellite agreement.
             gaps = [short[j] for j in paths.query(body,predicate='intersects')]
-            while gaps:
-                options = []
-                for gap in gaps:
-                    if gap.intersection(body).length<.0009:
-                        continue
-                    plan = confirm_banks(folder,body,gap,banks,pins,land,roads,streams)
-                    if plan:
-                        gain,ring,new = plan
-                        options.append((gain,gap,ring,new))
-                if not options:
-                    break
-                # A repair can resolve several crossings or expose a
-                # better fit nearby. Reassess the remaining candidates.
-                _,chosen,rings[i],body = max(options,key=lambda item:(item[0],item[1].wkb))
-                gaps.remove(chosen)
+            # Try local repairs first. A displaced meander can extend
+            # well beyond a short crossing, so follow unresolved bends
+            # to the edge of the survey window in a second pass.
+            for extended in (False,True):
+                while gaps:
+                    options = []
+                    for gap in gaps:
+                        if gap.intersection(body).length<.0009:
+                            continue
+                        plan = confirm_banks(folder,body,gap,banks,pins,land,roads,streams,
+                                             extended=extended)
+                        if plan:
+                            gain,ring,new = plan
+                            options.append((gain,gap,ring,new))
+                    if not options:
+                        break
+                    # A repair can resolve several crossings or expose a
+                    # better fit nearby. Reassess the remaining candidates.
+                    _,chosen,rings[i],body = max(options,key=lambda item:(item[0],item[1].wkb))
+                    gaps.remove(chosen)
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 
@@ -907,14 +916,17 @@ def better_banks(body, gap, water, bounds, channel, islands, pins, land, roads):
         return best[1:]
 
 
-def bank_options(body, gap, water, bounds, channel, islands, pins, land, roads):
+def bank_options(body, gap, water, bounds, channel, islands, pins, land, roads, *, extended=False):
     # Compare different lengths of approach. A good match at
     # the road can still displace a bend farther downstream.
-    for margin in range(4,21):
+    margins = range(21,40) if extended else range(4,21)
+    for margin in margins:
         zone = gap.buffer(margin/1000)
         if not bounds.contains(zone):
             continue
-        coords = bank_patch(body,channel,zone)
+        # On longer bends limit the blend to the maximum displacement
+        # allowed between the two banks, preserving the surveyed turn.
+        coords = bank_patch(body,channel,zone,MAX_BANK_OFFSET if extended else .02)
         if not coords:
             continue
         revised = list(map(sections.vertex,coords))

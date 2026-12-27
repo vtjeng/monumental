@@ -609,6 +609,28 @@ class WaterEdges(unittest.TestCase):
         for banks,water in [(river,old),(old,river),(river,Polygon()),(Polygon(),river)]:
             self.assertEqual(draw(banks,water),old)
 
+    def test_follow_a_displaced_reach_until_both_banks_rejoin(self):
+        # The road is only 650 m long, but the displaced channel runs
+        # for several kilometres. Both banks agree beyond the bends.
+        original = box(-.001,-.08,.001,.08)
+        centre = LineString([(0,-.08),(0,-.029),(.008,-.024),
+                             (.008,.024),(0,.029),(0,.08)])
+        river = centre.buffer(.001,cap_style='flat')
+        road = LineString([(0,-.003),(0,.003)])
+        extent = box(-.05,-.05,.05,.05)
+        def repair(coverage):
+            rings = [sections.grid(original.exterior)]
+            with patch('big_rivers.banks',return_value=STRtree([river])), \
+                 patch('worldcover.water',return_value=(coverage,river)):
+                water_edges.refine_banks(None,rings,{},[road],STRtree([]),set(),False)
+            return sections.polygon(rings[0])
+        new = repair(extent)
+        self.assertTrue(new.disjoint(road))
+        self.assertTrue(new.covers(centre))
+        self.assertTrue(new.symmetric_difference(original).within(extent))
+        # A short window cannot verify the joins at the ends.
+        self.assertEqual(repair(box(-.02,-.02,.02,.02)),original)
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.
