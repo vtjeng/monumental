@@ -121,16 +121,14 @@ function planNames(order,small){
   // A miniature must fit now, and its full size must fit by the time
   // the map has doubled. The drawing grows more slowly than the map.
   const start=Math.max(layout.clearFrom(miniature,5),initial*layout.clearFrom(building,5));
-  // Reserve the strip from the anchor to the far edge of the oval
-  // only once the inscription can follow the building.
+  // Reserve the full oval beside a growing building. Only the
+  // building is smaller when the inscription first appears.
+  const delay=1.20,first=start*delay,f=buildingSize(delay);
   const preferred=s.num%3===0?-1:1;
   let choice;
   for(const side of [preferred,-preferred]){
-   const b=box(s.lon,s.lat,(bw+cw)/2+3,Math.max(bh,ch)/2+3,side*cw/2);
-   // Give the building a head start. If the smaller oval fits then,
-   // its footprint on the ground only gets smaller from here.
-   const delay=1.20,first=start*delay,f=buildingSize(delay);
-   const early=box(s.lon,s.lat,b.rx*f,b.ry*f,b.dx*f);
+   const pair=k=>box(s.lon,s.lat,(bw*k+cw)/2+3,Math.max(bh*k,ch)/2+3,side*cw/2);
+   const b=pair(1),early=pair(f);
    const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
    let score=label;
    for(let z=Math.max(label,district);z<maxScale;z*=1.2){
@@ -139,7 +137,7 @@ function planNames(order,small){
    }
    if(!choice||score<choice.score)choice={b,label,side,score}
   }
-  pins.push({s,size,art,bw,cw,ch,start,label:choice.label,side:choice.side});
+  pins.push({s,size,art,bw,bh,cw,ch,start,label:choice.label,side:choice.side});
   layout.reserve(building,start);
   layout.reserve(choice.b,choice.label)
  }
@@ -176,7 +174,11 @@ function inscription(z,{start,dot,label}){
  const alpha=reveal(z,Math.min(start,dot));
  const full=dot<start?reveal(z,start,.26):1;
  const size=buildingSize(z/start);
- return {alpha,full,size,caption:reveal(z,label,.18)}
+ // Where two sites are very close, finish the fade by the last
+ // zoom step. Keep at least the eight per cent used by the zoom sweep.
+ const remaining=maxScale/nameScale(maxScale)/label-1;
+ const caption=reveal(z,label,Math.max(.08,Math.min(.18,remaining)));
+ return {alpha,full,size,caption}
 }
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
 // Beyond district scale, let the smaller buildings resolve without

@@ -127,6 +127,15 @@ async()=>{
      const r=s.button.firstChild.getBoundingClientRect();
      const [x,y]=project(s.lon,s.lat);
      if(Math.hypot(r.x-left+r.width/2-x,r.y-top+r.height/2-y)>.5)throw Error('Moved building '+s.name);
+     // Measure even a faint oval while its neighbouring drawing is
+     // still growing. Allow subpixel rounding of the CSS box.
+     const oval=s.button.children[1];
+     if(oval){
+      const rect=oval.getBoundingClientRect(),scale=nameScale(camera.scale);
+      const {cw,ch}=plan.pins.find(pin=>pin.s===s);
+      if(Math.abs(rect.width-cw*scale)>.1||Math.abs(rect.height-ch*scale)>.1)
+       throw Error('Cartouche changed size with building '+s.name)
+     }
      for(const image of s.button.children){
       if(s.button.style.opacity*(image.style.opacity||1)<.15)continue;
       const rect=image.getBoundingClientRect();
@@ -167,6 +176,8 @@ async()=>{
  // A building should grow steadily even as its cartouche arrives.
  // Test both screen size and size relative to the paper.
  for(const pin of plan.pins){
+  if(inscription(maxScale/nameScale(maxScale),pin).caption<1)
+   throw Error('Cartouche still fading at maximum zoom '+pin.s.name);
   let previous=0,ink=0,ground=Infinity;
   for(let k=base;k<maxScale;k*=1.025){
    const growth=nameScale(k);
@@ -196,7 +207,7 @@ async()=>{
    mark.symbol(id,'dot',alpha,0,0,22,1-full);
    const scale=growth*size;
    mark.symbol(id,'building',alpha,0,0,pin.bw*scale,full);
-   mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*scale,pin.ch*scale)
+   mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*growth,pin.ch*growth)
   }
   const g=reliefScale(k);
   for(const [i,r] of hills.entries()){

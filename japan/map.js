@@ -222,7 +222,7 @@ function markSites(controls){
  const growth=nameScale(scale);
  const z=scale/growth;
  for(const pin of plan.pins){
-  const {s,size,art,side,bw,cw,ch}=pin;
+  const {s,size,art,side,bw,bh,cw,ch}=pin;
   const [x,y]=project(s.lon,s.lat);
   if(!inside(x,y))continue;
   const {alpha,full,size:factor,caption}=inscription(z,pin);
@@ -230,27 +230,30 @@ function markSites(controls){
   // its growing roof nor the oval can turn it back into a dot.
   const ink=alpha*edgeInk(x,y,0,0,controls);
   if(ink<.01)continue;
-  const stampScale=growth*factor;
   const opacity=ink*full,point=ink*(1-full);
   const el=s.button;
   let offset=0;
   if(point)reservePaper(dotOutline,x,y,1,point);
   if(opacity){
    const {building,label}=stamp(s,size,art);
-   reservePaper(building.outline,x,y,stampScale,opacity);
+   // The button and its lettering follow the map scale. Only the
+   // drawing grows from a miniature as new space opens around it.
+   building.canvas.style.width=bw*factor+'px';
+   building.canvas.style.height=bh*factor+'px';
+   reservePaper(building.outline,x,y,growth*factor,opacity);
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});
-   const X=x+side*(bw+cw)/2*stampScale;
-   const visible=caption*edgeInk(X,y,cw/2*stampScale,ch/2*stampScale,controls);
+   const X=x+side*(bw*factor+cw)/2*growth;
+   const visible=caption*edgeInk(X,y,cw/2*growth,ch/2*growth,controls);
    if(visible){
-    offset=side*cw/2*stampScale;
-    reservePaper(label.outline,X,y,stampScale,opacity*visible);
+    offset=side*cw/2*growth;
+    reservePaper(label.outline,X,y,growth,opacity*visible);
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
    }else if(el.lastChild===label.canvas)label.canvas.remove()
   }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
-  el.style.transform='translate('+(x+offset)+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?stampScale:1)+')';
+  el.style.transform='translate('+(x+offset)+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
   el.style.opacity=opacity||point;
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
