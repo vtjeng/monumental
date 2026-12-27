@@ -270,9 +270,9 @@ function drawRoutes(k,detailInk,pen){
 }
 const dotOutline=new Path2D();
 dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
-// Soften the last four pixels of road or river as it passes under
-// the drawing. A hard cut can leave a hairline parallel to a roof.
-const stampMargin=5;
+// Keep a fine rim around an oval so the road reads as a continuous
+// stroke behind the name. Only a roof needs the wider, soft margin.
+const buildingMargin=5,cartoucheMargin=1.25;
 function reservePaper(outline,x,y,scale,opacity,pad=3,building=false){
  const pen=mapInk;
  pen.save();pen.translate(x,y);pen.scale(scale,scale);
@@ -280,10 +280,10 @@ function reservePaper(outline,x,y,scale,opacity,pad=3,building=false){
  pen.globalAlpha=smooth(opacity/.14);
  pen.strokeStyle='#000';pen.lineWidth=2*pad/scale;
  pen.fill(outline);pen.stroke(outline);
- if(pad===stampMargin){
+ if(building&&pad===buildingMargin){
   const ink=pen.globalAlpha;
-  for(let gap=1;gap<stampMargin;gap++){
-   pen.globalAlpha=ink*(1-gap/stampMargin);
+  for(let gap=1;gap<buildingMargin;gap++){
+   pen.globalAlpha=ink*(1-gap/buildingMargin);
    pen.lineWidth=2*(pad+gap)/scale;
    pen.stroke(outline)
   }
@@ -343,14 +343,14 @@ function markSites(controls){
    // drawing grows from a miniature as new space opens around it.
    building.canvas.style.width=bw*factor+'px';
    building.canvas.style.height=bh*factor+'px';
-   reservePaper(building.outline,x,y,growth*factor,opacity,s.slug==='megane-bridge'?2:stampMargin,true);
+   reservePaper(building.outline,x,y,growth*factor,opacity,s.slug==='megane-bridge'?2:buildingMargin,true);
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const visible=caption*edgeInk(X,y,cw/2*growth,ch/2*growth,controls);
    if(visible){
     offset=side*cw/2*growth;
-    reservePaper(label.outline,X,y,growth,opacity*visible,stampMargin);
+    reservePaper(label.outline,X,y,growth,opacity*visible,cartoucheMargin);
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
