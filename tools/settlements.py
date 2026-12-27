@@ -45,7 +45,8 @@ def nearby(folder, conflicts):
         if tags.get('place') not in kinds or 'abandoned:place' in tags:
             continue
         if tags.get('name'):
-            yield tags['name'],round(node['lon'],4),round(node['lat'],4),tags.get('alt_name','')
+            identity = (tags['wikidata'],tags.get('ref')) if tags.get('wikidata') else None
+            yield tags['name'],round(node['lon'],4),round(node['lat'],4),tags.get('alt_name',''),identity
 
 
 def compact_name(label):
@@ -64,11 +65,11 @@ def local_names(town, aliases, candidates):
     # An older spelling can link two records even when neither uses it
     # as the principal name. Match whole aliases, never fuzzy fragments.
     keys = {compact_name(n) for n in [name,*aliases.split(',')] if n.strip()}
-    for label,u,v,others in candidates:
+    for label,u,v,others,identity in candidates:
         if max(abs(u-x),abs(v-y))>=.08:
             continue
         if any(compact_name(n) in keys for n in [label,*others.split(';')]):
-            yield label,u,v
+            yield label,u,v,identity
 
 
 def local_spelling(name, label):
@@ -85,14 +86,21 @@ def local_spelling(name, label):
 
 def replacement(town, candidates, regional, *, require_both=False):
     name,x,y = town
-    local = {(u,v) for _,u,v in candidates}
-    names = {compact_name(name),*(compact_name(label) for label,_,_ in candidates)}
+    local = {(u,v) for _,u,v,_ in candidates}
+    names = {compact_name(name),*(compact_name(label) for label,_,_,_ in candidates)}
     official = {(u,v) for other,u,v in regional
                 if max(abs(u-x),abs(v-y))<.08 and compact_name(other) in names}
     if require_both and not (local and official):
         return
-    choices = local or official
     radius,agreement = .04,.009
+    choices = local or official
+    if len(local)>1 and official:
+        # Duplicate markers for one administrative area can be kilometres
+        # apart. Let the national survey distinguish them only if all the
+        # local records identify the same entity and agree on its code.
+        identities = {key for _,_,_,key in candidates}
+        if len(identities)==1 and None not in identities:
+            choices = {p for p in local if all(dist(p,q)<agreement for q in official)}
     if len(choices)==1:
         point, = choices
         if dist(point,(x,y))<radius and all(dist(point,p)<agreement for p in official):
@@ -129,7 +137,7 @@ def check_positions(folder, samples, national_places=None):
             point = replacement(town,local,regional,require_both=role==Role.SEAT)
             if point and water.dry(*point):
                 name = town[0]
-                labels = {label for label,u,v in local if (u,v)==point}
+                labels = {label for label,u,v,_ in local if (u,v)==point}
                 if len(labels)==1:
                     name = local_spelling(name,labels.pop())
                 result.append([name,*point])

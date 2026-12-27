@@ -240,6 +240,23 @@ class VillagePositions(unittest.TestCase):
         self.assertIsNone(find(.242,.241,.244,.23))
         self.assertIsNone(find(.27,.271,.272))
 
+    def test_resolve_duplicate_markers_only_with_identity_and_independent_position(self):
+        # Two local nodes identify the same village. Only one coincides
+        # with the surveyed seat. A name alone is insufficient.
+        town = ['Northbay',.2,.2]
+        target = ('North Bay',.21,.2,('Q1','district.1'))
+        other = ('North Bay',.26,.2,('Q1','district.1'))
+        official = [('Northbay',.2102,.2)]
+        def pick(second,regional=official):
+            return settlements.replacement(town,[target,second],regional,require_both=True)
+        self.assertEqual(pick(other),(.21,.2))
+        self.assertIsNone(pick(other,[]))
+        self.assertIsNone(pick((*other[:3],('Q2','district.1'))))
+        self.assertIsNone(pick((*other[:3],None)))
+        self.assertIsNone(pick((*other[:3],('Q1','district.2'))))
+        self.assertIsNone(pick(('North Bay',.211,.2,('Q1','district.1'))))
+        self.assertIsNone(pick(other,[*official,('North Bay',.26,.2)]))
+
     def test_check_national_survey_against_nearby_namesakes(self):
         source = ['North Bay',.2,.2]
         point = dict(tags={'name':'North Bay','place':'village'},lon=.22,lat=.2)

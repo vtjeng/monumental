@@ -304,6 +304,28 @@ class CoastalSections(unittest.TestCase):
         self.assertIn(neighbour,context([Point(.105,.105)]))
         self.assertFalse(context([]))
 
+    def test_moving_a_town_inland_keeps_the_surrounding_islands(self):
+        # The town moves across the ten-kilometre radius of the base
+        # map. The island's far shore remains isolated in both cases.
+        home = box(.09,.1,.113,.12)
+        neighbour = box(.12,.08,.14,.09)
+        mainland = box(-.2,0,0,.3)
+        shores = STRtree([home.exterior,neighbour.exterior])
+        empty = STRtree([])
+        for town in (Point(.114,.11),Point(.096,.11)):
+            surveys = survey.island_surveys(shores,empty,STRtree([town]),empty,empty,STRtree([mainland]))
+            self.assertIn(neighbour,[item.outline for item in surveys if item.nearby])
+
+    def test_small_island_detail_is_independent_of_the_town_marker(self):
+        # Both markers are well clear of the shoreline. Moving a town
+        # onto the island should not cost the surrounding beach its bends.
+        island = Point(0,0).buffer(.01)
+        empty = STRtree([])
+        def outline(point):
+            return survey.island_outline(island,None,STRtree([point]),empty,empty,empty,False)
+        self.assertIsNotNone(outline(Point(0,0)))
+        self.assertEqual(outline(Point(0,0)),outline(Point(.012,0)))
+
     def test_no_trade_between_roads(self):
         # The longer road would gain more than the short one loses.
         left = box(0,0,.4,1).exterior.reverse()

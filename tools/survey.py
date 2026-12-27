@@ -251,11 +251,15 @@ def island_outline(island, original, land, water, roads, tips, radar):
     # A road skirting a bay may need a few extra bends. Keep the rest
     # of the island at the ordinary tolerance and refine only near misses.
     near = []
-    # Use the same tolerance for radar islands as for radar arcs.
-    # Also retain detail on isolated islets and beside offshore towns.
+    # Give islets below the base map's area threshold the same detail
+    # whether a town falls just offshore or on the island itself.
     offshore = original is None and not dry and not required
-    fine = radar or offshore or any(not island.covers(p) for p in coastal)
-    errors = (.00042,.00015,0) if fine else (.0015,.0007,.0003,.00015,0)
+    if original is None and not required and island.area<.00055:
+        errors = (.0003,.00015,0)
+    elif radar or offshore or any(not island.covers(p) for p in coastal):
+        errors = (.00042,.00015,0)
+    else:
+        errors = (.0015,.0007,.0003,.00015,0)
     for error in errors:
         if near:
             zone = union_all(near).buffer(.003)
@@ -350,10 +354,26 @@ def island_surveys(shores, secondary, land, roads, drawing, mapped):
     for point in land.geometries:
         if len(mapped.query(point,predicate='dwithin',distance=.01)):
             continue
-        if not len(shores.query(point,predicate='dwithin',distance=.01)):
+        nearby = shores.query(point,predicate='dwithin',distance=.01)
+        if not len(nearby):
             continue
+        # Use the extent of a small unmapped island. Moving a settlement
+        # inland should not erase the surrounding group when its far
+        # shore still lies in a blank part of the map.
+        focus = point
+        for j in nearby:
+            line = shores.geometries[j]
+            if not line.is_ring:
+                continue
+            island = Polygon(line)
+            if island.covers(point) and not len(mapped.query(island,predicate='dwithin',distance=.01)):
+                focus = line
+                break
         isolated = not len(mapped.query(point,predicate='dwithin',distance=.1))
-        for j in shores.query(point,predicate='dwithin',distance=.1 if isolated else .01):
+        if not isolated and focus is not point:
+            isolated = any(not len(mapped.query(Point(xy),predicate='dwithin',distance=.1))
+                           for xy in focus.coords)
+        for j in shores.query(focus,predicate='dwithin',distance=.1 if isolated else .01):
             line = shores.geometries[j]
             if line.is_ring and Polygon(line).area>=(.00001 if isolated else .00004):
                 context.add(j)
