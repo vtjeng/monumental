@@ -398,12 +398,14 @@ for keys,files,tol,limit in [
         # Join short river approaches first. A dry headland must
         # preserve the complete course, including this last segment.
         junctions.update(river_gaps.plate_mouths(streams_drawn,group['coast'],lines(group),STRtree(coastlines)))
+        cached = '--cached-alternatives' in sys.argv
+        waterways = [LineString(degrees(r)) for r in streams_drawn if len(r)>1]
+        water_edges.plate_lakes(root,result['lakePath'],routes,[*waterways,*sites,*labels],cached)
         barriers = [*routes,*(Polygon(degrees(r)) for r in result['lakePath'])]
         junctions.update(river_gaps.retrace_mouths(root,streams_drawn,group['coast'],group['india'],
                                                    lines(group),STRtree(barriers)))
         marine = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind in ('reef','anchorage','bay')]
         shore_barriers = [*barriers,*marine,*(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
-        cached = '--cached-alternatives' in sys.argv
         forts = [(name,x,y) for name,x,y,kind,*_ in data['places'] if kind=='fort']
         deferred = inlets.dry_headlands(root,group,sites,shore_barriers,cached,borders,forts=forts)
         junctions.update(state_edges.shared_coast(root,group,borders,deferred,shore_barriers,cached))

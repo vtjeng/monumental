@@ -46,6 +46,65 @@ def lake_outlines(rings):
             yield ring
 
 
+def lake_bank(folder, lake, routes, protected, cached):
+    """Restore dry land beside a route without moving unrelated shores."""
+    if not lake.is_valid or lake.interiors:
+        return
+    gaps = [p for i in routes.query(lake,predicate='intersects')
+            for p in spans(routes.geometries[i],lake) if p.length>.009]
+    if not gaps:
+        return
+    names = survey.radar_tiles(folder,[lake],cached)
+    bounds,water = masks(folder,tuple(names))
+    if not bounds.contains_properly(lake):
+        return
+    # Follow one continuous bank. A dry hole enclosed by water can
+    # be an island, and a cut across the lake can sever an inlet.
+    parts = [p for p in get_parts(water) if p.intersection(lake).area>.5*lake.area]
+    if len(parts)!=1:
+        return
+    shore = Polygon(parts[0].exterior).simplify(.0003)
+    cuts = []
+    for cut in get_parts(lake.difference(shore)):
+        if (cut.interiors or not cut.intersects(lake.exterior)
+                or len(protected.query(cut,predicate='intersects'))):
+            continue
+        crossings = [p.intersection(cut) for p in gaps if p.intersects(cut)]
+        if not any(p.length>.009 for p in crossings):
+            continue
+        coverage,observed = worldcover.coverage(folder,cut)
+        if (coverage.buffer(1e-8).covers(cut) and observed.intersection(cut).area<.1*cut.area
+                and all(p.disjoint(observed) and p.disjoint(water) for p in crossings)):
+            cuts.append(cut)
+    if cuts:
+        revised = lake.difference(union_all(cuts))
+        if isinstance(revised,Polygon) and not revised.interiors:
+            return revised
+
+
+def plate_lakes(folder, rings, routes, barriers, cached):
+    def polygon(ring):
+        return Polygon([(round(x*10)/10000,round(y*10)/10000) for x,y in ring])
+    lakes = list(map(polygon,rings))
+    network = STRtree(routes)
+    protected = STRtree(barriers)
+    shores = STRtree([lake.boundary for lake in lakes])
+    for i,lake in enumerate(lakes):
+        revised = lake_bank(folder,lake,network,protected,cached)
+        if revised is None:
+            continue
+        # A separate ring can be an island within this lake. Preserve
+        # it and river contacts after rounding to the plate's grid.
+        ring = [(round(x*10000)/10,round(y*10000)/10) for x,y in revised.exterior.coords]
+        rounded = polygon(ring)
+        if not rounded.is_valid:
+            continue
+        delta = lake.symmetric_difference(rounded)
+        if (not len(protected.query(delta,predicate='intersects'))
+                and all(k==i for k in shores.query(delta,predicate='intersects'))):
+            rings[i] = ring
+
+
 def bank_bends(ring):
     """Keep the pen from rounding a bend through the opposite bank."""
     # The pen cuts at most half the shorter segment on either side

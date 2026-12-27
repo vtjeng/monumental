@@ -59,6 +59,44 @@ class Timing(unittest.TestCase):
 
 
 class WaterEdges(unittest.TestCase):
+    def test_recover_only_the_lakeshore_that_floods_a_route(self):
+        # The two dry bays are separate. Only one contains a road,
+        # and the other still carries the end of a river.
+        lake = box(0,0,.1,.1)
+        bay = box(.028,.08,.06,.11)
+        inlet = box(.08,.09,.09,.11)
+        source = lake.difference(bay.union(inlet))
+        road = LineString([(.045,.085),(.045,.12)])
+        river = LineString([(.085,.095),(.085,.13)])
+        bounds = box(-1,-1,1,1)
+        def draw(radar=source,wet=source,coverage=bounds,protected=()):
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(bounds,radar)), \
+                 patch('worldcover.coverage',return_value=(coverage,wet)):
+                return water_edges.lake_bank(None,lake,STRtree([road]),STRtree([river,*protected]),False)
+        self.assertTrue(draw().equals(lake.difference(bay)))
+        self.assertIsNone(draw(protected=[Point(.05,.09)]))
+        self.assertIsNone(draw(radar=lake))
+        self.assertIsNone(draw(wet=lake))
+        self.assertIsNone(draw(coverage=box(.03,0,.09,.2)))
+        self.assertIsNone(draw(radar=lake.difference(box(.03,.08,.05,.095))))
+
+    def test_keep_separate_island_rings_inside_the_lake(self):
+        # The plate stores the lake and its islands as separate rings
+        # in millidegrees. A cut on dry land must leave the island intact.
+        lake = list(box(0,0,100,100).exterior.coords)
+        island = list(box(40,85,50,95).exterior.coords)
+        def draw(bay):
+            rings = [lake,island]
+            revised = box(0,0,.1,.1).difference(bay)
+            with patch('water_edges.lake_bank',side_effect=[revised,None]):
+                water_edges.plate_lakes(None,rings,[],[],False)
+            return rings
+        self.assertEqual(draw(box(.035,.08,.055,.11)),[lake,island])
+        changed,retained = draw(box(.06,.08,.08,.11))
+        self.assertEqual(retained,island)
+        self.assertAlmostEqual(Polygon(changed).area,9600)
+
     def test_retrace_only_the_dry_part_of_a_headland(self):
         shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
         town = Point(.5,.504)
