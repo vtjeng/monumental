@@ -443,7 +443,7 @@ def panel(group,data,layers,refs,tiles,folder,towns):
         sources['SWBD coverage'] = trace(tiles[n] for n in coverage)
         sources['SWBD land'] = trace(survey.tile(folder,n,'BA040') for n in coverage)
         sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
-    if any(r['kind'] in ('satellite water','river gap') for r in group):
+    if any('permanentWater' in r or r['kind']=='river gap' for r in group):
         bounds,wet = worldcover.coverage(folder,view,fetch=False)
         sources['WorldCover coverage'] = trace([bounds])
         sources['WorldCover water'] = trace([wet])
@@ -486,6 +486,12 @@ def panel(group,data,layers,refs,tiles,folder,towns):
 def water_history(issue, folder, fetch):
     if issue['mode']!='places':
         return
+    # Keep the two surveys independent. A historic settlement may
+    # predate a reservoir, and an empty cache says nothing about land.
+    point = Point(issue['xy'])
+    bounds,water = worldcover.coverage(folder,point.buffer(MARGIN),fetch=fetch)
+    if bounds.buffer(1e-8).covers(point):
+        issue['permanentWater'] = bool(water.covers(point))
     pixels = global_water.occurrence(folder,*issue['xy'],fetch=fetch)
     if len(pixels)==25 and max(pixels)<=100:
         issue['occurrence'] = [pixels[12],min(pixels),max(pixels)]
@@ -539,7 +545,7 @@ def write(cases,folder):
         writer = csv.writer(f)
         writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
                          'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %','WorldCover 2021 water metres',
-                         'GeoNames ID','Alternative longitude','Alternative latitude',
+                         'GeoNames ID','Alternative longitude','Alternative latitude','WorldCover 2021 permanent water at marker',
                          'Water frequency 1984–2024 %','Minimum in 5×5 pixels %','Maximum in 5×5 pixels %'])
         for i,case in enumerate(cases,1):
             for row in case['rows']:
@@ -550,7 +556,8 @@ def write(cases,folder):
                                  case['units'],len(row.get('group',[])) or '',
                                  ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path']),
                                  row.get('crossing',''),row.get('overlap',''),row.get('waterMetres',''),
-                                 code,lon,lat,*row.get('occurrence',['','',''])])
+                                 code,lon,lat,{True:'yes',False:'no'}.get(row.get('permanentWater'),''),
+                                 *row.get('occurrence',['','',''])])
     for case in cases:
         for row in case['rows']:
             del row['path']

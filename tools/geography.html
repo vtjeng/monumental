@@ -49,6 +49,7 @@ small{display:block}
 .empty{background:#ece9e1;display:grid;place-content:center;aspect-ratio:1.6;text-align:center;padding:15px}
 @media(max-width:720px){.maps{grid-template-columns:1fr}body{padding-block:18px}.heading{gap:4px}nav{gap:6px}nav span{flex:1 1 100%}form{gap:8px}label{flex-basis:140px}button{flex:auto}}
 .timing{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.timing.surveys{margin:6px 0 0}
 .timing button{font-size:14px;padding:5px 10px}
 button[aria-pressed=true]{background:var(--ink);color:white}
 @media(max-width:500px){label:has(#kind){flex-basis:100%}select,input{font-size:14px;padding-inline:4px}}
@@ -68,7 +69,7 @@ button[aria-pressed=true]{background:var(--ink);color:white}
 <label>Scope<select id="scope"><option value="local">Local + places</option><option value="all">Whole sheet</option><option value="out">Surroundings</option></select></label>
 <label>Layer<select id="layer"><option value="">All layers</option></select></label>
 <label>Finding<select id="kind"><option value="">All findings</option></select></label>
-<label>SWBD<select id="evidence"><option value="">Any evidence</option><option value="land">All on land</option><option value="water">All in water</option><option value="mixed">Mixed</option><option value="absent">Unchecked</option></select></label>
+<label>Water surveys<select id="evidence"><option value="">Any evidence</option><option value="conflict">Places where surveys differ</option><option value="land">SWBD · all on land</option><option value="water">SWBD · all in water</option><option value="mixed">SWBD · mixed</option><option value="absent">SWBD · unchecked</option></select></label>
 <label>Search<input type="search" id="query" placeholder="Place, area or crossing"></label>
 </form>
 <nav aria-label="Review pages"><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button><button id="clear">Reset</button></nav>
@@ -95,6 +96,9 @@ $('totals').textContent=all.length.toLocaleString()+' findings grouped into '+ca
 for(const [id,list] of [['volume',cases.map(c=>c.volume)],['layer',all.map(r=>r.mode)],['kind',all.map(r=>r.kind)]])
  for(const v of [...new Set(list)].sort())$(id).add(new Option(labels[v]||title(v),v));
 
+function disagree(r){
+ return r.permanentWater!=null&&r.survey&&(r.survey==='water')!==r.permanentWater
+}
 function note(r,units){
  const m=size(r.metres),at=Number(r.at?.toFixed(2))+(units==='zoom'?'×':' '+units);
  const observed=r.waterMetres==null?'':r.waterMetres===0?
@@ -105,6 +109,8 @@ function note(r,units){
   return 'The atlas shows land along '+m+' of this route where SWBD (2000) shows water.'+observed+deck
  }
  if(r.kind==='satellite water')return 'Radar coverage is incomplete. ESA WorldCover (2021) shows permanent water at the marker. The nearest edge in the satellite sample is '+m+' away.';
+ if(disagree(r))return m+(r.kind==='surveyed water'?' from the SWBD edge.':' from the drawn edge.')+
+  ' The surveys differ at this marker. Check when the feature and water body existed.';
  if(r.kind==='surveyed water')return 'SWBD shows water around this point for about '+m+'. Compare survey dates and check the named location before moving it.';
  if(r.name){
   const expected=r.kind==='marine feature on land'?'water':'land';
@@ -126,13 +132,20 @@ const scale=(n,units)=>Number(n.toFixed(2))+(units==='zoom'?'×':' '+units);
 function panel(c,rows,right,stage){
  const data=right?c.survey:{...c.drawn,...stage?.visible};
  const paths=(name,style)=>data[name]?'<path class="'+style+'" d="'+data[name]+'"/>':'';
- let ink='',sources=[];
+ let ink='',controls='',sources=[];
  if(right){
-  ink=paths('SWBD coverage','lakes')+paths('SWBD land','land')+paths('SWBD water','lakes');
-  if(ink)sources.push('SWBD');
-  if(data['WorldCover coverage']){
-   ink+=paths('WorldCover coverage','land')+paths('WorldCover water','lakes');
-   sources.push('ESA WorldCover 2021')
+  const radar=paths('SWBD coverage','lakes')+paths('SWBD land','land')+paths('SWBD water','lakes');
+  const satellite=paths('WorldCover coverage','land')+paths('WorldCover water','lakes');
+  if(radar&&satellite){
+   // Never paint one water mask over the other. A blank area in
+   // either survey must remain distinguishable from surveyed land.
+   ink='<g data-mask="radar" style="display:none">'+radar+'</g><g data-mask="satellite">'+satellite+'</g>';
+   controls='<div class="timing surveys" role="group" aria-label="Water survey">'+
+    '<button type="button" data-survey="radar" aria-pressed="false">SWBD 2000</button>'+
+    '<button type="button" data-survey="satellite" aria-pressed="true">ESA WorldCover 2021</button></div>'
+  }else if(radar||satellite){
+   ink=radar||satellite;
+   sources.push(radar?'SWBD 2000':'ESA WorldCover 2021')
   }
   for(const name of Object.keys(data)){
    if(name.startsWith('SWBD')||name.startsWith('WorldCover'))continue;
@@ -160,7 +173,13 @@ function panel(c,rows,right,stage){
  const caption=right?'Survey traces':stage?title(stage.mode)+' at '+scale(stage.at,c.units):'Atlas paths';
  const candidates=rows.filter(r=>r.candidateMark).map(r=>'<path transform="translate('+r.candidateMark+')" d="M0,-9 L9,0 0,9 -9,0Z" fill="var(--coast)" stroke="white" stroke-width="2"/>').join('');
  const view=ink?'<svg role="img" aria-label="'+caption+' for '+esc(c.title)+'" viewBox="0 0 640 400" style="background:'+(right?'#e9e7e0':'var(--water)')+'">'+ink+marks+candidates+'</svg>':'<div class="empty">No cached survey traces in this view</div>';
- return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+'<small>'+sources.join(' · ')+'</small></figure>'
+ return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+controls+'<small>'+sources.join(' · ')+'</small></figure>'
+}
+function readings(r){
+ const radar=r.survey?' &ensp; SWBD (2000) · '+r.survey:'';
+ const satellite=r.mode!=='places'?'':' &ensp; ESA WorldCover (2021) · '+
+  (r.permanentWater==null?'unchecked':r.permanentWater?'permanent water':'no permanent water mapped');
+ return radar+satellite
 }
 function waterHistory(r){
  if(!r.occurrence)return '';
@@ -177,7 +196,7 @@ function card({c,id,rows}){
  const legend=[['red',rows.some(r=>r.deck)?'Review mark and matching bridge':'Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
  const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
  const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
- const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small>'+waterHistory(r)+alternative(r)+'</div></div>').join('');
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+readings(r)+'</small>'+waterHistory(r)+alternative(r)+'</div></div>').join('');
  return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
 }
 function evidence(r){
@@ -189,6 +208,13 @@ function evidence(r){
 const fields=['volume','scope','layer','kind','evidence','query'],batch=6;
 let page=0,shown=[];
 $('cards').onclick=e=>{
+ const survey=e.target.closest('[data-survey]');
+ if(survey){
+  const figure=survey.closest('figure');
+  for(const group of figure.querySelectorAll('[data-mask]'))group.style.display=group.dataset.mask===survey.dataset.survey?'':'none';
+  for(const btn of figure.querySelectorAll('[data-survey]'))btn.setAttribute('aria-pressed',btn===survey);
+  return
+ }
  const button=e.target.closest('[data-row]');
  if(!button)return;
  const article=button.closest('article');
@@ -206,7 +232,7 @@ function render(){
   if(volume&&volume!==c.volume)return;
   const id=i+1,more=c.rows[0].region==='surroundings';
   if(scope==='local'&&more||scope==='out'&&!more)return;
-  const rows=c.rows.filter(r=>(!crossing||r.crossing===Number(crossing[1]))&&(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(!source||source===evidence(r)));
+  const rows=c.rows.filter(r=>(!crossing||r.crossing===Number(crossing[1]))&&(!layer||r.mode===layer)&&(!kind||kind===r.kind)&&(source==='conflict'?disagree(r):!source||source===evidence(r)));
   if(!rows.length)return;
   if(query&&!crossing&&(/^#?\d+$/.test(query)?Number(query.replace('#',''))!==id:
      !fold([c.title,...rows.map(r=>r.name||'')].join(' ')).includes(fold(query))))return;

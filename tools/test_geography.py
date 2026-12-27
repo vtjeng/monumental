@@ -271,6 +271,35 @@ class Geography(unittest.TestCase):
         layers['lakes'] = rings(box(.22,0,.24,1))
         self.assertIsNone(check())
 
+    def test_point_evidence_keeps_disagreement_and_distinguishes_missing_coverage(self):
+        place = dict(mode='places', xy=(1,2), survey='land')
+        with tempfile.TemporaryDirectory() as tmp, patch('worldcover.coverage') as cover:
+            folder = Path(tmp)
+            # A window ending just short of the marker tells us nothing.
+            cover.return_value = box(0,0,.999,3), Polygon()
+            geo.water_history(place,folder,False)
+            self.assertNotIn('permanentWater',place)
+            cover.return_value = box(0,0,2,3), Polygon()
+            geo.water_history(place,folder,False)
+            self.assertIs(place['permanentWater'],False)
+            cover.return_value = box(0,0,2,3), box(.9,1.9,1.1,2.1)
+            geo.water_history(place,folder,False)
+            self.assertIs(place['permanentWater'],True)
+            self.assertEqual(place['survey'],'land')
+
+    def test_review_keeps_both_shorelines_when_surveys_disagree(self):
+        site = dict(mode='places',name='Port',xy=(1,2),path=[(1,2)],metres=15,
+                    kind='inside inland water',survey='land',permanentWater=True)
+        tile = box(0,1,2,3)
+        # The reservoir in the later survey covers the post town.
+        with patch('survey.tile',side_effect=[tile,Polygon(),Polygon()]), \
+             patch('worldcover.coverage',return_value=(tile,box(.99,1.99,1.01,2.01))):
+            card = geo.panel([site],dict(volume='test',units='zoom'),{}, {},
+                             {'test':tile},Path('.'),STRtree([]))
+        self.assertTrue(card['survey']['SWBD land'])
+        self.assertFalse(card['survey']['SWBD water'])
+        self.assertTrue(card['survey']['WorldCover water'])
+
     def test_water_history_needs_valid_pixels_and_keeps_zero(self):
         place = dict(mode='places',xy=(1,2))
         with tempfile.TemporaryDirectory() as tmp:
