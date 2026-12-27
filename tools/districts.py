@@ -3,7 +3,7 @@ Earth ne_10m_roads.zip archives. Run from the site root with both zip paths.
 """
 import collections, json, re, subprocess, sys, unicodedata, zipfile
 from pathlib import Path
-from settlements import Role, check_positions, position_role, reviewed_place
+from settlements import Role, check_positions, country_outliers, position_role, reviewed_place
 
 # Local spellings keyed by GeoNames ID so namesakes remain untouched.
 spellings = {
@@ -39,11 +39,12 @@ def towns(path,folder):
     existing=known()
     for name,x,y,*_ in existing: names[norm(name)].append((x,y))
     ranked=[]
+    outside = country_outliers(Path(path),'IN')
     with zipfile.ZipFile(path).open('IN.txt') as f:
         for row in f:
             cols=row.decode().split('\t')
             if cols[7] not in ('PPL','PPLA2','PPLA3','PPLA4'):continue
-            if int(cols[0]) in excluded:continue
+            if cols[0] in outside or int(cols[0]) in excluded:continue
             # Use the ASCII key only for selection and matching, never for lettering.
             key=cols[2]
             if not re.fullmatch("[A-Za-z][A-Za-z '-]{2,18}",key):continue
@@ -103,7 +104,7 @@ def roads(path):
 if __name__ == '__main__':
     target=out/'districts.tmp'
     with target.open('w') as dest:
-        dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n')
+        dest.write('// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads and country outlines, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n')
         dest.write('// Village positions checked against USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.\n')
         dest.write('// Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.\n')
         for name,items in [('localTowns',towns(sys.argv[1],Path(sys.argv[2]).parent)),('roadLines',list(roads(sys.argv[2])))]:

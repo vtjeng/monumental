@@ -1,4 +1,4 @@
-// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).
+// Selected and rounded from GeoNames IN (CC BY 4.0, geonames.org) and Natural Earth 1:10m roads and country outlines, with USGS/NGA SWBD and © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).
 // Village positions checked against USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 // Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.
 const localTowns=[
@@ -3050,7 +3050,6 @@ const localTowns=[
 ["Nagrām",81.1404,26.6187],
 ["Kishni",79.262,27.0249],
 ["Shāhjahānpur",76.4491,27.9974],
-["Sarupathar",96.81,26.206],
 ["Elivāla",76.5407,12.3578],
 ["Bakāni",76.2371,24.2862],
 ["Nūrpur",75.8848,32.3015],

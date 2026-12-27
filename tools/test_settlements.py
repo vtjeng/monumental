@@ -13,6 +13,19 @@ from settlements import Role, SurveyPlace
 
 
 class VillagePositions(unittest.TestCase):
+    def test_country_conflict_needs_isolation_and_neighbouring_land(self):
+        # A country extract can include near-border towns, distant islands
+        # and entire districts beyond another survey's frontier.
+        home = box(0,0,1,4)
+        other = box(1,0,3,4)
+        records = [(1.03,1),(2,1),(2,2),(2.1,2),(2,6),(2,3),(2,3)]
+        # Two coincident records are no evidence of a wider district.
+        district = [True,True,True,True,False,True,True]
+        self.assertEqual(list(settlements.isolated_abroad(records,district,home,[other])),[1,5,6])
+        self.assertEqual(list(settlements.isolated_abroad(records,district,home,[])),[])
+        self.assertEqual(list(settlements.isolated_abroad(records,[False]*len(records),home,[other])),[])
+
+
     def test_only_settlement_records_can_supply_national_positions(self):
         # The name of a district can also label a river and its seat.
         # Cache an unclassified query first, as in older survey downloads.

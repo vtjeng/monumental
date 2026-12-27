@@ -1,7 +1,7 @@
 // Selected and simplified from GeoNames, Indonesia (CC BY 4.0).
 // https://www.geonames.org/ · https://creativecommons.org/licenses/by/4.0/
 // Peak heights in metres from GeoNames elevation or terrain data, with Agung and Colo from the Smithsonian Global Volcanism Program.
-// Village positions checked against © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+// Village positions checked against Natural Earth country outlines, © OpenStreetMap contributors (https://www.openstreetmap.org/copyright), USGS/NGA SWBD and ESA WorldCover 10 m 2021 v200 (https://doi.org/10.5281/zenodo.7254221, CC BY 4.0). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 // Source: EC JRC/Google Global Surface Water v1.5 (1984–2024, https://global-surface-water.appspot.com/download). Pekel et al., Nature 540, 418–422 (2016), https://doi.org/10.1038/nature20584.
 // Reviewed positions from BIG Rupabumi Indonesia and Kemendikdasmen. See tools/settlements.py for source records.
 // Aeng Batu-batu from https://openadmindata.org/id/districts/galesong-utara-7305060/

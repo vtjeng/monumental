@@ -4,10 +4,14 @@ from math import dist
 import re
 from typing import NamedTuple
 import unicodedata
+from zipfile import ZipFile
 
-from shapely import Point, get_parts, union_all
+import shapefile
+from shapely import Point, STRtree, contains, get_parts, points, prepare, union_all
+from shapely.geometry import shape
 
 import openstreetmap
+from town_links import archive_path
 from water_survey import MARGIN, WaterSurvey
 
 
@@ -37,6 +41,55 @@ def position_role(row):
 SEARCH_RADIUS = .04
 SURVEY_RADIUS = 2*SEARCH_RADIUS
 AGREEMENT = .009  # About one kilometre at the equator.
+
+
+def isolated_abroad(coords, district, home, neighbours):
+    # An incomplete coastline can strand an island. Require land belonging
+    # to another country as well as a large gap to the home survey. Half a
+    # degree leaves ordinary border discrepancies to the review report.
+    isolation = .5
+    if not any(district):
+        return  # No district coverage to establish isolation.
+    places = points(coords)
+    prepare(home)
+    abroad = STRtree(neighbours)
+    support = STRtree(places[district])
+    for i in (~contains(home,places)).nonzero()[0]:
+        p = places[i]
+        if home.distance(p)<isolation or not len(abroad.query(p,predicate='dwithin',distance=SEARCH_RADIUS)):
+            continue
+        # Several distinct district-coded positions can reflect a
+        # different account of the frontier. Never discard that cluster.
+        nearby = support.query(p,predicate='dwithin',distance=isolation)
+        if not any(p!=support.geometries[j] for j in nearby):
+            yield i
+
+
+def country_outliers(source, country):
+    # Check the whole country extract before thinning it for the sheet.
+    codes,coords,district = [],[],[]
+    with ZipFile(source) as archive, archive.open(country+'.txt') as raw:
+        for line in raw:
+            row = line.split(b'\t',12)
+            if row[6]==b'P':
+                codes.append(row[0])
+                coords.append((float(row[5]),float(row[4])))
+                district.append(bool(row[11]))
+    path = archive_path(source.parent/'survey',
+        'https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip')
+    home,neighbours = [],[]
+    with shapefile.Reader(str(path)) as atlas:
+        for record in atlas.iterShapeRecords():
+            group = home if record.record.ISO_A2_EH==country else neighbours
+            group.append(shape(record.shape.__geo_interface__))
+    if not home:
+        raise ValueError('No country outline for '+country)
+    withheld = set()
+    for i in isolated_abroad(coords,district,union_all(home),neighbours):
+        code = codes[i].decode()
+        print('Withheld isolated GeoNames record outside',country,code,coords[i])
+        withheld.add(code)
+    return withheld
 
 
 def nearby(folder, conflicts):

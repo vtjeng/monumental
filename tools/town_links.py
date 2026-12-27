@@ -2,6 +2,8 @@
 from collections import defaultdict
 from io import TextIOWrapper
 import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import shapefile
@@ -29,21 +31,25 @@ def match(anchors, records):
     return links
 
 
-def load(folder, fetch):
-    sources = ['https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip',
-               'https://download.geonames.org/export/dump/cities500.zip']
-    paths = [folder/url.split('/')[-1] for url in sources]
-    for path,url in zip(paths,sources):
-        if path.exists():
-            continue
+def archive_path(folder, url, fetch=True):
+    path = folder/url.split('/')[-1]
+    if not path.exists():
         if not fetch:
-            return {}
+            return
         folder.mkdir(parents=True,exist_ok=True)
-        temp = path.with_suffix('.part')
-        subprocess.run(['curl','-fsSL','--retry','2',url,'-o',str(temp)],check=True)
-        temp.replace(path)
+        # Both gazetteers can request the same archive on a fresh build.
+        with TemporaryDirectory(dir=folder) as directory:
+            temp = Path(directory)/path.name
+            subprocess.run(['curl','-fsSL','--retry','2',url,'-o',str(temp)],check=True)
+            temp.replace(path)
+    return path
 
-    places,cities = paths
+
+def load(folder, fetch):
+    places = archive_path(folder,'https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip',fetch)
+    cities = archive_path(folder,'https://download.geonames.org/export/dump/cities500.zip',fetch)
+    if not places or not cities:
+        return {}
     with shapefile.Reader(str(places)) as atlas, ZipFile(cities) as archive:
         anchors = ((tuple(round(v,4) for v in item.shape.points[0][:2]),str(item.record.GEONAMESID))
                    for item in atlas.iterShapeRecords())
