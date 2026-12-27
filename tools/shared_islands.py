@@ -3,10 +3,11 @@ import json
 from math import dist
 
 from shapely import (LineString, MultiLineString, Polygon, STRtree, get_parts,
-                     line_merge, orient_polygons)
+                     line_merge, orient_polygons, union_all)
 from shapely.ops import split
 
 import big_coast
+import openstreetmap
 import coastal_sections as sections
 
 
@@ -34,11 +35,19 @@ def divide(island, national, ways):
     if len(borders)!=1:
         return
     line, = borders
-    if line.is_closed or not line.is_simple or not island.buffer(.003).covers(line):
+    pieces = partition(island,line,.003)
+    if pieces:
+        home,other = sorted(pieces,key=lambda p:-p.intersection(national).area)
+        if home.symmetric_difference(national).area<.02*national.area:
+            return home,other
+
+
+def partition(island, line, reach):
+    if line.is_closed or not line.is_simple or not island.buffer(reach).covers(line):
         return
 
     def extend(p,q):
-        return tuple(a+.003*(a-b)/dist(p,q) for a,b in zip(p,q))
+        return tuple(a+reach*(a-b)/dist(p,q) for a,b in zip(p,q))
 
     coords = list(line.coords)
     if coords[0]==coords[1] or coords[-1]==coords[-2]:
@@ -50,11 +59,64 @@ def divide(island, national, ways):
     if not cut.is_simple or hits.geom_type!='MultiPoint' or len(hits.geoms)!=2:
         return
     pieces = get_parts(split(island,cut))
-    if len(pieces)!=2:
-        return
-    home,other = sorted(pieces,key=lambda p:-p.intersection(national).area)
-    if home.symmetric_difference(national).area<.02*national.area:
-        return home,other
+    if len(pieces)==2:
+        return list(pieces)
+
+
+def realign(folder, rings, neighbours, sites, fixed):
+    """Check inland borders against both surveys, leaving the coastline intact."""
+    others = STRtree(list(map(sections.polygon,neighbours)))
+    for i,ring in enumerate(rings):
+        home = sections.polygon(ring)
+        for j in others.query(home,predicate='touches'):
+            other = sections.polygon(neighbours[j])
+            shared = get_parts(line_merge(home.intersection(other)))
+            if len(shared)!=1:
+                continue
+            edge, = shared
+            # A misplaced town nominates a boundary for inspection. The
+            # position of the town never determines where to draw the line.
+            nearby = sites.query(edge,predicate='dwithin',distance=.08)
+            if not any(other.contains(sites.geometries[k]) for k in nearby):
+                continue
+            region = home.union(other)
+            if not isinstance(region,Polygon) or region.interiors:
+                continue
+            area = edge.envelope.buffer(.12)
+            traces = get_parts(line_merge(union_all(boundaries(folder,area))))
+            matches = [line for line in traces if line.hausdorff_distance(edge)<.08]
+            if len(matches)!=1:
+                continue
+            line, = matches
+            if not confirmed(folder,area,line):
+                continue
+            pieces = partition(region,line.simplify(.00035),.01)
+            if not pieces:
+                continue
+            pieces.sort(key=lambda p:-p.intersection(home).area)
+            outlines = [sections.grid(orient_polygons(p,exterior_cw=True).exterior) for p in pieces]
+            revised,adjacent = map(sections.polygon,outlines)
+            if not revised.is_valid or not adjacent.is_valid or not revised.touches(adjacent):
+                continue
+            before = set(sites.query(home,predicate='contains'))
+            after = set(sites.query(revised,predicate='contains'))
+            if not before < after:
+                continue
+            rings[i],neighbours[j] = outlines
+            fixed.update(set(rings[i]).intersection(neighbours[j]))
+            home = revised
+
+
+def confirmed(folder, area, line):
+    west,south,east,north = (round(x,3) for x in area.bounds)
+    query = f'way["boundary"="administrative"]["admin_level"="2"]({south},{west},{north},{east});'
+    ways = openstreetmap.fetch(folder,'national-borders',query)
+    borders = [LineString([(p['lon'],p['lat']) for p in w['geometry']]) for w in ways
+               if w['tags'].get('maritime')!='yes']
+    # Check the complete line, including river bends. A partial match
+    # cannot justify choosing one account of a disputed border.
+    return any(chain.simplify(.0002).buffer(.005).covers(line)
+               for chain in get_parts(line_merge(MultiLineString(borders))))
 
 
 def reconcile(folder, rings, neighbours, radar, national, land, water, roads, drawing, tips, fixed):

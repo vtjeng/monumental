@@ -31,6 +31,38 @@ class SharedIslands(unittest.TestCase):
         wrong = box(0,0,.2,.15)
         self.assertIsNone(shared_islands.divide(self.whole,wrong,[self.boundary]))
 
+    def test_move_the_shared_edge_only_with_a_complete_second_survey(self):
+        south,north = box(0,0,.2,.07),box(0,.07,.2,.2)
+        site = Point(.1,.08)
+        def compare(check, maritime=False, gap=False):
+            home = [sections.grid(south.exterior)]
+            other = [sections.grid(north.exterior)]
+            fixed = set()
+            way = dict(tags={'maritime':'yes'} if maritime else {},
+                       geometry=[dict(lon=x,lat=y) for x,y in check.coords])
+            ways = [way]
+            if gap:
+                # The two ends are close enough for their buffers to
+                # overlap, yet no boundary joins them.
+                ways = [dict(way,geometry=[dict(lon=x,lat=.1) for x in part])
+                        for part in [(0,.099),(.101,.2)]]
+            with patch('shared_islands.boundaries',return_value=[self.boundary]), \
+                 patch('openstreetmap.fetch',return_value=ways):
+                shared_islands.realign(None,home,other,STRtree([site]),fixed)
+            a,b = sections.polygon(home[0]),sections.polygon(other[0])
+            self.assertTrue(a.union(b).equals(self.whole))
+            self.assertTrue(a.touches(b))
+            if fixed:
+                self.assertEqual(fixed,set(home[0]).intersection(other[0]))
+            return a
+        self.assertTrue(compare(self.boundary.reverse()).equals(self.national))
+        # Neither a gap nor agreement at just the two ends suffices.
+        for check in (LineString([(0,.1),(.16,.1)]),
+                      LineString([(0,.1),(.1,.08),(.2,.1)])):
+            self.assertTrue(compare(check).equals(south))
+        self.assertTrue(compare(self.boundary,maritime=True).equals(south))
+        self.assertTrue(compare(self.boundary,gap=True).equals(south))
+
     def test_find_a_shared_island_and_commit_both_sides_or_neither(self):
         # The drawing omits the western headland where a road runs.
         # A third shore, a lost anchor or a river tip precludes the edit.

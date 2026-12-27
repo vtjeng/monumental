@@ -186,15 +186,19 @@ def chart(folder, rings, volume='indonesia', connections=()):
     return protected
 
 
+def chart_rows(file, key):
+    text = Path('indonesia',file+'.js').read_text()
+    rows,_ = json.JSONDecoder().raw_decode(text.split('const '+key+'=')[1])
+    return rows
+
+
 def chart_places(sites):
     for site in sites:
         yield Point(site['lon'],site['lat']),'monument'
     for file,keys in [('monuments',['cities']),('detail',['detailTowns','detailPeaks']),
                       ('landmarks',['chartLandmarks','localLandmarks'])]:
-        text = Path('indonesia',file+'.js').read_text()
         for key in keys:
-            rows,_ = json.JSONDecoder().raw_decode(text.split('const '+key+'=')[1])
-            for _,x,y,*meta in rows:
+            for _,x,y,*meta in chart_rows(file,key):
                 yield Point(x,y),meta[0] if file=='landmarks' else 'town'
 
 
