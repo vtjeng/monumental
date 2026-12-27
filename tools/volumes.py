@@ -758,6 +758,21 @@ def check(browser,url):
         assert p.locator('.row').count()==count
         if 'opening' in config:
             assert p.evaluate('saveCamera().view')==config['opening']
+            if volume=='japan':
+                # Count the whole district, including unlettered sights.
+                here=p.evaluate('saveCamera()')
+                local=p.evaluate('sites.filter(s=>inside(...project(s.lon,s.lat))).length')
+                assert local>len(visible_ranks(p))
+                assert p.locator('#explore b').inner_text()==str(local)
+                p.locator('#explore').click()
+                p.wait_for_selector('#map[data-painted]')
+                assert p.evaluate('saveCamera()')==here
+                p.locator('.site-group:visible:not([inert])').first.click()
+                p.wait_for_selector('#map[data-painted]')
+                assert p.evaluate('saveCamera().z')>here['z']
+                p.keyboard.press('Escape')
+                p.wait_for_selector('#map[data-painted]')
+                assert p.evaluate('saveCamera()')==here
             p.locator('#home').click()
             p.wait_for_function('!motion')
         # A volume can distribute its pins across the overview and shortcuts.
@@ -781,6 +796,12 @@ def check(browser,url):
             assert visible_ranks(p)==opening,(volume,shortcut.inner_text())
         expected=set(range(1,count+1))
         if volume=='japan':
+            p.locator('#explore').press('Enter')
+            p.wait_for_selector('#map[data-painted]')
+            assert set(p.evaluate(Path('tools/japan_explore.js').read_text()))==expected
+            p.keyboard.press('Escape')
+            p.wait_for_selector('#map[data-painted]')
+            assert p.evaluate('!overview && view==="all"')
             # The index also reaches sites too close together for the four views.
             for rank in sorted(expected-ranks):
                 p.evaluate('rank=>{select(sites[rank-1]);centreButton.click();stopMotion()}',rank)

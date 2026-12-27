@@ -348,16 +348,22 @@ function markSites(controls){
  const scale=camera.scale;
  const growth=nameScale(scale);
  const z=scale/growth;
+ const clusters=groupPlan(),artwork=new Map();
+ const groups=overview&&drawGroups(clusters,controls);
  for(const pin of plan.pins){
   const {s,size,art,side,bw,bh,cw,ch}=pin;
+  if(groups&&!groups.singles.has(s))continue;
   const [x,y]=project(s.lon,s.lat);
   if(!inside(x,y))continue;
   const {alpha,full,size:factor,caption}=inscription(z,pin);
   // Only the anchor decides when a building leaves the frame. Neither
   // its growing roof nor the oval can turn it back into a dot.
-  const ink=alpha*edgeInk(x,y,0,0,controls);
+  const ink=(groups?1:alpha)*edgeInk(x,y,0,0,controls);
   if(ink<.01)continue;
-  const opacity=ink*full,point=ink*(1-full);
+  // Keep a dot until the drawing clears every other stop and seal.
+  const nearby=groups&&groups.stops.filter(p=>p.site!==s);
+  const blend=groups?alpha*full*edgeInk(x,y,bw*factor*growth/2,bh*factor*growth/2,nearby):full;
+  const opacity=ink*blend,point=ink*(1-blend);
   const el=s.button;
   let offset=0,dy=0;
   if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
@@ -379,7 +385,7 @@ function markSites(controls){
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const Y=y+pin.dy*growth;
-   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls);
+   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,groups?controls.concat(nearby):controls);
    if(visible){
     offset=side*cw/2*growth;
     dy=pin.dy;
@@ -397,6 +403,11 @@ function markSites(controls){
   // Keep painting the fade without making blank paper clickable.
   // Count the dot too, even when the building is only just appearing.
   el.inert=ink<.25;
+  if(!groups){
+   const dx=opacity?bw*factor*growth/2:9,dy=opacity?bh*factor*growth/2:10;
+   artwork.set(s,{x,y,dx,dy,side});
+   if(offset)artwork.set(pin,{x:x+side*(dx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
+  }
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
@@ -409,11 +420,12 @@ function markSites(controls){
  c.restore()
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
+ const obstacles=controls.concat(groups?groups.stops:localSeals(clusters,artwork,controls));
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
   if(!inside(x,y))continue;
-  const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,controls);
+  const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,obstacles);
   if(!alpha)continue;
   c.save();c.translate(x,y);c.globalAlpha=alpha;
   write(c,name,size*growth,Math.round(100*lon),major?'#603822':'#503b29');c.restore()
@@ -429,6 +441,7 @@ function markSites(controls){
  c.restore()
 }
 function paint(){
+ updateExplorer();
  const used=[];
  const rect=frame.getBoundingClientRect();
  for(const ctrl of [$('#views'),$('.zoom')]){

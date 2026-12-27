@@ -47,6 +47,7 @@
 <script defer src="buildings.js"></script>
 <script defer src="brush.js"></script>
 <script defer src="complex.js"></script>
+<script defer src="explore.js"></script>
 <script defer src="controls.js"></script>
 <script defer src="swipe.js"></script>
 <script defer src="geography.js"></script>
@@ -85,14 +86,18 @@
   <article id="entry" aria-label="Monument details" hidden></article>
 </section>
 <section id="map" class="current fold compact" tabindex="0" aria-describedby="mapHelp" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight" aria-label="Interactive map of Japan">
-<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit Japan.</span>
+<span id="mapHelp" hidden>Use the arrow keys to pan, plus or minus to zoom, and zero to fit Japan. The map counter includes sights hidden at this zoom. Select a number to zoom in or a dot to visit a site.</span>
 <span class="map-loading" role="status">Drawing Japan…</span>
 <div class="map-sheet">
 <canvas id="chart" aria-hidden="true"></canvas>
 <div id="markers" role="group" aria-label="Monument pins"></div>
+<div id="groups" class="local" role="group" aria-label="Explore sites"></div>
 <h1>Monumental Japan</h1>
 </div>
-<nav id="views" lang="ja" aria-label="Map views"><button data-view="all" aria-label="Japan" aria-pressed="false">日本</button><button data-view="kyoto" aria-label="Kyoto" aria-pressed="true">京都</button><button data-view="nara" aria-label="Nara" aria-pressed="false">奈良</button><button data-view="nikko" aria-label="Nikkō" aria-pressed="false">日光</button></nav>
+<nav id="views" lang="ja" aria-label="Map views"><button data-view="all" aria-label="Japan" aria-pressed="false">日本</button><button data-view="kyoto" aria-label="Kyoto" aria-pressed="true">京都</button><button data-view="nara" aria-label="Nara" aria-pressed="false">奈良</button><button data-view="nikko" aria-label="Nikkō" aria-pressed="false">日光</button>
+<span id="groupKey" lang="en"><b aria-hidden="true">3</b> Zoom in <i></i> Open site</span>
+<button id="explore" lang="en" aria-label="Explore 87 sites on the map" aria-pressed="false" aria-controls="groups markers">
+<svg aria-hidden="true"><use href="#closeIcon"/></svg><span><b>87</b> in view</span></button></nav>
 <div class="zoom">
 <output id="zoomLevel" aria-label="Zoom" aria-live="off">1×</output>
 <button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12H20 M12 4V20"/></svg></button>
@@ -111,6 +116,7 @@
 <p class="atlas-note">The <a href="https://japan-architecture-100-k7n.grey-otter-8644.chatgpt.site/">Japan before 1800 atlas</a> supplied the locations of a hundred structures. This volume groups them into 87 sites. The English notes and drawings were generated with AI. The illustrations use the photographs credited in each entry and follow their respective licences. The views are approximate and may show features added after the Edo period.</p>
 <h3>Reading the map</h3>
 <p>One oval marks each site. The drawings bring its main buildings closer together, including some outside the selection. At <a href="https://www.todaiji.or.jp/pdf/map.pdf">Tōdai-ji</a>, for example, the little roof at the lower right shelters the great bell. The building guide picks out the four structures in the selection.</p>
+<p>The count above the map includes every site in view, even if its drawing does not yet fit. Select the count to explore this area or a red seal to zoom in on a group. Choose a dot or drawing to open a site. Search and filters narrow the count. To see all 87 sites, clear the filters and choose 日本.</p>
 <p>The four views show Japan, Kyoto, Nara and Nikkō. Use the wheel or pinch to zoom. With the map focused, use the arrow keys to pan, + and − to zoom and 0 to fit Japan. More names appear as you move closer. Select a name or an index entry, then choose <em>Centre on map</em> to find it.</p>
 <p>Ochre marks temples, coral marks shrines and blue-green marks secular sites. The colour key is ours. In the <a href="https://www.digital.archives.go.jp/pickup-en/41">Genroku surveys</a>, coloured ovals identified villages by district. The stippled ridges follow <a href="https://rmda.kulib.kyoto-u.ac.jp/item/rb00011798">sheets 27 and 28 of Kyoto University’s copy</a>. The illustrated roads draw on the <a href="https://blogs.loc.gov/maps/2022/07/the-road-to-kyoto/">Tōkaidō map of 1690</a>. The lettering uses <a href="https://opentype.jp/kouzangyousho.htm">Kōzan Gyōsho by Aoyagi Kōzan</a>.</p>
 <h3>Geography</h3>
