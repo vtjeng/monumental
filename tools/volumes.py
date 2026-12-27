@@ -210,8 +210,11 @@ def check_search(page,volume):
             page.locator('#list .place').click()
             page.wait_for_function('!motion')
             assert page.evaluate('[view,markers.length>0]')==[view,True],query
-        for query,rank in [('Tō-ji',16),('Jo-an',37)]:
+        # The full pagoda name also loosely matches Hōryū-ji in Nara.
+        for query,rank in [('Tō-ji',16),('Jo-an',37),('Tō-ji Five-Story Pagoda',16)]:
             field.fill(query)
+            first=page.locator('.row:visible').first
+            assert first.evaluate('(row,n)=>row===sites[n-1].row',rank),query
             field.press('Enter')
             assert page.evaluate('active.num')==rank,query
             page.locator('#back').click()

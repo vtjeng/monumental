@@ -128,6 +128,6 @@ const sites=structures.map(([name,jp,faith,drawing,town,state,why,look,url,build
  return {name,jp,drawing,town,state,why,look,buildings,lat,lon,slug,faith,num:index+1,
   keywords:prefectures[state]+' '+places[town],
   date:jp,period:buildings.length===1?first:buildings.length+' featured structures',
-  alias:jp+' '+buildings.map(b=>b.slice(0,2).join(' ')).join(' '),
+  alias:jp,titles:buildings.flatMap(([name,japanese])=>[name,japanese]),
   sourceName:'Further reading',url}
 });

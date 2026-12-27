@@ -131,8 +131,9 @@ function normal(text){
 // Compact each field separately. Joining "Kyoto" and "Kyoto" first
 // would produce a spurious match for "Tokyo" across the boundary.
 const catalogue=new Map(sites.map(s=>{
- const fields=[s.name,s.town,s.state,s.period,s.alias,faiths[s.faith],s.keywords].filter(Boolean).map(normal);
- return [s,{words:fields.join(' ').split(' '),compact:fields.map(f=>f.replaceAll(' ','')).join(' ')}]
+ const titles=[s.name,...(s.titles||[])].map(normal);
+ const fields=titles.concat([s.town,s.state,s.period,s.alias,faiths[s.faith],s.keywords].filter(Boolean).map(normal));
+ return [s,{titles,words:fields.join(' ').split(' '),compact:fields.map(f=>f.replaceAll(' ','')).join(' ')}]
 }));
 const placeNames=new Set(sites.flatMap(s=>[normal(s.town),normal(s.state)]));
 function matchesQuery(query){
@@ -155,10 +156,10 @@ function applyFilter(){
   const show=(tradition==='all'||s.faith===tradition)&&match(s);
   s.row.parentElement.hidden=!show;return show;
  });
- // Put an exact title ahead of loose matches such as the separate
- // syllables of Tō-ji. Tab, Enter and paging follow the same order.
+ // Put exact site and building titles ahead of loose matches such as
+ // the separate syllables of Tō-ji. Tab, Enter and paging follow suit.
  const q=normal(search.value);
- const hit=q&&within.find(s=>normal(s.name)===q);
+ const hit=q&&within.find(s=>catalogue.get(s).titles.includes(q));
  if(promoted){
   const next=sites[sites.indexOf(promoted)+1];
   list.insertBefore(promoted.row.parentElement,next?.row.parentElement??null);
