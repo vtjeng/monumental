@@ -93,6 +93,48 @@ class Timing(unittest.TestCase):
 
 
 class WaterEdges(unittest.TestCase):
+    def test_follow_one_bank_until_the_road_is_clear(self):
+        # The discrepancy runs the full length of the lake. The same
+        # road disappears twice. Further west a tributary stops short
+        # of the surveyed bank and a genuine bridge spans the lake.
+        lake = box(0,0,.4,.1)
+        radar = box(0,0,.4,.08)
+        road = LineString([(.1,.12),(.15,.09),(.22,.12),(.3,.09),(.37,.12)])
+        river = LineString([(.025,.09),(.025,.15)])
+        bridge = LineString([(.055,-.02),(.055,.12)])
+        bounds = box(-1,-1,1,1)
+        with patch('survey.radar_tiles',return_value=['tile']), \
+             patch('water_edges.masks',return_value=(bounds,radar)), \
+             patch('worldcover.coverage',return_value=(bounds,radar)):
+            revised = water_edges.lake_bank(None,lake,STRtree([road,bridge]),STRtree([river]),False)
+        self.assertTrue(revised.disjoint(road))
+        self.assertTrue(river.intersection(lake).equals(river.intersection(revised)))
+        self.assertTrue(bridge.intersection(lake).equals(bridge.intersection(revised)))
+
+    def test_move_both_lake_banks_without_breaking_a_distant_river_contact(self):
+        # The mapped lake arm lies north of the surveyed one. Moving
+        # just its north bank would put it south of the old south bank.
+        lake = box(0,0,.4,.012)
+        # The channel returns to the old alignment either side of the bend.
+        south = [(0,0),(.08,0),(.11,-.014),(.19,-.014),(.22,0),(.4,0)]
+        radar = Polygon(south+[(x,y+.012) for x,y in reversed(south)])
+        river = LineString([(.02,.01),(.02,.08)])
+        road = LineString([(.04,.018),(.15,.006),(.26,.018)])
+        bounds = box(-1,-1,1,1)
+        def draw(observed=radar,extra=()):
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(bounds,radar)), \
+                 patch('worldcover.coverage',return_value=(bounds,observed)):
+                return water_edges.lake_bank(None,lake,STRtree([road,*extra]),STRtree([river]),False)
+        revised = draw()
+        self.assertIsNotNone(revised)
+        self.assertTrue(revised.disjoint(road))
+        self.assertTrue(revised.contains(Point(.15,-.01)))
+        self.assertTrue(river.intersection(lake).equals(river.intersection(revised)))
+        self.assertIsNone(draw(lake))
+        self.assertIsNone(draw(Polygon()))
+        self.assertIsNone(draw(extra=[LineString([(.12,-.01),(.18,-.01)])]))
+
     def test_recover_only_the_lakeshore_that_floods_a_route(self):
         # The two dry bays are separate. Only one contains a road,
         # and the other still carries the end of a river.

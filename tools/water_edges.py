@@ -83,6 +83,46 @@ def lake_bank(folder, lake, routes, protected, cached):
         revised = lake.difference(union_all(cuts))
         if isinstance(revised,Polygon) and not revised.interiors:
             return revised
+    # A discrepancy can follow a lake for many kilometres beyond the
+    # road, all the way to a river mouth. Try only the banks by the road.
+    current = lake
+    for gap in gaps:
+        if gap.disjoint(water) and gap.intersects(current):
+            local = local_lake_bank(folder,current,shore,gap,water,routes,protected)
+            if local is not None:
+                current = local
+    if current is not lake:
+        return current
+
+
+def local_lake_bank(folder,lake,shore,gap,water,routes,protected):
+    # On a narrow arm both banks can be displaced by more than the
+    # width of the lake. Match them together and taper back to the
+    # drawing within the search radius, about four kilometres.
+    radius = .04
+    coords = bank_patch(lake,shore,gap.buffer(radius),radius,
+                        max_offset=radius,max_tie=radius)
+    if not coords:
+        return
+    trial = Polygon(coords)
+    delta = lake.symmetric_difference(trial)
+    if (not trial.disjoint(gap) or len(protected.query(delta,predicate='intersects'))
+            or any(not gap.buffer(1e-8).covers(p) for k in routes.query(delta,predicate='intersects')
+                   for p in spans(routes.geometries[k],delta))):
+        return
+    bounds,observed = worldcover.coverage(folder,delta)
+    if not bounds.buffer(1e-8).covers(delta) or not gap.disjoint(observed):
+        return
+    # Check the newly exposed ground and any newly drawn water
+    # separately. A good match on one side cannot excuse the other.
+    dry = lake.difference(trial)
+    wet = trial.difference(lake)
+    # Rejoining the same segment can leave a sliver at floating-point precision.
+    for evidence in (water,observed):
+        if (dry.intersection(evidence).area>.1*dry.area
+                or wet.difference(evidence).area>.1*wet.area+1e-14):
+            return
+    return trial
 
 
 def plate_lakes(folder, rings, routes, barriers, cached):
@@ -132,7 +172,7 @@ def bank_bends(ring):
 MAX_BANK_OFFSET = .01
 
 
-def bank_patch(body, source, zone, taper_limit):
+def bank_patch(body, source, zone, taper_limit, *, max_offset=MAX_BANK_OFFSET, max_tie=.006):
     """Trace both banks together, or one edge of a lake. Reject forks."""
     shore = body.exterior
     old = spans(shore,zone)
@@ -150,7 +190,7 @@ def bank_patch(body, source, zone, taper_limit):
             if dist(a,after.coords[-1])<dist(a,after.coords[0]):
                 after = after.reverse()
             gap = max(dist(a,after.coords[0]),dist(b,after.coords[-1]))
-            if gap>.006 or after.hausdorff_distance(before)>MAX_BANK_OFFSET:
+            if gap>max_tie or after.hausdorff_distance(before)>max_offset:
                 break
             error += gap**2
             u,v = shore.project(Point(a)),shore.project(Point(b))
