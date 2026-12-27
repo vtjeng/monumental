@@ -237,15 +237,16 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // An inland bank can pass through the preferred town name well after
 // first paint. Choose the clear side at the same scale, but ignore a
 // bank that will only be drawn after the word has cleared it.
-const planLabel=new Function('paths','word','chartLimit','local','feature',zoom+
+const planLabel=new Function('paths','word','chartLimit','local','feature','fine',zoom+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
  const chartBase=60;
  const towns=feature?[]:[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];
  const labels=[],coastalNames=[],peaks=[],riverNames=[];
  const lettering=()=>word,note=()=>null;
- const neighbouringTemples=[],localLandmarks=[],chartLandmarks=[['Landmark',0,0,feature]];
- const chartSigns={[feature]:{color:'blue',first:460}};
+ const neighbouringTemples=[],localLandmarks=fine||[],chartLandmarks=feature?[['Landmark',0,0,feature]]:[];
+ const chartSigns={lake:{color:'blue',first:460}};
  const plan=planNames({base:chartBase});
+ if(fine){plan.extend(chartLimit);return plan.names}
  plan.extend(feature?460:local?villageScale:chartBase);
  return plan.names[0]`);
 function beside(start,feature){
@@ -270,6 +271,25 @@ assert(closeUp(position,label,village.start,chartLimit).last<chartLimit,
        'town kept a coastline through the word at maximum zoom');
 const inlandTown=planLabel([[],[],[],[],[],[],[]],label,chartLimit,true);
 assert.equal(village.start,inlandTown.start,'town waited for the coast to clear');
+
+// The bank wraps around three sides of a village. The open side is
+// initially too close to a coast, but clears it with a little more zoom.
+const inlet=[-.002,.004,-.002,-.002,.002,-.002,.002,.004];
+const facing=[{samples:[-1,.115,1,1,.115,1]}];
+const shoreTown=planLabel([facing,[],[],[],[],[],[{bank:inlet,start:200}]],label,chartLimit,true);
+const inletTest=borderTest([[{samples:inlet.flatMap((v,i)=>i%2?[v,1]:[v])}],[]]);
+const settled={x:0,y:0,dx:shoreTown.dx,dy:shoreTown.dy};
+assert(inletTest(settled,label,shoreTown.start,chartLimit).last<chartLimit,
+       'village kept a permanent bank crossing despite a clear alternative');
+
+// The village has a clear choice on either side. Keep space for a
+// later lake sign 24 pixels away at full zoom, in either direction.
+for(const side of [-1,1]){
+ const fine=[['Lake',0,side*24/chartLimit,'lake']];
+ const names=planLabel([[],[],[],[],[],[],[]],label,chartLimit,true,null,fine);
+ assert.equal(names.length,2,'village label blocked a later sign despite a clear alternative');
+ assert.equal(names[0].start,inlandTown.start,'village waited for the sign')
+}
 
 // Sample the drawn strokes on either side of each Bali confluence.
 // The chart stores negated latitude. Allow .002 degrees for curved bends.

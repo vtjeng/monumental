@@ -36,6 +36,19 @@ function chartBorders(){
 // Only cache the opening chart. At village scales each search covers
 // little ground and there are thousands of different words.
 const villageScale=90,crossings=new Map();
+const signRadius=7;
+const shortWait=1.62,villageShoreWait=4;
+let fineSigns;
+function coversFineSign(box){
+ // A village name that covers a later symbol throughout the final
+ // fade leaves no chance to draw it. Index only that short interval.
+ if(!fineSigns){
+  fineSigns=reservations(.05,chartLimit);
+  const r=signRadius+1;
+  for(const [,x,y] of localLandmarks)fineSigns.reserve(block(x,y,0,0,r,r),nameFade.lastStart)
+ }
+ return fineSigns.clearFrom(box,nameFade.lastStart)>nameFade.lastStart
+}
 function borderClearance(b,word,start,end){
  let contacts;
  if(start<villageScale){
@@ -69,7 +82,7 @@ function planNames(p){
  // Choose an offset once. A modest delay is preferable to striking
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
- function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,feature=null,region=false}={}){
+ function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,village=false,feature=null,region=false}={}){
   let score=Infinity,waterEnd=Infinity,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
@@ -83,10 +96,10 @@ function planNames(p){
      const [x,y]=project(p,b.x,-b.y);
      cost+=base*.4*(1-clearance(p,x,y,word.a,word.b,12,controls))
     }
-   }else if(!feature&&last>s*1.62){
+   }else if(!feature&&last>s*shortWait){
     // A coastal village can wait longer for an inland position than
     // a city needed for orientation on the fitted map.
-    cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
+    cost=dot&&dot<2?Math.min(last,s*villageShoreWait):s*(first===s?2.65:shortWait);
     show=s
    }
    if(show>nameFade.lastStart)continue;
@@ -96,9 +109,13 @@ function planNames(p){
     if(last>show)wetUntil=last;
     banks??=borderIndex(paths[6].map(line=>({points:line.bank,start:line.start})));
     wetUntil=Math.max(wetUntil,lastContact(b,word,show,end,banks));
-    // Allow up to one fade of extra zoom for a landmark if the
-    // earlier position would still cross a bank at maximum zoom.
-    if(feature&&wetUntil>=end)cost*=chartLimit/nameFade.lastStart
+    // Give a permanent inland crossing the same weight as a coast.
+    // Only the score changes. Even a crowded name can keep its slot.
+    if(wetUntil>=end){
+     if(feature)cost*=shortWait;
+     if(village)cost=Math.max(cost,Math.min(end,s*villageShoreWait))
+    }
+    if(village&&coversFineSign(b))cost=Math.max(cost,s*shortWait)
    }
    if(cost>score||cost===score&&wetUntil>=waterEnd)continue;
    choice=b;start=show;score=cost;waterEnd=wetUntil;
@@ -176,7 +193,7 @@ function planNames(p){
    if(rank===0&&Math.abs(dy)-word.height>10)b.leader=true;
    return b
   });
-  place(word,boxes,at,inks.place[rank],{dot})
+  place(word,boxes,at,inks.place[rank],{dot,village:rank===2})
  }
  const localScale=420,fineScale=1900;
  function landmark([name,lon,lat,feature='temple'],i,earliest=localScale){
@@ -191,7 +208,7 @@ function planNames(p){
   const {color,first}=chartSigns[feature];
   // Spread each group over a range of scales. The ordered gazetteer
   // gives better attested names first choice among nearby features.
-  const dot=7,point=block(lon,lat,0,0,dot+1,dot+1);
+  const dot=signRadius,point=block(lon,lat,0,0,dot+1,dot+1);
   const at=clearFrom(point,Math.max(first,earliest)+i*.15);
   if(at>=chartLimit)return;
   const word=nameInk(name,note(14)),a=word.a+dot+3,b=word.b+dot+3;
