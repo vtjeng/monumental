@@ -1,0 +1,214 @@
+"""Restore broad lower courses absent from the chart's river network."""
+from collections import defaultdict
+from itertools import groupby
+
+from shapely import LineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely.ops import split, substring
+
+import big_coast
+import big_rivers
+import coastal_sections as coast
+import estuaries
+import river_gaps
+import river_order
+import survey
+import water_edges
+import worldcover
+
+
+# Degrees downstream of the last mapped point, about 220 m at the equator.
+SECTION = .002
+
+
+def courses(lines, isolated, network, sea):
+    """Only seek banks where a surveyed channel reaches the coast."""
+    for group in isolated:
+        for j in group:
+            line = lines.geometries[j]
+            for end in (0,-1):
+                tip = Point(line.coords[end])
+                if len(lines.query(tip,predicate='dwithin',distance=.0002))!=1:
+                    continue
+                for k in network.query(tip,predicate='dwithin',distance=.004):
+                    reach = network.geometries[k]
+                    for way in (reach,reach.reverse()):
+                        # Shorter continuations already have a line matching pass.
+                        if way.length-way.project(tip)<.05:
+                            continue
+                        mouth = Point(way.coords[-1])
+                        if len(sea.query(mouth,predicate='dwithin',distance=.0002)):
+                            yield group[0],j,end,tip,way
+
+
+def lower_bank(body, course, tip, island):
+    """Taper both banks to the pen, then clip the mouth to the actual coast."""
+    start = course.project(tip)
+    # Take a cross section about 220 m downstream. The taper begins
+    # inside surveyed water, clear of the join between source sheets.
+    at = start+SECTION
+    apex = course.interpolate(start+.0005)
+    centre = course.interpolate(at)
+    a,b = course.interpolate(at-.001),course.interpolate(at+.001)
+    if a.equals(b) or not body.contains(apex):
+        return
+    dx,dy = b.y-a.y,a.x-b.x
+    cross = LineString([(centre.x+t*dx,centre.y+t*dy) for t in (-5,5)])
+    # Cut the local channel only. Farther bends can cross the same
+    # transect again. Leave channels split by an island for review.
+    for segment in get_parts(cross.intersection(body)):
+        if not isinstance(segment,LineString) or segment.distance(centre)>1e-9:
+            continue
+        if not .0004<segment.length<.01:
+            return
+        a,b = segment.coords[0],segment.coords[-1]
+        def beyond(p,q):
+            return tuple(x+.01*(x-y) for x,y in zip(p,q))
+        blade = LineString([beyond(a,b),apex.coords[0],beyond(b,a)])
+        pieces = list(get_parts(split(body,blade)))
+        if len(pieces)!=2:
+            return
+        tail = substring(course,at,course.length)
+        lower = max(pieces,key=lambda p:p.intersection(tail).length)
+        if lower.intersection(tail).length<.99*tail.length:
+            return
+        # Simplify before clipping, so the two outlines share every
+        # coastal bend. A single touching point cannot open a river.
+        simple = lower.simplify(.00008)
+        opening = simple.intersection(island.exterior)
+        if (not isinstance(opening,LineString) or opening.length<.0002
+                or opening.distance(Point(course.coords[-1]))>.003):
+            return
+        bank = set_precision(simple.intersection(island),.00001)
+        head = set_precision(apex,.00001)
+        if (isinstance(bank,Polygon) and not bank.is_empty and bank.exterior.covers(head)
+                and bank.area>=.95*lower.area and len(bank.interiors)==len(lower.interiors)):
+            return bank,head
+
+
+def approach(old, course, head, network, body):
+    """Keep the old river up to its last crossing of the incoming survey."""
+    tip = Point(old.coords[-1])
+    start = course.project(tip)
+    stop = course.project(head)
+    if stop<=start:
+        return
+    # A tributary already inside the surveyed banks can meet the
+    # channel directly, provided the join stays entirely in water.
+    direct = LineString([tip,head])
+    if body.covers(direct):
+        return LineString([*old.coords,head.coords[0]]),tip,direct
+
+    link = substring(course,0,stop)
+    approaches = [link]
+    if not start:
+        # Independently digitised records can disagree by a couple of
+        # metres where a river crosses a sheet boundary.
+        seam = Point(course.coords[0])
+        for k in network.query(seam,predicate='dwithin',distance=.00002):
+            feeder = network.geometries[k]
+            if feeder.equals(course):
+                continue
+            for way in (feeder,feeder.reverse()):
+                if seam.distance(Point(way.coords[-1]))<=.00002:
+                    approaches.append(LineString([*way.coords[:-1],*link.coords]))
+    options = []
+    for way in approaches:
+        ties = [p for p in get_parts(way.intersection(old)) if isinstance(p,Point) and not p.is_empty]
+        if not ties:
+            continue
+        tie = max(ties,key=old.project)
+        at = old.project(tie)
+        if not 0<old.length-at<.01 or not at:
+            continue
+        tail = substring(way,way.project(tie),way.length)
+        if not .0001<tail.length<.015:
+            continue
+        added = LineString([*tail.simplify(.00005).coords[:-1],head.coords[0]])
+        line = LineString([*substring(old,0,at).coords[:-1],*added.coords])
+        if line.is_simple:
+            options.append((line,substring(old,at,old.length),added))
+    if len(options)==1:
+        return options[0]
+
+
+def verified(folder, bank, course, roads):
+    # Leave room for mixed pixels along the two edges. Check the
+    # middle separately so broad pools cannot mask a dry channel.
+    bounds,water = worldcover.coverage(folder,bank)
+    return (bank.difference(bounds).area<=1e-10
+            and bank.intersection(water).area>=.8*bank.area
+            and course.intersection(water).length>=.9*course.length
+            and estuaries.verified_bridges(folder,bank,roads))
+
+
+def restore(folder, groups, scales, holes, fixed, places, roads, network):
+    """Attach each missing lower course once, with a shared shore opening."""
+    rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
+    lines = river_gaps.drawing(rivers)
+    land = STRtree(list(map(coast.polygon,groups[1])))
+    banks = STRtree(list(map(coast.polygon,groups[6])))
+    isolated = survey.isolated(land,banks,lines)
+    sea = STRtree(big_coast.coastlines(folder))
+    targets = list(courses(lines,isolated,network,sea))
+    if not targets:
+        return 0
+    mouths = [w.coords[-1] for _,_,_,_,w in targets]
+    bodies = STRtree(list(big_rivers.areas(big_rivers.windows(folder,mouths,(598,707)))))
+    choices = defaultdict(list)
+    for group,j,end,tip,course in targets:
+        i = land.nearest(tip)
+        island = land.geometries[i]
+        old = lines.geometries[j]
+        if end==0:
+            old = old.reverse()
+        for k in bodies.query(course.interpolate(course.project(tip)+SECTION),predicate='within'):
+            body = bodies.geometries[k]
+            lower = lower_bank(body,course,tip,island)
+            if not lower:
+                continue
+            bank,head = lower
+            if any(len(t.query(bank,predicate='intersects')) for t in (banks,places,lines)):
+                continue
+            change = approach(old,course,head,network,body)
+            if not change:
+                continue
+            line,removed,added = change
+            if any(len(t.query(part,predicate='intersects')) for part in (removed,added)
+                   for t in (roads,banks)):
+                continue
+            if any(m!=j for part in (removed,added)
+                   for m in lines.query(part,predicate='dwithin',distance=.0002)):
+                continue
+            path = [p for p,_ in groupby(coast.grid(line))]
+            if len(path)<2:
+                continue
+            drawn = river_gaps.drawing([path]).geometries[0]
+            if (not fixed.intersection(rivers[j][1:-1]).issubset(path)
+                    or not drawn.is_simple or not island.covers(drawn)
+                    or not drawn.intersection(bank).equals(head)):
+                continue
+            # Check that the renderer can remove the coastal stroke
+            # across the mouth after both surveys round to the chart grid.
+            shore,outline = groups[1][i][:],coast.grid(bank.exterior)
+            if not river_gaps.bank_contacts([shore],[outline]):
+                continue
+            tail = substring(course,course.project(head),course.length)
+            if verified(folder,bank,tail,roads):
+                choices[group].append((j,path if end else path[::-1],bank,added))
+
+    # Treat overlapping proposals symmetrically, independent of the
+    # order of survey features and the order of the rivers on the plate.
+    proposals = [items[0] for items in choices.values() if len(items)==1]
+    footprints = STRtree([bank.union(added) for _,_,bank,added in proposals])
+    accepted = 0
+    for (j,path,bank,_),area in zip(proposals,footprints.geometries):
+        if len(footprints.query(area,predicate='intersects'))!=1:
+            continue
+        accepted += 1
+        rivers[j][:] = path
+        fixed.update((path[0],path[-1]))
+        if bank.interiors:
+            holes[len(groups[6])] = water_edges.island_paths(bank)
+        groups[6].append(coast.grid(bank.exterior))
+        scales[6].append(river_order.bank_zoom(bank))
+    return accepted

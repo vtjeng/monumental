@@ -206,7 +206,7 @@ class RiverSurvey(unittest.TestCase):
             pins = set()
             with patch('big_rivers.windows',return_value={1:record}), \
                  patch('big_coast.coastlines',return_value=[edge]):
-                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},pins,(self.empty,self.empty),roads,True)
+                count,_,_ = big_rivers.recover(None,groups,{2:[1],4:[]},pins,(self.empty,self.empty),roads,True)
             self.assertEqual(count,int(not blocked))
             land = STRtree([coast.polygon(groups[1][0])])
             gaps = list(survey.isolated(land,self.empty,river_gaps.drawing(groups[2])))
@@ -229,7 +229,7 @@ class RiverSurvey(unittest.TestCase):
                  patch('big_coast.coastlines',return_value=[edge]), \
                  patch('survey.radar_tiles',return_value=['sample']), \
                  patch('survey.tile',return_value=radar):
-                count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},set(),
+                count,_,_ = big_rivers.recover(None,groups,{2:[1],4:[]},set(),
                                               (self.empty,marine),self.empty,True)
             self.assertEqual(count,expected)
             if expected:
@@ -304,7 +304,7 @@ class RiverSurvey(unittest.TestCase):
                      patch('survey.radar_tiles',return_value=['sample']), \
                      patch('survey.tile',return_value=bounds), \
                      patch('worldcover.coverage',return_value=(bounds,wet.buffer(.0002))):
-                    count,_ = big_rivers.recover(None,groups,{2:[1],4:[]},fixed,
+                    count,_,_ = big_rivers.recover(None,groups,{2:[1],4:[]},fixed,
                                                   (self.empty,self.empty),routes,True,offshore=True)
                 self.assertEqual(count,expected)
                 if expected:
@@ -330,7 +330,7 @@ class RiverSurvey(unittest.TestCase):
             places = STRtree([town]) if protected else self.empty
             with patch('big_rivers.windows',return_value={1:record}), \
                  patch('big_coast.coastlines',return_value=[edge]):
-                count,changes = big_rivers.recover(None,groups,{2:[1],4:[]},set(),(places,self.empty),self.empty,True)
+                count,changes,_ = big_rivers.recover(None,groups,{2:[1],4:[]},set(),(places,self.empty),self.empty,True)
             self.assertEqual(count,1)
             land = coast.polygon(groups[1][0])
             self.assertEqual(land.contains(town),protected)

@@ -94,6 +94,10 @@ def confirmed(folder, gain, bank, roads):
             or bank.intersection(water).area<.9*bank.area
             or not worldcover.supports_land(dry,gain,bounds,water)):
         return False
+    return verified_bridges(folder,bank,roads)
+
+
+def verified_bridges(folder, bank, roads):
     gaps = [part for k in roads.query(bank,predicate='intersects')
             for part in get_parts(roads.geometries[k].intersection(bank)) if part.length]
     if not gaps:

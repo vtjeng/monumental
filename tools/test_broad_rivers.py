@@ -1,0 +1,106 @@
+"""Where the map can change from a river stroke to surveyed banks."""
+import unittest
+from unittest.mock import patch
+
+from shapely import LineString, Point, Polygon, STRtree, box
+
+import broad_rivers as broad
+import estuaries
+import coastal_sections as coast
+import river_gaps
+
+
+class BroadRivers(unittest.TestCase):
+    def setUp(self):
+        # The surveyed banks extend above the end of the mapped reach.
+        # A small island remains downstream of the change of pen.
+        self.land = box(-1,0,1,1)
+        self.course = LineString([(0,.2),(0,-.001)])
+        self.tip = Point(0,.1)
+        self.water = box(-.001,-.001,.001,.2).difference(box(.0003,.04,.0006,.05))
+        self.empty = STRtree([])
+
+    def test_open_at_the_coast_and_keep_the_island(self):
+        result = broad.lower_bank(self.water,self.course,self.tip,self.land)
+        self.assertIsNotNone(result)
+        bank,head = result
+        self.assertFalse(bank.contains(Point(.0004,.045)))
+        self.assertFalse(bank.contains(Point(0,.15)))
+        self.assertTrue(bank.exterior.contains(head))
+        self.assertTrue(self.land.covers(bank))
+        shores = [coast.grid(self.land.exterior)]
+        rings = [coast.grid(bank.exterior)]
+        pins = river_gaps.bank_contacts(shores,rings)
+        self.assertEqual(len(pins),2)
+
+    def test_reject_a_course_running_across_a_river_island(self):
+        body = self.water.difference(box(-.0001,.04,.0001,.05))
+        self.assertIsNone(broad.lower_bank(body,self.course,self.tip,self.land))
+
+    def test_reject_a_single_contact_or_no_contact(self):
+        for y in (0,.0001):
+            body = Polygon([(-.001,.2),(-.001,.01),(0,y),(.001,.01),(.001,.2)])
+            self.assertIsNone(broad.lower_bank(body,self.course,self.tip,self.land))
+
+    def test_keep_the_last_upstream_intersection(self):
+        upper = LineString([(-.01,.15),(0,.1)])
+        lower = LineString([(0,.1),(0,0)])
+        old = LineString([(-.008,.14),(-.0002,.102),(-.002,.101)])
+        head = Point(0,.0995)
+        change = broad.approach(old,lower,head,STRtree([upper]),self.water)
+        self.assertIsNotNone(change)
+        line,removed,added = change
+        self.assertEqual(line.coords[-1],head.coords[0])
+        self.assertEqual(removed.coords[-1],old.coords[-1])
+        self.assertIn((0,.1),list(added.coords))
+        self.assertIsNone(broad.approach(old,lower,head,self.empty,self.water))
+
+    def test_road_requires_an_observed_bridge(self):
+        crossing = LineString([(-.1,.02),(.1,.02)])
+        with patch('bridges.survey',return_value={'roads':self.empty}):
+            self.assertFalse(estuaries.verified_bridges(None,self.water,STRtree([crossing])))
+        with patch('bridges.survey',return_value={'roads':STRtree([crossing])}):
+            self.assertTrue(estuaries.verified_bridges(None,self.water,STRtree([crossing])))
+
+    def restore(self, *, places=(), wet=True, reverse=False, other=None):
+        # One connected area runs from well upstream to the sea.
+        # Neither end of the drawn river currently touches water.
+        old = [(0,.18),(0,.1)]
+        course = self.course
+        if reverse:
+            old.reverse()
+            course = course.reverse()
+        groups = [[],[coast.grid(self.land.exterior)],[coast.grid(LineString(old))],[],[],[],[]]
+        scales = {2:[30],4:[],6:[]}
+        holes = {}
+        sea = [LineString([(-1,-.001),(1,-.001)])]
+        network = STRtree([course] if other is None else [course,other])
+        water = self.water if wet else Polygon()
+        with patch('big_coast.coastlines',return_value=sea), \
+             patch('big_rivers.windows',return_value={}), \
+             patch('big_rivers.areas',return_value=[self.water]), \
+             patch('worldcover.coverage',return_value=(self.land,water)):
+            count = broad.restore(None,groups,scales,holes,set(),STRtree(places),self.empty,network)
+        return count,groups,scales,holes
+
+    def test_restore_the_bank_from_either_direction(self):
+        for reverse in (True,False):
+            count,groups,scales,holes = self.restore(reverse=reverse)
+            self.assertEqual(count,1)
+            self.assertIn(groups[2][0][0 if reverse else -1],groups[6][0])
+            self.assertEqual(len(holes[0]),1)
+            self.assertEqual(len(scales[6]),1)
+
+    def test_do_not_flood_a_place_or_draw_an_unconfirmed_channel(self):
+        for kwargs in ({'places':[Point(0,.025)]},{'wet':False}):
+            count,groups,scales,holes = self.restore(**kwargs)
+            self.assertFalse(count)
+            self.assertFalse(groups[6] or holes or scales[6])
+            self.assertEqual(groups[2][0][-1],(0,10000))
+
+    def test_leave_competing_approaches_unchanged(self):
+        # Two surveyed centrelines propose different ties into one bank.
+        other = LineString([(-.0003,.2),(-.0003,-.001)])
+        count,groups,_,_ = self.restore(other=other)
+        self.assertFalse(count)
+        self.assertEqual(groups[2][0][-1],(0,10000))

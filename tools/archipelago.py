@@ -20,6 +20,7 @@ import coastal_roads
 import water_edges
 import named_lakes
 import big_rivers
+import broad_rivers
 import estuaries
 import river_gaps
 import river_seams
@@ -314,8 +315,8 @@ drawn = {i for i,z in starts.items() if z}
 links = river_gaps.restore(root,out,scales,channels,drawn,water,sites,road_lines,
                            fixed,'--cached-alternatives' in sys.argv)
 fixed.update(links)
-recovered,changes = big_rivers.recover(root,out,scales,fixed,anchors,routes,
-                                      '--cached-alternatives' in sys.argv)
+recovered,changes,network = big_rivers.recover(root,out,scales,fixed,anchors,routes,
+                                              '--cached-alternatives' in sys.argv)
 print('Outlets traced along BIG rivers:',recovered)
 # A surveyed bend may be needed only after restoring a river mouth.
 land = STRtree(list(map(survey.polygon,out[1])))
@@ -370,11 +371,13 @@ barriers = STRtree([*(p for p,_ in places),*water_edges.water_bodies(out[6],bank
 big_rivers.restore_headlands(root,out[1],list(map(survey.polygon,out[0])),river_gaps.drawing(visible),
                              barriers,STRtree(road_paths),fixed,'--cached-alternatives' in sys.argv)
 # Only reroute ends still offshore after recovering the missing land.
-retraced,_ = big_rivers.recover(root,out,scales,fixed,anchors,STRtree(road_paths),
+retraced,_,_ = big_rivers.recover(root,out,scales,fixed,anchors,STRtree(road_paths),
                                '--cached-alternatives' in sys.argv,offshore=True)
 print('Offshore ends retraced along BIG rivers:',retraced)
 # An inland confluence can lie in what the coarse coast treats as sea.
 print('Estuaries restored:',estuaries.restore(root,out,scales,fixed,anchors,STRtree(road_paths)))
+print('Broad lower courses restored:',broad_rivers.restore(
+    root,out,scales,bank_islands,fixed,anchors[0],STRtree(road_paths),network))
 contacts = river_gaps.bank_contacts(out[1],out[6])
 barriers = STRtree([*(p for p,_ in places),*road_paths,*routes.geometries,*river_gaps.drawing(out[2]+out[4]).geometries])
 if estuaries.realign(root,out,bank_islands,contacts,fixed,barriers):

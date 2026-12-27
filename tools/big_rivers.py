@@ -762,7 +762,7 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
         isolated = list(survey.isolated(islands,banks,lines))
         tips = list(targets(islands,lines,isolated))
     if not tips:
-        return 0,STRtree([])
+        return 0,STRtree([]),STRtree([])
     locations = [p.coords[0] for _,_,_,p in tips]
     sea = STRtree(big_coast.coastlines(folder))
     ways = network(windows(folder,locations,(566,673)))
@@ -861,4 +861,4 @@ def recover(folder, groups, scales, fixed, anchors, roads, cached_only, *, offsh
             solved.add(j)
         else:
             solved.update(next(group for group in isolated if j in group))
-    return len(added),STRtree(shore_changes)
+    return len(added),STRtree(shore_changes),network_lines
