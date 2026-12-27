@@ -458,25 +458,29 @@ if(typeof Worker!=='undefined'&&typeof OffscreenCanvas!=='undefined'){
 // Project once. Draw only roads that intersect the current sheet and
 // use the same weights throughout a pan at a given scale.
 let roadPaths;
-function drawRoads(){
- const z=Math.min(level,scale/14);
- if(z<=roadStarts[0])return;
- if(!roadPaths)roadPaths=roadLines.map(([rank,places])=>{
-  const path=new Path2D();
+const roadDetail=(z,k)=>Math.min(z,k/14);
+function mappedRoads(){
+ return roadPaths??=roadLines.map(([rank,places])=>{
+  const path=new Path2D(),points=new Float64Array(places.length);
   let l=Infinity,r=-Infinity,t=-Infinity,b=Infinity;
   for(let i=0;i<places.length;i+=2){
    const [x,y]=conic(places[i],places[i+1]);
    l=Math.min(l,x);r=Math.max(r,x);t=Math.max(t,y);b=Math.min(b,y);
-   if(i)path.lineTo(x*.93,-y);else path.moveTo(x*.93,-y)
+   points[i]=x*.93;points[i+1]=-y;
+   if(i)path.lineTo(points[i],points[i+1]);else path.moveTo(points[i],points[i+1])
   }
-  return {rank,path,l,r,t,b}
- });
+  return {rank,path,points,l,r,t,b}
+ })
+}
+function drawRoads(){
+ const z=roadDetail(level,scale);
+ if(z<=roadStarts[0])return;
  const dx=w/scale/1.86,dy=h/scale/2;
  c.save();c.translate(...screen(0,0));c.scale(scale,scale);
  c.lineJoin='round';c.lineCap='round';c.strokeStyle='#965317';
  const extraWeight=small?.32*detailOpacity(z,5):0;
  const opacity=[.76,.66,.57].map((alpha,i)=>alpha*detailOpacity(z,roadStarts[i]));
- for(const {rank,path,l,r,t,b} of roadPaths){
+ for(const {rank,path,l,r,t,b} of mappedRoads()){
   if(!opacity[rank]||l>cx+dx||r<cx-dx||b>cy+dy||t<cy-dy)continue;
   c.globalAlpha=opacity[rank];c.lineWidth=(1.16-.17*rank+extraWeight)/scale;c.stroke(path)
  }

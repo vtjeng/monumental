@@ -109,25 +109,32 @@ function channelPoints(branch){
 }
 // Keep shores and the national border in map coordinates. The pen releases
 // the original vertices after building its strokes.
-function nameLines(path,starts){
+function nameLines(path,starts=0){
  return segments.get(path).map(({points},i)=>{
   const projected=new Float32Array(points.length);
   for(let j=0;j<points.length;j+=2){
    projected[j]=points[j]*.93/1000;
    projected[j+1]=-points[j+1]/1000
   }
-  return {points:projected,first:starts?.[i]||0}
+  return {points:projected,first:Array.isArray(starts)?starts[i]:starts}
  })
 }
 const nameEdges=borderIndex([land,lakes,frontier].flatMap(path=>nameLines(path)));
-const nameRivers=water.flatMap((path,i)=>nameLines(path,i===3?geometry.fineRiverStarts:null));
-function riverIndex(){
+const nameStrokes=[
+ ...water.flatMap((path,i)=>nameLines(path,i===3?geometry.fineRiverStarts:0)),
+ ...rails.flatMap((path,i)=>nameLines(path,railStarts[i]))
+];
+function networkIndex(){
  // Invert the pen's reveal scale, then express it in the same optical
  // units as the lettering. A narrow sheet reveals tributaries later.
- return borderIndex(nameRivers.map(({points,first})=>{
-  const z=Math.max(1,first/detailScale(1,base));
+ function line(points,first,detail){
+  const z=Math.max(1,first/detail(1,base));
   return {points,start:base*z/inkRatio(z)}
- }))
+ }
+ return borderIndex([
+  ...nameStrokes.map(({points,first})=>line(points,first,detailScale)),
+  ...mappedRoads().map(({points,rank})=>line(points,roadStarts[rank],roadDetail))
+ ])
 }
 function edgeUntil(x,y,dx,dy,width,height,t,margin,lines=nameEdges){
  const b={x:(x-w/2)/base+centreLon()*.93,y:(y-h/2)/base-principal,dx,dy};
@@ -658,13 +665,13 @@ function composeNames(inBatches=false,priority=null){
    if(earliest<limit)add(pick,[pick.b],pick.t);
    else if(limit<maxT)later.push([i,limit])
   }
-  function clearRiver(item,rivers){
+  function clearNetwork(item,network){
    const {x,y,W,fs,t}=item;
-   if(!edgeUntil(x,y,item.dx,item.dy,W,fs,t,0,rivers))return;
+   if(!edgeUntil(x,y,item.dx,item.dy,W,fs,t,0,network))return;
    for(const [side,vertical] of anchors){
     const {b,dx,dy}=villagePosition(x,y,W,fs,item.village,side,vertical);
-    if(edgeUntil(x,y,dx,dy,W,fs,t)||edgeUntil(x,y,dx,dy,W,fs,t,0,rivers))continue;
-    if(!relocate(item.b,b))continue;
+    const clear=()=>!edgeUntil(x,y,dx,dy,W,fs,t,0,network)&&!edgeUntil(x,y,dx,dy,W,fs,t);
+    if(!relocate(item.b,b,clear))continue;
     Object.assign(item,{b,dx,dy});
     return
    }
@@ -688,10 +695,10 @@ function composeNames(inBatches=false,priority=null){
    }
    // These villages have not yet been painted. Change sides only in
    // space left after every other name has secured its full zoom range.
-   let rivers;
+   let network;
    for(let i=from;i<placed.length;i++){
     if(i%128===0)yield;
-    if(placed[i].village)clearRiver(placed[i],rivers??=riverIndex())
+    if(placed[i].village)clearNetwork(placed[i],network??=networkIndex())
    }
   }
   const job=fitVillages();

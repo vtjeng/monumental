@@ -74,10 +74,11 @@ function reservations(step,maxScale,epsilon=0){
  }
  // Keep the entire original interval. An empty interval releases the
  // old box in every cell while testing the replacement against its peers.
- function relocate(original,replacement){
+ // Inspect the linework only if no other name needs that space.
+ function relocate(original,replacement,accept){
   const {start,end}=original;
   original.end=start;
-  if(clearFrom(replacement,start,start,end)>start){
+  if(clearFrom(replacement,start,start,end)>start||accept&&!accept()){
    original.end=end;
    return false
   }

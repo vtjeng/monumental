@@ -49,14 +49,17 @@ function fixture(){
    for(const [key,runs] of shore)nameEdges.set(key,runs);
    return compose(1000,850).items.find(n=>n.minor)
   }
-  function villageBesideRiver(first){
+  function villageBesideRiver(first,road=false){
    nameEdges.clear();
    const [,lon,lat]=localTowns.at(-1);
    const [u,v]=conic(lon,lat),x=.93*u+.12;
    // An eastward name crosses the channel early but clears it before
    // the last zoom levels. At 25× the offset projects to about 59 px,
    // beyond the 48 px occupied by the word and its gap from the dot.
-   nameRivers.splice(0,nameRivers.length,{points:[x,-v-1,x,-v+1],first});
+   nameStrokes.splice(0,nameStrokes.length,{points:[x,-v-1,x,-v+1],first});
+   roadLines.length=0;
+   if(road)roadLines.push([0,[lon+.13,lat-1,lon+.13,lat+1]]);
+   roadPaths=null;
    return compose(1000,850).items.find(n=>n.village)
   }
   function neighbours(assert){
@@ -76,7 +79,7 @@ function fixture(){
   }
   return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,villageBesideRiver,neighbours,checkFrontier}
  }
-const setup=new Function('document','Path2D','localTowns',src+'\nreturn ('+fixture+')()');
+const setup=new Function('document','Path2D','localTowns','roadLines=[]',src+'\nreturn ('+fixture+')()');
 const doc={querySelector:()=>({getContext:()=>ctx})};
 class Path2D{moveTo(){}lineTo(){}closePath(){}}
 const {regions,plan,compose,checkFrontier}=setup(doc,Path2D);
@@ -230,4 +233,7 @@ locals.push(...Array(900).fill(['District',81,15]),['Village',87,12]);
 const bank=villageBesideRiver(0),late=villageBesideRiver(25);
 assert(bank.dx<0&&late.dx>0,'village ignored when its river comes into view');
 assert.equal(bank.t,late.t,'moving away from the river delayed the label');
+const besideRoad=villageBesideRiver(25,true);
+assert(besideRoad.dx<0,'village placed across the road before the tributary is visible');
+assert.equal(besideRoad.t,late.t);
 console.log(frames+' frames inside state boundaries, '+layouts+' layouts checked over continuous zoom');
