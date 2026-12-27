@@ -1,0 +1,65 @@
+/* The illustration is a layer inside a sized frame. Even a missing or
+   partially decoded file cannot contribute to its parent's height. */
+figure.drawing{margin:14px 0 19px;text-align:center}
+.drawing .plate{
+ display:block;position:relative;width:100%;height:clamp(130px,min(27svh,65cqw),21rem);
+ border:0;background:transparent;opacity:1;cursor:zoom-in;mix-blend-mode:multiply
+}
+.drawing .plate img,#body .drawing .plate img{
+ position:absolute;inset:0;width:100%;height:100%;max-height:none;max-width:none;margin:0;
+ object-fit:contain;display:block;opacity:0;mix-blend-mode:normal;pointer-events:none
+}
+.drawing .plate[data-state=ready] img{opacity:1}
+.drawing .plate:disabled{cursor:default}
+.drawing .plate[data-state=error]{cursor:pointer;text-decoration:underline;color:#254e69}
+.plate-status{font:italic .94rem/1.4 Source,Georgia,serif}
+.plate[data-state=pending] .plate-status{color:#576062;animation:show-status .01s .16s both}
+@keyframes show-status{from{visibility:hidden}to{visibility:visible}}
+.drawing figcaption,#print figcaption{color:#414b4f;font:italic .9rem/1.3 Source,Georgia,serif;margin:7px auto 0;text-align:center;text-wrap:balance}
+.drawing figcaption span,#print figcaption span{display:block;font:normal .8125rem/1.4 Source,Georgia,serif;letter-spacing:.025em;margin-top:3px}
+#print{
+ width:min(94vw,max(21rem,calc((90svh - 8.5rem)*var(--ratio) + 3rem)),calc(var(--natural) + 3rem));
+ max-width:94vw;max-height:92svh;overflow:auto
+}
+#print figure{margin:0;padding:2.55rem 1.5rem 1rem}
+#print img{width:100%;height:auto;aspect-ratio:var(--ratio);max-width:100%;max-height:max(5rem,calc(90svh - 8.5rem));object-fit:contain;display:block;margin:auto;mix-blend-mode:multiply}
+#print .close{top:3px;right:4px}
+#body .drawing .plate{height:clamp(120px,26svh,240px)}
+#body .drawing{margin:12px 0 18px}
+@media(prefers-reduced-motion:no-preference){
+ .plate[data-state=ready] img{transition:opacity 120ms ease-out}
+}
+#print .retry-full{position:absolute;left:12px;top:6px;line-height:30px;font-size:.9rem;color:#184e78;text-decoration:underline}
+/* Single-colour marks use the same ink as the corresponding numbered pins. */
+.faith-mark{
+ display:inline-block;flex:none;vertical-align:-.19em;width:1.25em;height:1.25em;
+ fill:currentColor;stroke:none;stroke-linecap:round;stroke-linejoin:round;
+ color:var(--color);pointer-events:none
+}
+.faith-mark[data-f=H]{--color:#a02b2d}
+.faith-mark[data-f=B]{--color:#1a527f}
+.faith-mark[data-f=J]{--color:#07624e}
+.filters [data-emblem]{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.filters .faith-mark{width:1.22em;height:1.22em}
+.kind .faith-mark{width:1.65em;height:1.65em;margin-right:-.36em}
+#tip .faith-mark,#body .faith-mark{margin-right:.28em}
+@media(max-height:540px) and (min-width:500px){
+ .filters button,.filters button:first-child{padding-inline:0;gap:3px}
+}
+
+/* Only the historical prints take on the colour of the paper. */
+.drawing.photograph .plate,#print .photograph img{mix-blend-mode:normal}
+.drawing figcaption .photo-credit,#print figcaption .photo-credit{
+ letter-spacing:normal;color:#394d59;line-height:1.6;overflow-wrap:anywhere
+}
+.photo-credit a,#body .photo-credit a{
+ color:#153e61;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;font:inherit
+}
+.photo-credit a:last-of-type{white-space:nowrap}
+#print figcaption .source-detail{display:block;font:inherit;letter-spacing:inherit;margin:0}
+@media(hover:hover){
+ .photo-credit a:hover,#body .photo-credit a:hover{color:#006154}
+}
+@media(max-width:540px){
+ #print figure{padding-inline:.625rem}
+}

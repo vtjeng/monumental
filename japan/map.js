@@ -1,0 +1,447 @@
+'use strict';
+const {shores,lakes,rivers,roads}=geography;
+// Bucket the dense local detail so a pan only visits nearby settlements.
+function partition(rows){
+ const cells=new Map();
+ for(const row of rows){
+  const key=Math.floor(row.lon)*100+Math.floor(row.lat);
+  if(!cells.has(key))cells.set(key,[]);
+  cells.get(key).push(row)
+ }
+ return function* nearby(){
+  const {lon,lat,scale}=camera;
+  const dx=(w/2+120)/scale/east,dy=(h/2+120)/scale;
+  for(let i=Math.floor(lon-dx);i<=lon+dx;i++)for(let j=Math.floor(lat-dy);j<=lat+dy;j++){
+   const cell=cells.get(i*100+j);
+   if(cell)yield*cell
+  }
+ }
+}
+const terrain=planLandscape();
+const ridges=partition(terrain.relief),hamlets=partition(terrain.settlements);
+// The southern inlet of Chikubu would cut through Hōgon-ji. Stretch
+// the surveyed outline around its fixed anchor, leaving room for the
+// stairs on the east and the oval on the west. Cap the extra width at
+// regional scales so the island stays inside Lake Biwa.
+const chikubu=lakes[geography.chikubu];
+const hogon=sites.find(s=>s.slug==='hogon-ji');
+function islandMargin(k){
+ const growth=nameScale(k);
+ const room=Math.min(k*.012,(w<540||h<430?34:46)*growth);
+ return room*reveal(k,350,2)
+}
+const bounds=new Map();
+for(const line of [...shores,...lakes,...rivers,...roads]){
+ let l=180,r=0,t=0,b=90;
+ for(let i=0;i<line.length;i+=2){
+  l=Math.min(l,line[i]);r=Math.max(r,line[i]);t=Math.max(t,line[i+1]);b=Math.min(b,line[i+1])
+ }
+ bounds.set(line,[l,t,r,b])
+}
+// Prefer a cartouche on the landward side of a riverside building.
+const bank=new Map();
+for(const line of [...rivers,...shores,...lakes]){
+ const [left,top,right,bottom]=bounds.get(line);
+ for(const s of sites){
+  if(s.slug==='megane-bridge'||s.slug==='hogon-ji')continue;
+  let best=bank.get(s)?.d??.04;
+  if((left-s.lon)*east>best||(s.lon-right)*east>best||bottom-s.lat>best||s.lat-top>best)continue;
+  for(let i=2;i<line.length;i+=2){
+   const x=(line[i-2]-s.lon)*east,y=s.lat-line[i-1];
+   const dx=(line[i]-line[i-2])*east,dy=line[i-1]-line[i+1];
+   if(Math.abs(x)>best+Math.abs(dx)||Math.abs(y)>best+Math.abs(dy))continue;
+   const t=Math.min(1,Math.max(0,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+   const a=x+t*dx,b=y+t*dy,d=Math.hypot(a,b);
+   if(d&&d<best){
+    best=d;bank.set(s,{u:a/d,v:b/d,d})
+   }
+  }
+ }
+}
+function inside(x,y,pad=0){return x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad}
+// At street scale the far side of Honshu can be a million pixels away.
+// Clip closed rings to a small apron before filling or stroking them.
+// Keep the intersections with each edge so an island surrounding the
+// entire viewport still fills it, without introducing a visible outline.
+const apron=24;
+function clipRing(ring){
+ for(const [axis,edge,sign] of [[0,-apron,1],[0,w+apron,-1],[1,-apron,1],[1,h+apron,-1]]){
+  if(!ring.length)break;
+  const next=[];
+  let a=ring[ring.length-1],u=(a[axis]-edge)*sign;
+  for(const b of ring){
+   const v=(b[axis]-edge)*sign;
+   if((u<0)!==(v<0)){
+    const t=u/(u-v);
+    next.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])])
+   }
+   if(v>=0)next.push(b);
+   a=b;u=v
+  }
+  ring=next
+ }
+ return ring
+}
+function pathOf(lines,minSize,closed=false,river=lines===rivers){
+ const path=new Path2D(),k=camera.scale;
+ // Add a slow sweep of the brush beneath the fine grain of a road.
+ // Use map coordinates so the two strokes of a junction meet, and
+ // retrace exactly the same bends when panning or reversing a zoom.
+ const sweep=closed||river?0:Math.min(3,k*.0003)*reveal(k,600,1);
+ const dashed=river&&k>1100;
+ const pad=12;
+ const dx=(w/2+pad)/k/east,dy=(h/2+pad)/k;
+ const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
+ for(const line of lines){
+  const [l,t,r,b]=bounds.get(line);
+  const extra=line===chikubu?islandMargin(k):0;
+  if(Math.max(t-b,r-l)*k<minSize)continue;
+  const [left,top]=project(l,t),[right,bottom]=project(r,b);
+  const edge=pad+3*extra;
+  if(right<-edge||left>w+edge||bottom<-edge||top>h+edge)continue;
+  // Finish the irregular shoreline before clipping. Panning must
+  // preserve the same pen strokes along the edge of the screen.
+  const ring=closed&&(left<-apron||top<-apron||right>w+apron||bottom>h+apron)?[]:null;
+  function add(x,y,first=false){
+   if(sweep){
+    const eastward=(x-w/2)/k+camera.lon*east,southward=(y-h/2)/k-camera.lat;
+    const a=eastward*320+southward*150,b=southward*310-eastward*91;
+    x+=sweep*(Math.sin(b+.85)+.36*Math.sin(a+2.1*b));
+    y+=sweep*(Math.sin(a)+.36*Math.sin(2.6*a-b))
+   }
+   if(ring)ring.push([x,y]);
+   else if(first)path.moveTo(x,y);
+   else path.lineTo(x,y)
+  }
+  let u,v;
+  for(let i=0;i<line.length;i+=2){
+   let [x,y]=project(line[i],line[i+1]);
+   if(extra){
+    const dx=(line[i]-hogon.lon)*east*1000;
+    // Broaden the inlet near the anchor, tapering the extra width
+    // towards the headlands. Leave more paper to the west.
+    x+=extra*(.35*dx+1.36*Math.tanh(dx)-.22);
+    y+=extra*(1+(hogon.lat-line[i+1])*460)
+   }
+   if(!i){add(x,y,true);u=x;v=y;continue}
+   // Collapse subpixel detail and runs wholly beyond one edge. Keep
+   // the first and last points so a closed shoreline still winds around
+   // the viewport. Preserve the dash origin of larger waterways.
+   if(i+2<line.length&&!dashed&&!extra){
+    if(Math.abs(x-u)<.55&&Math.abs(y-v)<.55)continue;
+    if((x<-pad&&u<-pad&&line[i+2]<west)||(x>w+pad&&u>w+pad&&line[i+2]>eastEdge)||
+       (y<-pad&&v<-pad&&line[i+3]>north)||(y>h+pad&&v>h+pad&&line[i+3]<south))continue
+   }
+   const length=Math.hypot(x-u,y-v);
+   if(length>4&&(dashed||(Math.min(x,u)<w+pad&&Math.max(x,u)>-pad&&Math.min(y,v)<h+pad&&Math.max(y,v)>-pad))){
+    // Add finer pen marks between existing ones without redrawing the
+    // whole segment each time its screen length crosses a threshold.
+    const seed=Math.round(line[i]*1e5)+i;
+    function drift(a,b,x,y,length,id){
+     if(length<=4)return;
+     const rand=brush(Math.imul(seed^id,2654435761));
+     const weight=1.26*smooth((length-4)/4);
+     const m=(a+x)/2+(rand()-.5)*weight,n=(b+y)/2+(rand()-.5)*weight;
+     drift(a,b,m,n,length/2,id*2);
+     add(m,n);
+     drift(m,n,x,y,length/2,id*2+1)
+    }
+    drift(u,v,x,y,length,1)
+   }
+   add(x,y);
+   u=x;v=y
+  }
+  if(ring){
+   const points=clipRing(ring);
+   if(!points.length)continue;
+   path.moveTo(...points[0]);
+   for(let i=1;i<points.length;i++)path.lineTo(...points[i])
+  }
+  if(closed)path.closePath()
+ }
+ return path
+}
+function stroke(path,colour,width,pen=c){
+ pen.lineWidth=width;pen.strokeStyle=colour;pen.stroke(path)
+}
+function riverWidth(k){return Math.min(11,Math.sqrt(k/320)+.3)}
+function roadWidth(k){return Math.max(.68,Math.min(6,Math.sqrt(k/285)))}
+function drawRidges(k,pen){
+ for(const ridge of ridges()){
+  const {lon,lat,size,height,seed,clearance}=ridge;
+  const [x,y]=project(lon,lat);
+  if(!inside(x,y,100))continue;
+  const alpha=ridgeInk(k,ridge);
+  if(!alpha)continue;
+  pen.globalAlpha=.88*alpha;
+  hill(x,y,size,height,seed,ridgeScale(k,clearance),pen)
+ }
+}
+function landscape(stamps){
+ const k=camera.scale;
+ const land=pathOf(shores,1,true),water=pathOf(lakes,1,true);
+ const detailInk=reveal(k,80,.6);
+ c.lineCap=c.lineJoin='round';
+ c.fillStyle='#c5d5d3';c.fillRect(0,0,w,h);
+ c.fillStyle='#fff9ea';c.fill(land,'evenodd');
+ c.fillStyle='#b3cacc';c.fill(water,'evenodd');
+ for(const line of [land,water]){
+  if(detailInk){
+   c.globalAlpha=detailInk;stroke(line,'#4d766b28',5);c.globalAlpha=1
+  }
+  stroke(line,'#475546a0',1.15);
+  stroke(line,'#38311fc0',.52)
+ }
+ const dry=new Path2D(water);
+ dry.rect(0,0,w,h);
+ const pen=mapInk;
+ if(pen.canvas.width!==canvas.width||pen.canvas.height!==canvas.height){
+  pen.canvas.width=canvas.width;pen.canvas.height=canvas.height
+ }
+ pen.setTransform(c.getTransform());
+ pen.clearRect(0,0,w,h);
+ pen.lineCap=pen.lineJoin='round';
+ pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
+ drawRidges(k,pen);
+ drawVillages(k,pen);
+ pen.globalAlpha=1;
+ drawRoutes(k,detailInk,pen,stamps);
+ pen.restore();
+ for(const stamp of stamps)reservePaper(stamp)
+}
+function drawVillages(k,pen){
+ if(k<=550)return;
+ for(const {lon,lat,drawing,start} of hamlets()){
+  const [x,y]=project(lon,lat);
+  if(!inside(x,y,40))continue;
+  if(k<=start)continue;
+  const clear=plan.clearFrom(box(lon,lat,32,22),start/2);
+  pen.globalAlpha=reveal(k,start,.25)*reveal(k/nameScale(k),clear,.25);
+  if(pen.globalAlpha)scene(pen,4+drawing,x,y,40*Math.min(1.2,.46+k/12600))
+ }
+}
+// Keep the pen work separate so a stamp can lift the ink beneath it
+// without erasing the paper, coastline or colour of the sea.
+const mapInk=surface(1,1);
+// Source files can split one river into hundreds of reaches. Keep
+// connected stretches together and combine the fully visible ink so
+// confluences and shared roads do not acquire extra outlines.
+function network(lines,starts){
+ const groups=new Map();
+ for(const [i,line] of lines.entries()){
+  const start=starts[i];
+  if(!groups.has(start))groups.set(start,[]);
+  groups.get(start).push(line)
+ }
+ return [...groups].sort(([a],[b])=>a-b)
+}
+const drainage=network(rivers,geography.riverStarts);
+const highways=network(roads,geography.roadStarts);
+function routeFade(k,start){return reveal(k,start,.6)}
+function routePaths(groups,k){
+ const solid=[],paths=[];
+ for(const [start,lines] of groups){
+  const alpha=routeFade(k,start);
+  if(!alpha)break;
+  if(alpha===1)solid.push(...lines);
+  else paths.push({path:pathOf(lines,0,false,groups===drainage),alpha})
+ }
+ if(solid.length)paths.unshift({path:pathOf(solid,0,false,groups===drainage),alpha:1});
+ return paths
+}
+function drawRoutes(k,detailInk,pen,stamps){
+ function trace(paths,colour,width,weight=1){
+  if(!weight)return;
+  for(const {path,alpha} of paths){
+   pen.globalAlpha=alpha*weight;
+   stroke(path,colour,width,pen)
+  }
+ }
+ pen.save();
+ const streams=routePaths(drainage,k);
+ const breadth=riverWidth(k);
+ const ink=Math.min(1,.55+k/500);
+ trace(streams,'#3247416b',breadth+1.2,ink*detailInk);
+ trace(streams,'#3c4d44a1',breadth+.69,ink);
+ trace(streams,'#a4bec7',breadth,ink);
+ trace(streams,'#dce6eb69',breadth*.65,ink*detailInk);
+ if(k>1100){
+  pen.setLineDash([3,8,6,9,1,5]);
+  trace(streams,'#32495f94',.6,reveal(k,1100));pen.setLineDash([])
+ }
+ // Clear terrain and water beneath a crossing before laying the road
+ // over them. The road can then show through open bays in the gate.
+ for(const stamp of stamps){
+  if(stamp.crossing)reservePaper(stamp,true)
+ }
+ const ways=routePaths(highways,k);
+ const width=roadWidth(k);
+ trace(ways,'#c181391f',width*1.8);
+ trace(ways,'#9353279c',width+Math.min(1.4,k/700));
+ trace(ways,'#edc77e',width);
+ trace(ways,'#fff3d836',width*.46);
+ pen.restore()
+}
+const dotOutline=new Path2D();
+dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
+// A grazing road keeps the soft edge that hides slivers above roofs.
+// A crossing gets the same narrow strip of paper as a cartouche.
+const rim=1.25,buildingMargin=5;
+function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask,arches},beforeRoads=false){
+ const pen=mapInk;
+ pen.save();pen.translate(x,y);pen.scale(scale,scale);
+ pen.globalCompositeOperation='destination-out';
+ if(arches)pen.clip(arches,'evenodd');
+ const ink=smooth(opacity/.14);
+ pen.strokeStyle='#000';
+ if(crossing&&!beforeRoads){
+  pen.save();
+  if(mask)pen.clip(mask,'evenodd');
+  pen.globalAlpha=ink;
+  pen.lineWidth=2*rim/scale;
+  pen.fill(edge);pen.stroke(edge);pen.restore()
+ }
+ const strength=beforeRoads?crossing:1-crossing;
+ if(strength){
+  // Keep water out of open gateways throughout the handover.
+  pen.globalAlpha=beforeRoads?ink:ink*strength;
+  pen.fill(outline);
+  pen.globalAlpha=ink*strength;
+  pen.lineWidth=2*pad/scale;
+  pen.stroke(outline);
+  if(building&&pad===buildingMargin){
+   for(let gap=1;gap<buildingMargin;gap++){
+    pen.globalAlpha=ink*strength*(1-gap/buildingMargin);
+    pen.lineWidth=2*(pad+gap)/scale;
+    pen.stroke(outline)
+   }
+  }
+ }
+ pen.restore();
+ // Keep the wash and the shoreline out of the fine timberwork too.
+ if(!building||beforeRoads)return;
+ c.save();c.translate(x,y);c.scale(scale,scale);
+ c.globalAlpha=opacity;
+ c.fillStyle=c.strokeStyle='#fff9ea';c.lineWidth=8/scale;
+ c.fill(outline);c.stroke(outline);
+ c.restore()
+}
+// Only the physical edges and controls clip an inscription. A clipped
+// name still owns its space on the sheet, including during a gesture.
+function edgeInk(x,y,rx,ry,controls){
+ let gap=Math.min(x-rx,w-x-rx,y-ry,h-y-ry)-5;
+ for(const b of controls)gap=Math.min(gap,Math.max(Math.abs(x-b.x)-rx-b.dx,Math.abs(y-b.y)-ry-b.dy));
+ return smooth(gap/12)
+}
+let plan;
+function planSheet(){
+ const small=w<540||h<430;
+ if(focusSite&&!within.includes(focusSite))focusSite=null;
+ if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite){
+  const order=focusSite?[focusSite,...within.filter(s=>s!==focusSite)]:within;
+  plan={within,focus:focusSite,small,...planNames(order,small)}
+ }
+}
+function markSites(controls){
+ markers=[];
+ const shown=new Set(),points=[],stamps=[];
+ const scale=camera.scale;
+ const growth=nameScale(scale);
+ const z=scale/growth;
+ for(const pin of plan.pins){
+  const {s,size,art,side,bw,bh,cw,ch}=pin;
+  const [x,y]=project(s.lon,s.lat);
+  if(!inside(x,y))continue;
+  const {alpha,full,size:factor,caption}=inscription(z,pin);
+  // Only the anchor decides when a building leaves the frame. Neither
+  // its growing roof nor the oval can turn it back into a dot.
+  const ink=alpha*edgeInk(x,y,0,0,controls);
+  if(ink<.01)continue;
+  const opacity=ink*full,point=ink*(1-full);
+  const el=s.button;
+  let offset=0,dy=0;
+  if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
+  if(opacity){
+   const {building,label}=stamp(s,size,art);
+   // The button and its lettering follow the map scale. Only the
+   // drawing grows from a miniature as new space opens around it.
+   building.canvas.style.width=bw*factor+'px';
+   building.canvas.style.height=bh*factor+'px';
+   const bridge=s.slug==='megane-bridge';
+   // At district scale let through roads meet the drawing. Fade the
+   // wider margin back in over the outer 30% as a road clears the roof.
+   const distance=z/(factor*pin.roadClearance);
+   const crossing=bridge?0:reveal(scale,1500,.55)*smooth((1-distance)/.3);
+   stamps.push({outline:building.outline,edge:building.edge,mask:building.mask,arches:building.arches,
+    x,y,scale:growth*factor,opacity,
+    building:true,pad:bridge?2:buildingMargin,crossing});
+   if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
+   if(point)points.push({s,x,y,point});
+   const X=x+side*(bw*factor+cw)/2*growth;
+   const Y=y+pin.dy*growth;
+   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls);
+   if(visible){
+    offset=side*cw/2*growth;
+    dy=pin.dy;
+    stamps.push({outline:label.outline,x:X,y:Y,scale:growth,opacity:opacity*visible,pad:rim});
+    if(el.lastChild!==label.canvas)el.append(label.canvas);
+    el.style.flexDirection=side>0?'row':'row-reverse';
+    label.canvas.style.opacity=visible
+   }else if(el.lastChild===label.canvas)label.canvas.remove();
+   // Centre the button on the oval. Asymmetric margins hold the
+   // drawing at its surveyed position and keep both targets clickable.
+   building.canvas.style.marginBlock=Math.max(0,-2*dy)+'px '+Math.max(0,2*dy)+'px'
+  }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
+  el.style.transform='translate('+(x+offset)+'px,'+(y+dy*growth)+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
+  el.style.opacity=opacity||point;
+  // Keep painting the fade without making blank paper clickable.
+  // Count the dot too, even when the building is only just appearing.
+  el.inert=ink<.25;
+  shown.add(s);el.hidden=false;
+  markers.push({s,X:x,Y:y})
+ }
+ landscape(stamps);
+ c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
+ c.save();
+ for(const {s,x,y,point} of points){
+  c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)
+ }
+ c.restore()
+ for(const site of sites)if(!shown.has(site))site.button.hidden=true;
+ syncLocation();
+ c.save();c.globalCompositeOperation='multiply';
+ for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
+  const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
+  if(!inside(x,y))continue;
+  const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,controls);
+  if(!alpha)continue;
+  c.save();c.translate(x,y);c.globalAlpha=alpha;
+  write(c,name,size*growth,Math.round(100*lon),major?'#603822':'#503b29');c.restore()
+ }
+ if(scale<125){
+  c.globalCompositeOperation='source-over';
+  for(const {lon,lat,width,drawing,start} of plan.boats){
+   const [x,y]=project(lon,lat),size=width*growth;
+   c.globalAlpha=boatInk(z,start)*edgeInk(x,y,size/2,size/3,controls);
+   if(c.globalAlpha)scene(c,drawing,x,y,size)
+  }
+ }
+ c.restore()
+}
+function paint(){
+ const used=[];
+ const rect=frame.getBoundingClientRect();
+ for(const ctrl of [$('#views'),$('.zoom')]){
+  const box=ctrl.getBoundingClientRect();
+  used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
+ }
+ planSheet();markSites(used);
+ c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
+ frame.dataset.painted=''
+}
+Promise.all([document.fonts.load('24px Brush'),portraits.decode(),scenes.decode()]).then(()=>{
+ measure();
+ frame.dataset.ready='';offerPlace();
+ document.documentElement.classList.remove('loading');
+ observeMapResize(measure)
+}).catch(error=>{loadingDelay();console.error(error)})

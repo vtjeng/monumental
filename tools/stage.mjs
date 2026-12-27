@@ -17,7 +17,8 @@ function check(root, dir = root) {
       'Unexpected asset or symlink at ' + path);
   }
 }
-for (const dir of ['dist','series','indonesia']) {
+check('shared');
+for (const dir of ['dist','series','indonesia','japan']) {
   check(dir);
   assert(lstatSync(dir+'/index.html').isFile());
 }
@@ -25,8 +26,13 @@ rmSync('public', { recursive: true, force: true });
 cpSync('series','public',{recursive:true});
 cpSync('dist','public/india',{recursive:true});
 cpSync('indonesia','public/indonesia',{recursive:true});
+for (const name of readdirSync('shared')) {
+  assert(!existsSync('japan/'+name), 'Cannot shadow shared resource '+name);
+}
+cpSync('shared','public/japan',{recursive:true});
+cpSync('japan','public/japan',{recursive:true});
 // Keep India runnable in place for the historical rendering tests.
-// Every edition receives exactly the same reader, typography and controls.
+// Indonesia uses India's reader, typography and controls.
 for (const name of ['fonts','mark.svg','atlas.css','inscriptions.css','revised.css',
                     'illustrations.css','illustrations.js','reader.js','share.js','controls.js','splitter.js','swipe.js']) {
   assert(!existsSync('indonesia/'+name), 'Cannot shadow shared resource '+name);
@@ -35,4 +41,5 @@ for (const name of ['fonts','mark.svg','atlas.css','inscriptions.css','revised.c
 cpSync('dist/mark.svg','public/mark.svg');
 for(const name of ['favicon.png','apple-touch-icon.png']){
   cpSync('series/'+name,'public/indonesia/'+name);
+  cpSync('series/'+name,'public/japan/'+name);
 }

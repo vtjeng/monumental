@@ -393,16 +393,17 @@ def check(browser,url):
     p.on('response',lambda r:errors.append(r.url) if r.status>=400 else None)
     show(p,url)
     assert p.locator('h1').inner_text()=='An Atlas of Monuments'
-    for volume in ['india','indonesia']:
+    for volume,expected,count in [('india',['AtlasBold','AtlasRoman','AtlasSloped'],50),
+                                  ('indonesia',['ChartHand','ChartNote'],50),
+                                  ('japan',['Brush'],87)]:
         p.locator(f'nav a[href="{volume}/"]').press('Enter')
         p.wait_for_selector('#map[data-ready]')
-        expected=['AtlasBold','AtlasRoman','AtlasSloped'] if volume=='india' else ['ChartHand','ChartNote']
         loaded=p.evaluate("[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family)")
         assert all(f in loaded for f in expected),loaded
-        assert p.locator('.row').count()==50
+        assert p.locator('.row').count()==count
         p.locator('.contents').click()
         p.wait_for_url(url)
-    p.locator('nav a').last.click()
+    p.locator('nav a[href="indonesia/"]').click()
     p.wait_for_selector('#map[data-ready]')
     for width,height in [(320,568),(390,844),(568,320),(734,550),(760,600),(761,600),(768,1024),(820,545),(900,720),(1024,768),(1360,860)]:
         p.set_viewport_size(dict(width=width,height=height))
