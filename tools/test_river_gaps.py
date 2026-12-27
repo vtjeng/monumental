@@ -98,6 +98,16 @@ class OutletDiscovery(unittest.TestCase):
         self.assertEqual(rivers[1],[(80,2),(60,2)])
         self.assertEqual(rivers[2][-1],(40,7))
 
+    def test_an_existing_mouth_does_not_block_the_other_end(self):
+        shore = [(0,0),(100,0),(100,100),(0,100),(0,0)]
+        rivers = [[(20,0),(20,98)],[(60,98),(60,0)],[(80,98),(80,-5)]]
+        source = STRtree([LineString(shore)])
+        river_gaps.plate_mouths(rivers,[shore],[shore],source)
+        self.assertEqual(rivers[0][-1],(20,100))
+        self.assertEqual(rivers[1][0],(60,100))
+        # A crossing still calls for review of the entire channel.
+        self.assertEqual(rivers[2][0],(80,98))
+
     def test_fine_grid_pins_a_mouth_without_opening_an_inland_border(self):
         # At 100 units per millidegree the shore is about 150 m away.
         # An adjoining country shares the second river's target edge.

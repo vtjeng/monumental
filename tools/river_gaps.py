@@ -237,7 +237,12 @@ def plate_mouths(rivers, shores, outlines, source, *, units=1):
             if len(rings)!=1:
                 continue
             shore = land.geometries[rings[0]].exterior
-            if shore.distance(tip)>3*units or line.intersects(shore):
+            if shore.distance(tip)>3*units:
+                continue
+            # A tidal channel can already meet this shore at its far end.
+            # Keep rejecting crossings anywhere along the course.
+            contact = line.intersection(shore)
+            if not contact.is_empty and not contact.equals(Point(line.coords[-1-end])):
                 continue
             previous = line.interpolate((-5 if end else 5)*units)
             dx,dy = tip.x-previous.x,tip.y-previous.y

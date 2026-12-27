@@ -146,45 +146,6 @@ def expand(d, files, tolerance):
         line[:] = [p for j,p in enumerate(updated) if not j or p!=updated[j-1]]
     return coastlines
 
-def bend(a,b,c,limit):
-    # Cut a short quadratic into each side of a bend. Bound displacement
-    # at the midpoint in thousandths of a degree. Never move a junction.
-    u,v = complex(*a)-complex(*b), complex(*c)-complex(*b)
-    if not abs(u) or not abs(v):
-        return [b]
-    turn = abs(u/abs(u)+v/abs(v))
-    if turn<.02 or turn>1.88:
-        return [b]
-    cut = min(.46*abs(u),.46*abs(v),4*limit/turn)
-    deviation = cut*turn/4
-    if deviation<.32:
-        return [b]
-    count = math.ceil(math.sqrt(deviation/.22))
-    def point(t):
-        offset = cut*((1-t)**2*u/abs(u)+t*t*v/abs(v))
-        return (b[0]+offset.real,b[1]+offset.imag)
-    return [point(i/count) for i in range(count+1)]
-
-def smooth(d,limit):
-    edges = collections.defaultdict(set)
-    for line in lines(d):
-        for a,b in zip(line,line[1:]):
-            edges[a].add(b)
-            edges[b].add(a)
-    for line in lines(d):
-        if len(line)<3:
-            continue
-        closed = line[0]==line[-1]
-        out = []
-        for j,p in enumerate(line[:-1] if closed else line):
-            if len(edges[p])!=2 or (not closed and j in (0,len(line)-1)):
-                out.append(p)
-            else:
-                out.extend(bend(line[j-1 if j else -2],p,line[j+1],limit))
-        if closed:
-            out.append(out[0])
-        line[:] = out
-
 # Each vertex uses four bits: pen lift, then its first visible scale.
 # Select nested simplifications on the same conic projection as the viewer.
 # Each straight replacement must lie within 0.21 CSS pixels at that scale.
@@ -372,7 +333,9 @@ for keys,files,tol,limit in [
     old = count()
     coastlines = expand(group,files,tol)
     detailed = count()
-    smooth(group,limit)
+    # A river can meet the survey exactly at a bend. Keep that
+    # coordinate on every copy of the bank when rounding the shore.
+    outline_detail.smooth(lines(group),limit,fixed=junctions if 'coast' in group else ())
     if 'coast' in group:
         outline_detail.remove_seams(group['coast'],group['countries'],areas('land'),areas('admin_0_countries'))
     if 'lakePath' in group or 'coast' in group:
@@ -418,7 +381,7 @@ for keys,files,tol,limit in [
         junctions.update(state_edges.shared_coast(root,group,borders,deferred,[*routes,*shore_barriers],cached))
         inlets.river_inlets(root,group,sites,streams_drawn,[*barriers,*marine],cached)
         barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
-        frontiers.refine(root,group,borders,[Point(1000*x,1000*y) for _,x,y in data['localTowns']],smooth)
+        frontiers.refine(root,group,borders,[Point(1000*x,1000*y) for _,x,y in data['localTowns']],outline_detail.smooth)
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
         protected = [*barriers,*sites]
         for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):
@@ -440,7 +403,7 @@ for keys,files,tol,limit in [
 # Discover inland additions against the finished outline. Append them
 # so existing river captions keep their indices into the drawing.
 home = union_all([Polygon(r).buffer(0) for r in result['india'] if len(r)>3])
-branches = tributaries.discover(root,home,streams_drawn,reveal,lambda line:smooth([line],2))
+branches = tributaries.discover(root,home,streams_drawn,reveal,lambda line:outline_detail.smooth([line],2))
 for branch,start in branches:
     result['rivers'][-1].append(branch)
     starts.append(start)

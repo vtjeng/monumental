@@ -1,5 +1,7 @@
 """Restore survey vertices without folding an outline back on itself."""
+from collections import defaultdict
 from itertools import pairwise
+import math
 
 from shapely import LineString, MultiPoint, Point, Polygon, STRtree, build_area, get_parts, linestrings, node, union_all
 from shapely.ops import substring
@@ -7,6 +9,49 @@ from shapely.ops import substring
 import survey
 import water_edges
 import worldcover
+
+
+def bend(a,b,c,limit):
+    # Cut a short quadratic into each side of a bend. Bound displacement
+    # at the midpoint in thousandths of a degree. Never move a junction.
+    u,v = complex(*a)-complex(*b), complex(*c)-complex(*b)
+    if not abs(u) or not abs(v):
+        return [b]
+    turn = abs(u/abs(u)+v/abs(v))
+    if turn<.02 or turn>1.88:
+        return [b]
+    cut = min(.46*abs(u),.46*abs(v),4*limit/turn)
+    deviation = cut*turn/4
+    if deviation<.32:
+        return [b]
+    count = math.ceil(math.sqrt(deviation/.22))
+    def point(t):
+        offset = cut*((1-t)**2*u/abs(u)+t*t*v/abs(v))
+        return (b[0]+offset.real,b[1]+offset.imag)
+    return [point(i/count) for i in range(count+1)]
+
+
+def smooth(paths,limit,*,fixed=()):
+    """Round bends while preserving shared junctions and survey contacts."""
+    paths = list(paths)
+    edges = defaultdict(set)
+    for line in paths:
+        for a,b in pairwise(line):
+            edges[a].add(b)
+            edges[b].add(a)
+    for line in paths:
+        if len(line)<3:
+            continue
+        closed = line[0]==line[-1]
+        out = []
+        for j,p in enumerate(line[:-1] if closed else line):
+            if p in fixed or len(edges[p])!=2 or (not closed and j in (0,len(line)-1)):
+                out.append(p)
+            else:
+                out.extend(bend(line[j-1 if j else -2],p,line[j+1],limit))
+        if closed:
+            out.append(out[0])
+        line[:] = out
 
 
 def missed_inlet(path, ends):

@@ -4,10 +4,21 @@ from unittest.mock import patch
 
 from shapely import LineString, Point, Polygon, STRtree, box
 
-from outline_detail import missed_inlet, surveyed_bends, refine, remove_seams, restore_bends, prevent_false_crossings
+from outline_detail import smooth, missed_inlet, surveyed_bends, refine, remove_seams, restore_bends, prevent_false_crossings
 
 
 class OutlineDetail(unittest.TestCase):
+    def test_keep_the_mouth_on_both_copies_of_a_rounded_bank(self):
+        # These bends have the same angle. Only the first carries a
+        # river, so rounding the second should still be possible.
+        mouth = (0,10)
+        bank = [(0,0),mouth,(10,10),(10,20)]
+        border = bank[::-1]
+        smooth([bank,border],1.4,fixed={mouth})
+        self.assertIn(mouth,bank)
+        self.assertNotIn((10,10),bank)
+        self.assertEqual(bank,border[::-1])
+
     def test_recover_an_inlet_anywhere_on_the_sheet(self):
         # On the plate grid a survey tip may fall between bank vertices
         # or differ by a millidegree. Only a lost mouth warrants a detour.
