@@ -3,7 +3,7 @@ from bisect import bisect_left, bisect_right
 from itertools import accumulate, groupby
 from math import ceil, dist, floor
 
-from shapely import LineString, Point, Polygon, STRtree, get_parts, union_all
+from shapely import LineString, Point, Polygon, STRtree, get_parts, linestrings, union_all
 from shapely.ops import substring
 
 import worldcover
@@ -158,7 +158,7 @@ def harbour_edge(line, national, land, water, roads, tips):
 
 
 def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None,
-                 *, confirm=None, attached=False):
+                 *, confirm=None, attached=False, routes=None):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey,attached=attached):
         start = bisect_right(distances,a+1e-10)
@@ -196,8 +196,19 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
         # if simplifying a narrow bend would lose a town or road.
         # Preserve the full harbour edge on an open headland.
         tolerances = (.00042,.00015,0) if shore.is_closed else (0,)
+        # Keep both ends of each segment crossed by a route. Otherwise
+        # simplifying a small bend can move the crossing inland or offshore.
+        fixed = set()
+        if routes and len(routes.query(arc,predicate='intersects')):
+            pts = list(arc.coords)
+            hits,_ = routes.query(linestrings(list(zip(pts,pts[1:]))),predicate='intersects')
+            for i in hits:
+                fixed.update(pts[i:i+2])
         for error in tolerances:
             simple = arc.simplify(error)
+            if fixed:
+                keep = fixed.union(simple.coords)
+                simple = LineString([p for p in pts if p in keep])
             if len(simple.coords)+len(inner)<3:
                 continue
             patch = Polygon([*simple.coords,*reversed(inner)])

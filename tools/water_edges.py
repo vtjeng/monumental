@@ -353,7 +353,7 @@ def dry_sections(folder, home, chart, sites, approaches, barriers, cached, *, is
                 part.contains(target) and part.intersects(island)
                 for part in get_parts(dry.buffer(-.0001)))
             for a,b,arc,patch in sections.replacements(island.exterior,source,land,empty,links,empty,
-                                                      confirm=confirmed,attached=attached):
+                                                      confirm=confirmed,attached=attached,routes=transport):
                 options[i,a,b] = (i,arc,b-a,patch)
     return [options[k] for k in sorted(options)]
 

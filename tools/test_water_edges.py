@@ -97,6 +97,24 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(retained,island)
         self.assertAlmostEqual(Polygon(changed).area,9600)
 
+    def test_keep_the_surveyed_crossing_when_simplifying_a_headland(self):
+        # Two shallow points both fall below the simplification tolerance.
+        # Keep the one crossed by a road, without tracing every pixel.
+        shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
+        radar = Polygon([(0,0),(0,.48),(.3,.51),(.4,.5102),(.5,.51),
+                         (.6,.5102),(.7,.51),(1,.48),(1,0)])
+        road = LineString([(.45,.49),(.45,.52)])
+        frame = box(-1,-1,2,2)
+        land = STRtree([shore])
+        with patch('survey.radar_tiles',return_value=['tile']), \
+             patch('water_edges.masks',return_value=(frame,Polygon())), \
+             patch('survey.tile',return_value=radar), \
+             patch('worldcover.coverage',return_value=(frame,Polygon())):
+            options = water_edges.dry_sections(None,land,land,[Point(.5,.504)],[],[],True,routes=[road])
+        (_,arc,_,_), = options
+        self.assertAlmostEqual(arc.intersection(road).y,.5101)
+        self.assertNotIn((.6,.5102),arc.coords)
+
     def test_retrace_only_the_dry_part_of_a_headland(self):
         shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
         town = Point(.5,.504)
