@@ -93,10 +93,34 @@ const structures=[
 ];
 const faiths={temple:'Temple',shrine:'Shrine',other:'Secular'};
 const faithMark=()=>'';
+// Search by the municipality and prefecture, including older spellings
+// used on the sheet. A bare place name also matches its administrative suffix.
+const places={
+ Aizuwakamatsu:'会津若松市',Asuka:'明日香村',Bizen:'備前市',Bungotakada:'豊後高田市',
+ Dazaifu:'太宰府市',Fujinomiya:'富士宮市',Hatsukaichi:'廿日市市',Hikone:'彦根市',
+ Himeji:'姫路市',Hiraizumi:'平泉町',Hitoyoshi:'人吉市',Ikaruga:'斑鳩町',Inuyama:'犬山市',
+ Iwade:'岩出市',Iwaki:'いわき市',Izumo:'出雲市',Kamakura:'鎌倉市',Kashihara:'橿原市',
+ Kizugawa:'木津川市',Kobe:'神戸市',Kumagaya:'熊谷市',Kyoto:'京都市 京師',Kōchi:'高知市',
+ Kōya:'高野町 高野山',Matsue:'松江市',Matsumoto:'松本市',Matsushima:'松島町',Misasa:'三朝町',
+ Nachikatsuura:'那智勝浦町',Nagahama:'長浜市',Nagano:'長野市',Nagasaki:'長崎市',Naha:'那覇市',
+ Nakijin:'今帰仁村',Nanto:'南砺市',Nara:'奈良市',Nikkō:'日光市',Okayama:'岡山市',Ono:'小野市',
+ Sakai:'堺市',Sakurai:'桜井市',Sendai:'仙台市',Shizuoka:'静岡市',Takahashi:'高梁市',
+ Takaoka:'高岡市',Tsuruoka:'鶴岡市',Uda:'宇陀市',Ueda:'上田市',Uji:'宇治市',
+ Yamaguchi:'山口市',Yawata:'八幡市',Yoshino:'吉野町 吉野山',Ōtsu:'大津市',Ōyamazaki:'大山崎町'
+};
+const prefectures={
+ Aichi:'愛知県',Fukuoka:'福岡県',Fukushima:'福島県',Hiroshima:'広島県',Hyogo:'兵庫県',
+ Iwate:'岩手県',Kanagawa:'神奈川県',Kochi:'高知県',Kumamoto:'熊本県',Kyoto:'京都府',
+ Miyagi:'宮城県',Nagano:'長野県',Nagasaki:'長崎県',Nara:'奈良県',Oita:'大分県',
+ Okayama:'岡山県',Okinawa:'沖縄県',Osaka:'大阪府 大坂',Saitama:'埼玉県',Shiga:'滋賀県',
+ Shimane:'島根県',Shizuoka:'静岡県',Tochigi:'栃木県',Tottori:'鳥取県',Toyama:'富山県',
+ Wakayama:'和歌山県',Yamagata:'山形県',Yamaguchi:'山口県'
+};
 const sites=structures.map(([name,jp,faith,drawing,town,state,why,look,url,buildings],index)=>{
  const [[first,,lat,lon]]=buildings;
  const slug=name.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-');
  return {name,jp,drawing,town,state,why,look,buildings,lat,lon,slug,faith,num:index+1,
+  keywords:prefectures[state]+' '+places[town],
   date:jp,period:buildings.length===1?first:buildings.length+' featured structures',
   alias:jp+' '+buildings.map(b=>b.slice(0,2).join(' ')).join(' '),
   sourceName:'Further reading',url}

@@ -62,7 +62,10 @@ const island=index(paths([data.lakes[data.chikubu]]),0);
 assert(island(temple.lon,temple.lat).inside.size,'Missing Chikubu Island');
 const bridge=sites.find(s=>s.slug==='megane-bridge');
 const river=index(paths(data.rivers),.0002,false);
-assert(river(bridge.lon,bridge.lat).touching.size,'Missing river at Megane Bridge');
+const [nakashima]=river(bridge.lon,bridge.lat).touching;
+assert(nakashima,'Missing river at Megane Bridge');
+// The hand-drawn bay must still meet the Nakashima at its surveyed mouth.
+assert(land(...nakashima.points.slice(-2)).touching.size,'River detached from Nagasaki Bay');
 assert(data.peaks.every(p=>p[2]>0&&p[2]<=3776));
 for(const ring of data.shores)assert.deepEqual(ring.slice(0,2),ring.slice(-2));
 assert(data.roads.some(line=>line.some((x,i)=>i%2===0&&Math.abs(x-135.7718)<.001&&Math.abs(line[i+1]-35.009)<.001)),'Tōkaidō reaches Sanjō Bridge');

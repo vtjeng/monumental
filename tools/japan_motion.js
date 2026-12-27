@@ -185,6 +185,25 @@ async()=>{
    if(routePaths(drainage,scale).some(({path})=>mask.isPointInStroke(path,w/2,h/2)))
     throw Error('River touching Ishiyama-dera at '+scale)
   }
+  // Test the entire stairway and the western oval against the actual
+  // lake fill, including the handover to the full-size island drawing.
+  const island=plan.pins.find(pin=>pin.s.slug==='hogon-ji');
+  for(const scale of [900,1100,1500,1800,3400,5000,7200,11500,24000,31228,44000,60000,85000,maxScale]){
+   camera={lon:island.s.lon,lat:island.s.lat,scale};
+   const water=pathOf(lakes,1,true),growth=nameScale(scale);
+   const {size,full,caption}=inscription(scale/growth,island);
+   if(!full)continue;
+   function dry(dx,dy){
+    if(mask.isPointInPath(water,w/2+dx*growth,h/2+dy*growth,'evenodd'))
+     throw Error('Lake Biwa under Hōgon-ji at '+scale)
+   }
+   const half=island.bw*size/2;
+   for(let i=0;i<48;i++){
+    const a=i*Math.PI/24;
+    dry(half*Math.cos(a),island.bh*size/2);
+    if(caption)dry(island.side*(half+island.cw/2)+island.cw/2*Math.cos(a),island.ch/2*Math.sin(a))
+   }
+  }
   for(const scale of [11500,30000]){
    for(const pin of plan.pins){
     const {s,bw,bh}=pin;

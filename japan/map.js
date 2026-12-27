@@ -19,11 +19,16 @@ function partition(rows){
 }
 const terrain=planLandscape();
 const ridges=partition(terrain.relief),hamlets=partition(terrain.settlements);
-// Give Chikubu a legible outline at district scale. At closer scales
-// the actual outline grows past that minimum. The temple stays fixed.
+// The southern inlet of Chikubu would cut through Hōgon-ji. Stretch
+// the surveyed outline around its fixed anchor, leaving room for the
+// stairs on the east and the oval on the west. Cap the extra width at
+// regional scales so the island stays inside Lake Biwa.
 const chikubu=lakes[geography.chikubu];
-function islandScale(k){
- return Math.max(k,Math.min(k*4.9,34500)*reveal(k,600,2))
+const hogon=sites.find(s=>s.slug==='hogon-ji');
+function islandMargin(k){
+ const growth=nameScale(k);
+ const room=Math.min(k*.012,(w<540||h<430?34:46)*growth);
+ return room*reveal(k,350,2)
 }
 const bounds=new Map();
 for(const line of [...shores,...lakes,...rivers,...roads]){
@@ -89,10 +94,10 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
  for(const line of lines){
   const [l,t,r,b]=bounds.get(line);
-  const extra=line===chikubu?islandScale(k)-k:0;
+  const extra=line===chikubu?islandMargin(k):0;
   if(Math.max(t-b,r-l)*k<minSize)continue;
   const [left,top]=project(l,t),[right,bottom]=project(r,b);
-  const edge=extra?180:pad;
+  const edge=pad+3*extra;
   if(right<-edge||left>w+edge||bottom<-edge||top>h+edge)continue;
   // Finish the irregular shoreline before clipping. Panning must
   // preserve the same pen strokes along the edge of the screen.
@@ -112,8 +117,11 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
   for(let i=0;i<line.length;i+=2){
    let [x,y]=project(line[i],line[i+1]);
    if(extra){
-    // Enlarge around the island interior, not the south shore.
-    x+=(line[i]-136.14325)*east*extra;y+=(35.42245-line[i+1])*extra
+    const dx=(line[i]-hogon.lon)*east*1000;
+    // Broaden the inlet near the anchor, tapering the extra width
+    // towards the headlands. Leave more paper to the west.
+    x+=extra*(.35*dx+1.36*Math.tanh(dx)-.22);
+    y+=extra*(1+(hogon.lat-line[i+1])*460)
    }
    if(!i){add(x,y,true);u=x;v=y;continue}
    // Collapse subpixel detail and runs wholly beyond one edge. Keep
@@ -279,10 +287,11 @@ dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
 // A grazing road keeps the soft edge that hides slivers above roofs.
 // A crossing gets the same narrow strip of paper as a cartouche.
 const rim=1.25,buildingMargin=5;
-function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask},beforeRoads=false){
+function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask,arches},beforeRoads=false){
  const pen=mapInk;
  pen.save();pen.translate(x,y);pen.scale(scale,scale);
  pen.globalCompositeOperation='destination-out';
+ if(arches)pen.clip(arches,'evenodd');
  const ink=smooth(opacity/.14);
  pen.strokeStyle='#000';
  if(crossing&&!beforeRoads){
@@ -320,7 +329,7 @@ function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,ma
 const towns=[
  [135.75,35.012,'京師'],[135.806,34.89,'宇治'],[135.83,34.68,'奈良'],[135.51,34.68,'大坂'],
  [139.76,35.68,'江戸'],[139.598,36.755,'日光'],[135.863,35.01,'大津'],[135.822,35.102,'比叡山'],
- [139.55,35.32,'鎌倉'],[136.903,35.18,'尾張'],[138.7277,35.36,'富士山'],[129.87,32.75,'長崎'],
+ [139.55,35.32,'鎌倉'],[136.903,35.18,'尾張'],[138.7277,35.36,'富士山'],[129.872,32.751,'長崎'],
  [140.87,38.26,'仙台'],[136.65,36.56,'金澤'],[135.49,34.575,'堺'],[135.86,34.37,'吉野山']
 ];
 // Only the physical edges and controls clip an inscription. A clipped
@@ -368,7 +377,8 @@ function markSites(controls){
    // wider margin back in over the outer 30% as a road clears the roof.
    const distance=z/(factor*pin.roadClearance);
    const crossing=bridge?0:reveal(scale,1500,.55)*smooth((1-distance)/.3);
-   stamps.push({outline:building.outline,edge:building.edge,mask:building.mask,x,y,scale:growth*factor,opacity,
+   stamps.push({outline:building.outline,edge:building.edge,mask:building.mask,arches:building.arches,
+    x,y,scale:growth*factor,opacity,
     building:true,pad:bridge?2:buildingMargin,crossing});
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});

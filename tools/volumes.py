@@ -185,8 +185,30 @@ def check_search(page,volume):
         assert page.evaluate("detailTowns.some(([name])=>name==='Wör Bugaq')")
         assert page.evaluate("[...chartLandmarks,...localLandmarks].some(([name])=>name==='Gunúng Tobaru')")
     elif volume=='japan':
-        queries={'法隆寺':3,'Horyu-ji':3,'清水寺':1}
+        queries={'法隆寺':3,'Horyu-ji':3,'清水寺':1,'todaiji nara':4,'toshogu nikko':6,
+                 '京師':1,'奈良市 東大寺':4,'京都府 宇治市':2}
         city='京師'
+        field.fill('Tokyo')
+        assert page.evaluate('within.length')==0
+        for query in ['Uji','Uji Kyoto']:
+            field.fill(query)
+            assert page.evaluate('within.map(s=>s.num)')==[2,31]
+        field.fill('京都')
+        matches=page.evaluate('within.map(s=>s.num)')
+        field.fill('Kyoto')
+        assert page.evaluate('within.map(s=>s.num)')==matches
+        field.fill('54')
+        page.locator('#map').press('ArrowRight')
+        page.wait_for_function('!motion')
+        origin=page.evaluate('saveCamera()')
+        field.press('Enter')
+        page.locator('#centre').click()
+        page.wait_for_function('!motion')
+        assert page.evaluate('saveCamera()')!=origin
+        page.go_back()
+        page.wait_for_selector('#index')
+        page.wait_for_function('!motion')
+        assert page.evaluate('saveCamera()')==origin
     else:
         return
     for query,rank in queries.items():

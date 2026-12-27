@@ -155,6 +155,18 @@ function stamp(site,size,art){
   mask.rect(-bw,-bh,bw*2,bh*2);
   for(const [x,y,w,h] of spans)mask.rect(x*unit-art/2,y*unit-height/2,w*unit,h*unit)
  }
+ // Leave the water beneath Megane Bridge visible through both spans.
+ // Trace inside the masonry in the same source coordinates as the gates.
+ if(site.slug==='megane-bridge'){
+  const arches=new Path2D();
+  arches.moveTo(31,86);arches.bezierCurveTo(36,44,115,17,110,86);
+  arches.lineTo(110,116);arches.lineTo(31,116);arches.closePath();
+  arches.moveTo(139,83);arches.bezierCurveTo(137,31,205,28,206,83);
+  arches.lineTo(206,116);arches.lineTo(139,116);arches.closePath();
+  const mask=building.arches=new Path2D();
+  mask.rect(-bw,-bh,bw*2,bh*2);
+  mask.addPath(arches,new DOMMatrix().translate(-art/2,-height/2).scale(art/site.drawing[2]))
+ }
  const label=print(cw,ch,pen=>{
   pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
   oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));

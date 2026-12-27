@@ -85,6 +85,40 @@ def nagasaki_river(coast):
     return points([*river.coords, bank.coords[0]])
 
 
+def nagasaki_bay(shores):
+    # Trace the harbour in two strokes meeting at the Nakashima mouth.
+    # The national sheet reduces the head of the bay to sharp sawteeth
+    # and the east bank to a single straight line over a kilometre long.
+    start, mouth, end = (129.854, 32.72987), (129.86949, 32.745), (129.8577, 32.72713)
+    shore = next(line for line in shores if start in zip(line[::2], line[1::2]))
+    coast = list(zip(shore[::2], shore[1::2]))
+    west = [start, (129.8569, 32.7332), (129.8567, 32.7345), (129.8552, 32.7352),
+            (129.8586, 32.7367), (129.8579, 32.7385), (129.8561, 32.7404),
+            (129.8563, 32.7411), (129.8587, 32.7417), (129.8602, 32.7438),
+            (129.8598, 32.7453), (129.8617, 32.7451), (129.8626, 32.7478),
+            (129.8645, 32.7492), (129.8655, 32.7515), (129.8667, 32.7507),
+            (129.8671, 32.7487), (129.8684, 32.7498), (129.8699, 32.7492),
+            (129.8693, 32.7481), (129.8701, 32.7462), (129.8674, 32.7459),
+            (129.8671, 32.7453), mouth]
+    east = [mouth, (129.8692, 32.7434), (129.8705, 32.7411), (129.8701, 32.7393),
+            (129.8672, 32.7373), (129.8664, 32.7352), (129.8632, 32.7335),
+            (129.8635, 32.7324), (129.8614, 32.7318), (129.8605, 32.7293),
+            (129.8585, 32.7286), end]
+
+    def round_bends(stroke):
+        for _ in range(3):
+            rounded = [stroke[0]]
+            for a, b in zip(stroke, stroke[1:]):
+                for t in (.25, .75):
+                    rounded.append(tuple(x + t*(y-x) for x, y in zip(a, b)))
+            stroke = rounded + [stroke[-1]]
+        return LineString(stroke).simplify(.000025).coords[:]
+
+    coast[coast.index(start):coast.index(end)+1] = round_bends(west)[:-1] + round_bends(east)
+    assert LineString(coast).is_ring
+    shore[:] = points(coast)
+
+
 def draw_water(data):
     # Inuyama records the diversion into the Kiso beside the castle
     # in 1886. Keep the upper Gōse instead, using the bends from MLIT
@@ -265,6 +299,7 @@ data = dict(
 data['chikubu'] = len(data['lakes'])
 data['lakes'].append(chikubu())
 data['rivers'].append(nagasaki_river(coast))
+nagasaki_bay(data['shores'])
 draw_water(data)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)

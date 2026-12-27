@@ -156,7 +156,10 @@ bindMapGestures({
 });
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>go(button.dataset.view);
 function locate({lat,lon}){travel({lat,lon,scale:Math.max(camera.scale,Math.min(w,h)*37)})}
+// Keep the departure point across multiple stops in the same reader.
+let departure=null;
 function centreOnSite(){
+ departure??=saveCamera();
  focusSite=active;
  locate(active)
 }
@@ -166,8 +169,14 @@ function findPlace(q){
 }
 function showPlace(place){locate(place)}
 let focusSite=null;
-frame.addEventListener('monumentchange',()=>{
+frame.addEventListener('monumentchange',event=>{
  focusSite=null;
+ if(!active&&departure){
+  // Back retraces the trip. Closing with × leaves the destination open.
+  const {x,y,z,view:name}=departure;
+  departure=null;
+  if(!event.detail.keepView)travel(name?destination(name):{lon:x,lat:y,scale:z*base},name)
+ }
  showBuildings();
  if(frame.hasAttribute('data-ready'))draw()
 });

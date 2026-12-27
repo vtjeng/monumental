@@ -130,10 +130,14 @@ function planNames(order,small){
   const miniature=box(s.lon,s.lat,rx*initial,ry*initial);
   // A miniature must fit now, and its full size must fit by the time
   // the map has doubled. The drawing grows more slowly than the map.
-  const start=Math.max(layout.clearFrom(miniature,5),initial*layout.clearFrom(building,5));
+  // On Chikubu the island can grow only as far as the lake allows.
+  // Wait for land under the miniature, then the wider oval to its west.
+  const island=s===hogon;
+  const start=Math.max(layout.clearFrom(miniature,5),initial*layout.clearFrom(building,5),
+   island?Math.max(1200,bw*17):0);
   // Reserve the full oval beside a growing building. Only the
   // building is smaller when the inscription first appears.
-  const delay=1.20,first=start*delay,f=buildingSize(delay);
+  const first=Math.max(1.20*start,island?bw*56:0),f=buildingSize(first/start);
   const preferred=s.num%3===0?-1:1;
   let choice;
   for(const side of [preferred,-preferred]){
