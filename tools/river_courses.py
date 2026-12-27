@@ -70,7 +70,7 @@ def paths(lines, stem, end, way):
     return revised,branch,union_all(removed),substring(way,cuts[first],way.length)
 
 
-def proposal(lines, stem, end, way, shore, roads, banks, *, overshoot, verify):
+def proposal(lines, stem, end, way, shore, roads, banks, *, overshoot, verify, estuary=False):
     # A shifted coastline can clip the last part of an estuary. Require
     # one crossing, with the whole replacement on the inland side.
     mouth = way.intersection(shore)
@@ -86,10 +86,18 @@ def proposal(lines, stem, end, way, shore, roads, banks, *, overshoot, verify):
     tip = Point(lines.geometries[stem].coords[end])
     # Compare the common part only. A missing final bend can lie well
     # beyond the sheet edge where the earlier survey stopped.
-    approach = substring(new,0,new.project(tip))
+    course = new
+    if estuary:
+        # The survey can continue between the piers beyond the edge
+        # of the drawn land. Identify the river on both sides of the
+        # bank, but only draw the inland reach. Leave forks for review.
+        if branch is not None or tip.distance(Point(way.coords[-1]))>.008 or old.disjoint(shore):
+            return
+        course = substring(way,way.project(Point(new.coords[0])),way.length)
+    approach = substring(course,0,course.project(tip))
     if (old.length<.001 or approach.length<.6*old.length
-            or new.length>=2*(old.length+tip.distance(mouth))
-            or old.hausdorff_distance(approach)>.01 or not new.is_simple):
+            or course.length>=2*(old.length+tip.distance(mouth))
+            or old.hausdorff_distance(approach)>.01 or not course.is_simple):
         return
     for part in (old,new):
         if (set(lines.query(part,predicate='dwithin',distance=.0002))-revised.keys()
@@ -97,7 +105,7 @@ def proposal(lines, stem, end, way, shore, roads, banks, *, overshoot, verify):
             return
     if set(roads.query(old,predicate='intersects'))!=set(roads.query(new,predicate='intersects')):
         return
-    if verify(old,new):
+    if verify(old,course):
         return revised,branch,old,new,mouth
 
 
@@ -147,19 +155,50 @@ def restore(folder, rivers, shores, banks, network, sea, roads, fixed, captions)
                    verify=lambda old,new:observed(folder,old,new),captions=captions)
 
 
-def retrace(rivers, shores, banks, roads, fixed, candidates, *, overshoot, verify, captions=()):
+def estuaries(islands, lines, overshoot):
+    """Single ends that cross the coast near the mouth, including a return to land."""
+    edges = STRtree([p.exterior for p in islands.geometries])
+    for j,line in enumerate(lines.geometries):
+        for end in (0,-1):
+            tip = Point(line.coords[end])
+            if len(lines.query(tip,predicate='dwithin',distance=.0002))!=1:
+                continue
+            hits = edges.query(tip,predicate='dwithin',distance=overshoot)
+            if len(hits)!=1:
+                continue
+            i, = hits
+            ground = islands.geometries[i]
+            if ground.contains(tip) and edges.geometries[i].distance(tip)>.0002:
+                continue
+            start = max(0,line.length-overshoot) if end else 0
+            tail = substring(line,start,line.length if end else overshoot)
+            if tail.difference(ground).length>.0002 and tail.intersection(ground).length>.0002:
+                yield i,j,end,tip
+
+
+def retrace(rivers, shores, banks, roads, fixed, candidates, *, overshoot, verify,
+            captions=(), include_estuaries=False):
     """Require one safe surveyed course per system and preserve its junctions."""
     lines = river_gaps.drawing(rivers)
     islands = STRtree(list(map(coast.polygon,shores)))
     water = STRtree(list(map(coast.polygon,banks)))
     choices = defaultdict(list)
+
+    def consider(key, island, j, end, tip, *, estuary=False):
+        shore = islands.geometries[island].exterior
+        for way in candidates(tip,shore):
+            change = proposal(lines,j,end,way,shore,roads,water,overshoot=overshoot,
+                              verify=verify,estuary=estuary)
+            if change:
+                choices[key].append((island,j,end,*change))
+
     for group in survey.isolated(islands,water,lines):
         for _,island,j,end,tip in river_gaps.coastal_ends(islands,lines,group):
-            shore = islands.geometries[island].exterior
-            for way in candidates(tip,shore):
-                change = proposal(lines,j,end,way,shore,roads,water,overshoot=overshoot,verify=verify)
-                if change:
-                    choices[group[0]].append((island,j,end,*change))
+            consider(group[0],island,j,end,tip)
+    if include_estuaries:
+        for island,j,end,tip in estuaries(islands,lines,overshoot):
+            consider(('estuary',j),island,j,end,tip,estuary=True)
+
     proposals = [items[0] for items in choices.values() if len(items)==1]
     footprints = STRtree([new for *_,new,_ in proposals])
     count = 0

@@ -101,4 +101,4 @@ def restore(shores, lakes, rivers, roads, lookup):
     # The national centreline can continue into a bay. Clip at its
     # unique crossing of the drawn shore, never extend it over land.
     return river_courses.retrace(rivers, shores, lakes, roads, set(), candidates,
-                                 overshoot=.02, verify=follows_course)
+                                 overshoot=.02, verify=follows_course, include_estuaries=True)

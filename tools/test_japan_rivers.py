@@ -39,14 +39,14 @@ class JapanRivers(unittest.TestCase):
         self.upper = LineString([(.505,.08),(.498,.05),(.498,.031)])
         self.lower = LineString([(.498,.031),(.498,-.002)])
 
-    def trace(self, *, second='1234560001', directed=True, extra=(), roads=()):
+    def trace(self, *, second='1234560001', directed=True, extra=(), roads=(), end=-1):
         records = [(self.upper,'1234560001',True),(self.lower,second,directed),*extra]
         ways = japan_rivers.channels(records)
         shores = [coast.grid(self.land.exterior)]
         rivers = [coast.grid(self.drawn)]
         count = japan_rivers.restore(shores, [], rivers, STRtree(roads), lambda p:ways)
         if count:
-            self.assertIn(rivers[0][-1],shores[0])
+            self.assertIn(rivers[0][end],shores[0])
         else:
             self.assertEqual(rivers[0],coast.grid(self.drawn))
         return count
@@ -66,3 +66,29 @@ class JapanRivers(unittest.TestCase):
     def test_do_not_invent_a_final_leg_to_the_nearest_bank(self):
         self.lower = LineString([(.498,.031),(.498,.0002)])
         self.assertFalse(self.trace())
+
+    def test_match_an_estuary_before_clipping_its_surveyed_course(self):
+        # Both centrelines reach out into the bay. The old course
+        # continues farther beyond the bank than the final inland bend.
+        self.drawn = LineString([(.497,.02),(.5,.004),(.5,-.009)])
+        self.upper = LineString([(.499,.02),(.499,.006),(.498,.003)])
+        self.lower = LineString([(.498,.003),(.499,-.01)])
+        self.assertEqual(self.trace(),1)
+        self.assertFalse(self.trace(roads=[LineString([(.496,.002),(.499,.002)])]))
+        self.drawn = self.drawn.reverse()
+        self.assertEqual(self.trace(end=0),1)
+
+    def test_reject_an_estuary_that_diverges_beyond_the_drawn_shore(self):
+        self.drawn = LineString([(.497,.02),(.5,.004),(.5,-.009)])
+        self.upper = LineString([(.499,.02),(.499,.006),(.498,.003)])
+        self.lower = LineString([(.498,.003),(.498,0),(.485,-.009)])
+        self.assertFalse(self.trace())
+
+    def test_rejoin_the_inlet_instead_of_crossing_the_far_bank(self):
+        # The old line crosses a harbour, then a narrow strip of land
+        # before ending on the outer coast. The survey ends in the inlet.
+        self.land = self.land.difference(box(.495,.001,1.1,.009))
+        self.drawn = LineString([(.497,.02),(.5,.004),(.5,0)])
+        self.upper = LineString([(.499,.02),(.499,.006),(.498,.003)])
+        self.lower = LineString([(.498,.003),(.499,.0011)])
+        self.assertEqual(self.trace(),1)
