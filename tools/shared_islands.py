@@ -108,15 +108,11 @@ def realign(folder, rings, neighbours, sites, fixed):
 
 
 def confirmed(folder, area, line):
-    west,south,east,north = (round(x,3) for x in area.bounds)
-    query = f'way["boundary"="administrative"]["admin_level"="2"]({south},{west},{north},{east});'
-    ways = openstreetmap.fetch(folder,'national-borders',query)
-    borders = [LineString([(p['lon'],p['lat']) for p in w['geometry']]) for w in ways
-               if w['tags'].get('maritime')!='yes']
+    window = tuple(round(x,3) for x in area.bounds)
     # Check the complete line, including river bends. A partial match
     # cannot justify choosing one account of a disputed border.
     return any(chain.simplify(.0002).buffer(.005).covers(line)
-               for chain in get_parts(line_merge(MultiLineString(borders))))
+               for chain in openstreetmap.land_borders(folder,[window]))
 
 
 def reconcile(folder, rings, neighbours, radar, national, land, water, roads, drawing, tips, fixed):

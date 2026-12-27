@@ -4,7 +4,7 @@ import json
 import subprocess
 from time import sleep
 
-from shapely import LineString
+from shapely import LineString, MultiLineString, get_parts, line_merge
 
 
 SNAPSHOT = '2026-12-01'
@@ -27,6 +27,20 @@ def fetch(folder, layer, clauses, *, delay=0):
     if not path.exists():
         path.write_bytes(raw)
     return data['elements']
+
+
+def land_borders(folder, windows):
+    clauses = [f'way["boundary"="administrative"]["admin_level"="2"]({south},{west},{north},{east});'
+               for west,south,east,north in windows]
+    if not clauses:
+        return []
+    query = clauses[0] if len(clauses)==1 else '('+''.join(clauses)+');'
+    ways = fetch(folder,'national-borders',query)
+    # Keep gaps between ways. Overlapping buffers around two loose
+    # ends are not independent evidence of the missing boundary.
+    lines = [[(p['lon'],p['lat']) for p in w['geometry']] for w in ways
+             if not any(w['tags'].get(key)=='yes' for key in ('maritime','disputed'))]
+    return get_parts(line_merge(MultiLineString(lines)))
 
 
 def river_surveys(folder, x, y):

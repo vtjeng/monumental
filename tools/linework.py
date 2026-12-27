@@ -9,6 +9,7 @@ from pathlib import Path
 import shapefile
 import survey
 import state_edges
+import frontiers
 import outline_detail
 import roads
 import railways
@@ -29,7 +30,7 @@ data = json.loads(subprocess.check_output(['node'], input=(source +
     """
     const read=file=>require('node:fs').readFileSync('india/'+file,'utf8');
     const places=require('./tools/india-places.cjs')(read,localTowns);
-    console.log(JSON.stringify({...geo,railPaths,lakePath,waterways,places,roadLines}))
+    console.log(JSON.stringify({...geo,railPaths,lakePath,waterways,places,localTowns,roadLines}))
     """).encode()))
 
 def vertex(x,y):
@@ -430,6 +431,7 @@ for keys,files,tol,limit in [
         junctions.update(state_edges.shared_coast(root,group,borders,deferred,[*routes,*shore_barriers],cached))
         inlets.river_inlets(root,group,sites,streams_drawn,[*barriers,*marine],cached)
         barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
+        frontiers.refine(root,group,borders,[Point(1000*x,1000*y) for _,x,y in data['localTowns']],smooth)
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]
         protected = [*barriers,*sites]
         for lake in named_lakes.discover(root,labels,land,protected,'--cached-alternatives' in sys.argv):
