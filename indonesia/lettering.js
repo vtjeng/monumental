@@ -89,17 +89,18 @@ function planNames(p){
     cost=dot&&dot<2?Math.min(last,s*4):s*(first===s?2.65:1.62);
     show=s
    }
-   if(show>nameFade.lastStart||cost>score)continue;
-   // The delay cap can give two sides the same cost even when one
-   // crosses the shore all the way to maximum zoom. Break ties with
-   // the last actual crossing, without delaying the town.
+   if(show>nameFade.lastStart)continue;
+   // Break ties in favour of the side that clears the bank first.
    let wetUntil=0;
-   if(dot&&!feature){
+   if(dot){
     if(last>show)wetUntil=last;
     banks??=borderIndex(paths[6].map(line=>({points:line.bank,start:line.start})));
-    wetUntil=Math.max(wetUntil,lastContact(b,word,show,end,banks))
+    wetUntil=Math.max(wetUntil,lastContact(b,word,show,end,banks));
+    // Allow up to one fade of extra zoom for a landmark if the
+    // earlier position would still cross a bank at maximum zoom.
+    if(feature&&wetUntil>=end)cost*=chartLimit/nameFade.lastStart
    }
-   if(cost===score&&wetUntil>=waterEnd)continue;
+   if(cost>score||cost===score&&wetUntil>=waterEnd)continue;
    choice=b;start=show;score=cost;waterEnd=wetUntil;
    if(cost===at&&!wetUntil)break
   }

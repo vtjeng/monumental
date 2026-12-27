@@ -237,31 +237,38 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // An inland bank can pass through the preferred town name well after
 // first paint. Choose the clear side at the same scale, but ignore a
 // bank that will only be drawn after the word has cleared it.
-const planTown=new Function('paths','word','chartLimit','local',zoom+
+const planLabel=new Function('paths','word','chartLimit','local','feature',zoom+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
  const chartBase=60;
- const towns=[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];
+ const towns=feature?[]:[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns:[];
  const labels=[],coastalNames=[],peaks=[],riverNames=[];
  const lettering=()=>word,note=()=>null;
+ const neighbouringTemples=[],localLandmarks=[],chartLandmarks=[['Landmark',0,0,feature]];
+ const chartSigns={[feature]:{color:'blue',first:460}};
  const plan=planNames({base:chartBase});
- plan.extend(local?villageScale:chartBase);
+ plan.extend(feature?460:local?villageScale:chartBase);
  return plan.names[0]`);
-function beside(start){
- return planTown([[],[],[],[],[],[],[{bank:[-.1,-.01,.1,-.01],start}]],label,chartLimit)
+function beside(start,feature){
+ return planLabel([[],[],[],[],[],[],[{bank:[-.1,-.01,.1,-.01],start}]],label,chartLimit,false,feature)
 }
 const early=beside(100),late=beside(2000);
 assert(early.dy>0&&late.dy<0,'town did not choose the clear side of a visible bank');
 assert.equal(early.start,late.start,'town waited for the riverbank to clear');
 
+// The same bank runs through the first choice above a lake sign.
+const lakeName=beside(100,'lake');
+assert(lakeName.dy>=0,'lake name crosses a bank despite a clear alternative');
+assert.equal(lakeName.start,beside(chartLimit,'lake').start,'lake name waited for the bank to clear');
+
 // On a narrow island every position crosses the coast at some scale.
 // Prefer one that becomes clear on a close-up.
 const island=[-.002,-.001,1,.002,-.001,1,.002,.005,1,-.002,.005,1,-.002,-.001,1];
-const village=planTown([[{samples:island}],[],[],[],[],[],[]],label,chartLimit,true);
+const village=planLabel([[{samples:island}],[],[],[],[],[],[]],label,chartLimit,true);
 const closeUp=borderTest([[{samples:island}],[]]);
 const position={x:0,y:0,dx:village.dx,dy:village.dy};
 assert(closeUp(position,label,village.start,chartLimit).last<chartLimit,
        'town kept a coastline through the word at maximum zoom');
-const inlandTown=planTown([[],[],[],[],[],[],[]],label,chartLimit,true);
+const inlandTown=planLabel([[],[],[],[],[],[],[]],label,chartLimit,true);
 assert.equal(village.start,inlandTown.start,'town waited for the coast to clear');
 
 // Sample the drawn strokes on either side of each Bali confluence.
