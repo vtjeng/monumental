@@ -67,3 +67,19 @@ class LakeRivers(unittest.TestCase):
             results = list(lake_rivers.connected(order,[west,east],[self.lines[1]],[],None))
             self.assertEqual(len(results),2)
             self.assertEqual(list(results[-1][2][0].coords),[(-.014,0),(.012,0)])
+
+    def test_old_tip_can_match_the_submerged_part_of_the_same_channel(self):
+        # The new west bank is more than .01 degrees from the old
+        # river end, while the survey follows it through the reservoir.
+        self.new = box(-.033,-.012,.016,.011)
+        body,changes,_ = self.trace(self.survey)
+        self.assertEqual(changes[0].coords[-1][0],-.033)
+        self.assertTrue(body.covers(changes[1]))
+
+    def test_reject_the_wrong_side_of_a_winding_lake(self):
+        # Both arms tie to the survey, which misses the old west
+        # contact by more than .01 degrees throughout the approach.
+        self.new = box(-.033,-.021,.016,.021)
+        far = LineString([(-.06,-.001),(-.04,.003),(-.033,.017),(-.01,.017),
+                          (.01,.002),(.03,.002),(.06,-.001)])
+        self.assertIsNone(self.trace(far))

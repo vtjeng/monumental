@@ -30,7 +30,7 @@ def crossings(line, edge):
                    if isinstance(p,Point) and not p.is_empty),key=line.project)
 
 
-def tie(arm, approach):
+def tie(arm, approach, submerged):
     """Both lines start by the lake. Walk out to a common bend."""
     if approach.is_empty or arm.distance(Point(approach.coords[0]))>.025:
         return
@@ -44,7 +44,11 @@ def tie(arm, approach):
             continue
         reach = substring(approach,0,x)
         removed = substring(arm,0,y)
-        if reach.distance(Point(arm.coords[0]))>.01 or reach.hausdorff_distance(removed)>.025:
+        # The old tip may now lie along the submerged reach. Check
+        # continuity on both sides of this bank, up to the same .025°
+        # search radius and never beyond halfway to the opposite bank.
+        tip = Point(arm.coords[0])
+        if min(reach.distance(tip),submerged.distance(tip))>.01 or reach.hausdorff_distance(removed)>.025:
             continue
         keep = substring(arm,y,arm.length)
         added = rounded(reach.simplify(.00005))
@@ -68,11 +72,14 @@ def through(body, arms, network):
                 continue
             before = substring(way,x,max(0,x-.1))
             after = substring(way,y,y+.1)
-            for left,right in ((before,after),(after,before)):
-                u = tie(arms[0],left)
+            depth = min(.025,centre.length/2)
+            start = substring(centre,0,depth)
+            finish = substring(centre,centre.length-depth,centre.length)
+            for left,right,entry,exit_bank in ((before,after,start,finish),(after,before,finish,start)):
+                u = tie(arms[0],left,entry)
                 if not u:
                     continue
-                v = tie(arms[1],right)
+                v = tie(arms[1],right,exit_bank)
                 if not v:
                     continue
                 lake = pinned(body,(a,b))
