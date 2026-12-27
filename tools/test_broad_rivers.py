@@ -42,6 +42,68 @@ class BroadRivers(unittest.TestCase):
             body = Polygon([(-.001,.2),(-.001,.01),(0,y),(.001,.01),(.001,.2)])
             self.assertIsNone(broad.lower_bank(body,self.course,self.tip,self.land))
 
+    def test_join_estuary_records_only_with_one_way_out(self):
+        upper = LineString([(0,.2),(0,.02)])
+        lower = LineString([(0,.02),(.001,.01)])
+        mouth = LineString([(.001,.01),(0,-.05)])
+        sea = STRtree([LineString([(-1,-.05),(1,-.05)])])
+        def recover(*parts):
+            return broad.to_sea(upper,STRtree([upper,*parts]),sea)
+        path = recover(lower.reverse(),mouth)
+        self.assertEqual(path.coords[-1],(0,-.05))
+        self.assertIn((.001,.01),list(path.coords))
+        self.assertIsNone(recover(mouth))
+        self.assertIsNone(recover(lower,mouth,LineString([(0,.02),(.04,-.05)])))
+        # A crossing through the interior of a record cannot join it.
+        self.assertIsNone(recover(LineString([(0,.05),(0,-.05)])))
+
+    def test_tidal_channel_stops_at_the_first_undivided_opening(self):
+        channel = LineString([(0,.2),(0,0)])
+        body = self.water.union(box(-.001,-.05,.001,0))
+        result = broad.lower_bank(body,channel,self.tip,self.land,tidal=True)
+        self.assertIsNotNone(result)
+        bank,_ = result
+        self.assertTrue(self.land.covers(bank))
+        self.assertEqual(len(bank.interiors),1)
+        split = body.difference(box(.0003,-.005,.0006,.009))
+        self.assertIsNone(broad.lower_bank(split,channel,self.tip,self.land,tidal=True))
+
+    def test_restore_split_surveys_only_across_continuous_water(self):
+        # The old stroke drifts east below its last crossing of the
+        # survey. The chart shows open water before the survey does.
+        old = LineString([(-.002,.151),(.003,.149),(.002,.1)])
+        upper = LineString([(0,.2),(0,.02)])
+        lower = LineString([(0,.02),(0,-.05)])
+        sea = [LineString([(-1,-.05),(1,-.05)])]
+        body = self.water.union(box(-.001,-.05,.001,0))
+        # A neighbouring river can cross the survey upstream and then
+        # curl back towards it. Never lop off that long intervening reach.
+        detour = LineString([*old.coords[:-1],(.12,.12),old.coords[-1]])
+        gap = body.difference(box(-1,.03,1,.06))
+        # The section being replaced can already dip into the new banks.
+        overlap = LineString([*old.coords[:-1],(.0004,.12),old.coords[-1]])
+        # A bend upstream of the tie must stay clear of the new bank.
+        retained = LineString([(-.01,.12),(-.0004,.12),*old.coords])
+        for stroke,water,expected in [(old,body,1),(old,gap,0),(detour,body,0),
+                                      (overlap,body,1),(retained,body,0)]:
+            groups = [[],[coast.grid(self.land.exterior)],[coast.grid(stroke)],[],[],[],[]]
+            scales = {2:[30],4:[],6:[]}
+            holes = {}
+            with patch('big_coast.coastlines',return_value=sea), \
+                 patch('big_rivers.windows',return_value={}), \
+                 patch('big_rivers.network',return_value=[lower]), \
+                 patch('big_rivers.areas',return_value=[water]), \
+                 patch('worldcover.coverage',return_value=(self.land,body)):
+                count = broad.restore(None,groups,scales,holes,set(),self.empty,self.empty,STRtree([upper]))
+            self.assertEqual(count,expected,str(stroke))
+            if expected:
+                self.assertIn(groups[2][0][-1],groups[6][0])
+                self.assertEqual(len(holes[0]),1)
+                self.assertEqual(len(river_gaps.bank_contacts(groups[1],groups[6])),2)
+            else:
+                self.assertEqual(groups[2],[coast.grid(stroke)])
+                self.assertFalse(groups[6])
+
     def test_keep_the_last_upstream_intersection(self):
         upper = LineString([(-.01,.15),(0,.1)])
         lower = LineString([(0,.1),(0,0)])

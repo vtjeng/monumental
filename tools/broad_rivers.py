@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import groupby
 
-from shapely import Geometry, LineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely import Geometry, LineString, Point, Polygon, STRtree, get_parts, line_merge, set_precision, union_all
 from shapely.ops import split, substring
 
 import big_coast
@@ -23,8 +23,71 @@ import worldcover
 SECTION = .002
 
 
-def courses(lines, isolated, network, sea):
-    """Only seek banks where a surveyed channel reaches the coast."""
+def to_sea(upper, network, sea):
+    """Follow exact endpoint joins to a unique mouth in a survey window."""
+    origin = Point(upper.coords[-1])
+    paths = [upper]
+    found = []
+    examined = 0
+    while paths:
+        # A dense braid cannot be settled by following the first exit.
+        examined += 1
+        if examined>256:
+            return
+        path = paths.pop()
+        tip = Point(path.coords[-1])
+        if len(sea.query(tip,predicate='dwithin',distance=.0002)):
+            found.append(path)
+            if len(found)>1:
+                return
+            continue
+        # Only endpoints inside the survey window have complete adjacency.
+        if tip.distance(origin)>.025:
+            continue
+        for i in network.query(tip,predicate='intersects'):
+            reach = network.geometries[i]
+            if reach.coords[-1]==path.coords[-1]:
+                reach = reach.reverse()
+            if reach.coords[0]!=path.coords[-1]:
+                continue
+            joined = LineString([*path.coords,*reach.coords[1:]])
+            if joined.is_simple:
+                paths.append(joined)
+    if found:
+        return found[0]
+
+
+def tidal_courses(folder, candidates, land, sea):
+    """Recover lower rivers split into separate channel and estuary surveys."""
+    if not candidates:
+        return
+    points = [way.coords[-1] for *_,way in candidates]
+    rows = big_rivers.windows(folder,points,(566,673,598,707))
+    links = STRtree(list(big_rivers.network(rows)))
+    bodies = STRtree(list(big_rivers.areas(rows)))
+    for group,j,end,tie,upper in candidates:
+        channel = to_sea(upper,links,sea)
+        if channel is None:
+            continue
+        # The atlas may already show a tidal estuary as open sea.
+        # Stop at the single entry into that water, retaining any islands.
+        island = land.geometries[land.nearest(tie)]
+        hit = channel.intersection(island.exterior)
+        if not isinstance(hit,Point) or hit.is_empty:
+            continue
+        course = substring(channel,0,channel.project(hit))
+        if course.length<.05 or not island.contains(course.interpolate(.001)):
+            continue
+        parts = [bodies.geometries[k] for k in bodies.query(course,predicate='intersects')
+                 if bodies.geometries[k].intersection(course).length>0]
+        body = union_all(parts)
+        if isinstance(body,Polygon) and body.covers(course):
+            yield group,j,end,tie,course,body
+
+
+def courses(lines, isolated, network, sea, land):
+    """Separate direct outlets from possible breaks near the coast."""
+    direct,candidates = [],[]
     for group in isolated:
         for j in group:
             line = lines.geometries[j]
@@ -40,10 +103,25 @@ def courses(lines, isolated, network, sea):
                             continue
                         mouth = Point(way.coords[-1])
                         if len(sea.query(mouth,predicate='dwithin',distance=.0002)):
-                            yield group[0],j,end,tip,way
+                            direct.append((group[0],j,end,tip,way))
+                            continue
+                        island = land.geometries[land.nearest(tip)]
+                        if island.exterior.distance(mouth)>.05:
+                            continue
+                        # The printed river can drift away from the actual
+                        # banks before the survey sheet runs out. Go back
+                        # to the last shared bend, preserving earlier ones.
+                        hits = [p for p in get_parts(way.intersection(line))
+                                if isinstance(p,Point) and not p.is_empty]
+                        if hits:
+                            tie = max(hits,key=way.project)
+                            if way.project(tie)<way.project(tip):
+                                tail = substring(way,way.project(tie),way.length)
+                                candidates.append((group[0],j,end,tie,tail))
+    return direct,candidates
 
 
-def lower_bank(body, course, tip, island):
+def lower_bank(body, course, tip, island, *, tidal=False):
     """Taper both banks to the pen, then clip the mouth to the actual coast."""
     start = course.project(tip)
     # Take a cross section about 220 m downstream. The taper begins
@@ -78,13 +156,30 @@ def lower_bank(body, course, tip, island):
         # coastal bend. A single touching point cannot open a river.
         simple = lower.simplify(.00008)
         opening = simple.intersection(island.exterior)
+        clipped = simple.intersection(island)
+        if tidal:
+            # Omit offshore fragments without discarding any island on
+            # the landward course. Both banks must reach the same opening.
+            pieces = [p for p in get_parts(clipped)
+                      if isinstance(p,Polygon) and p.covers(centre)]
+            if len(pieces)!=1:
+                return
+            clipped, = pieces
+            ports = [p for p in get_parts(line_merge(opening)) if p.intersects(clipped)]
+            if len(ports)!=1 or clipped.intersection(tail).length<.99*tail.length:
+                return
+            opening, = ports
+        # An already clipped course ends exactly on the coast. Otherwise
+        # allow for the offset between the two independent surveys.
+        tolerance = 1e-8 if tidal else .003
         if (not isinstance(opening,LineString) or opening.length<.0002
-                or opening.distance(Point(course.coords[-1]))>.003):
+                or opening.distance(Point(course.coords[-1]))>tolerance):
             return
-        bank = set_precision(simple.intersection(island),.00001)
+        expected = clipped if tidal else lower
+        bank = set_precision(clipped,.00001)
         head = set_precision(apex,.00001)
         if (isinstance(bank,Polygon) and not bank.is_empty and bank.exterior.covers(head)
-                and bank.area>=.95*lower.area and len(bank.interiors)==len(lower.interiors)):
+                and bank.area>=.95*expected.area and len(bank.interiors)==len(expected.interiors)):
             return bank,head
 
 
@@ -188,63 +283,83 @@ def restore(folder, groups, scales, holes, fixed, places, roads, network):
     banks = STRtree(list(map(coast.polygon,groups[6])))
     isolated = survey.isolated(land,banks,lines)
     sea = STRtree(big_coast.coastlines(folder))
-    targets = list(courses(lines,isolated,network,sea))
-    if not targets:
+    targets,candidates = courses(lines,isolated,network,sea,land)
+    tidal = list(tidal_courses(folder,candidates,land,sea))
+    if not targets and not tidal:
         return 0
     mouths = [w.coords[-1] for _,_,_,_,w in targets]
     bodies = STRtree(list(big_rivers.areas(big_rivers.windows(folder,mouths,(598,707)))))
     choices = defaultdict(list)
     neighbours = list(map(coast.polygon,groups[0]))
-    for group,j,end,tip,course in targets:
+    options = [(g,j,end,p,w,bodies.geometries[k],False) for g,j,end,p,w in targets
+               for k in bodies.query(w.interpolate(w.project(p)+SECTION),predicate='within')]
+    options.extend((*item,True) for item in tidal)
+    for group,j,end,tip,course,body,split_course in options:
         i = land.nearest(tip)
         island = land.geometries[i]
         old = lines.geometries[j]
         if end==0:
             old = old.reverse()
-        for k in bodies.query(course.interpolate(course.project(tip)+SECTION),predicate='within'):
-            body = bodies.geometries[k]
-            lower = lower_bank(body,course,tip,island)
-            ring = groups[1][i]
-            coast_change = Polygon()
-            if lower:
-                bank,head = lower
-            else:
-                others = STRtree([*neighbours,*(g for n,g in enumerate(land.geometries) if n!=i)])
-                options = list(reopen(folder,body,course,tip,island,sea,fixed.intersection(ring),
-                                      others,roads,(banks,places,lines)))
-                if len(options)!=1:
-                    continue
-                bank,head,ring,coast_change = options[0]
-            if any(len(t.query(bank,predicate='intersects')) for t in (banks,places,lines)):
+        lower = lower_bank(body,course,tip,island,tidal=split_course)
+        ring = groups[1][i]
+        coast_change = Polygon()
+        if lower:
+            bank,head = lower
+        elif split_course:
+            continue
+        else:
+            others = STRtree([*neighbours,*(g for n,g in enumerate(land.geometries) if n!=i)])
+            bays = list(reopen(folder,body,course,tip,island,sea,fixed.intersection(ring),
+                                  others,roads,(banks,places,lines)))
+            if len(bays)!=1:
                 continue
+            bank,head,ring,coast_change = bays[0]
+        # The outgoing stroke can cross the bank it will be replaced by.
+        # Check its retained section against the bank after rounding below.
+        if (any(len(t.query(bank,predicate='intersects')) for t in (banks,places))
+                or any(m!=j for m in lines.query(bank,predicate='intersects'))):
+            continue
+        if split_course:
+            at = old.project(tip)
+            if not 0<at<old.length:
+                continue
+            removed = substring(old,at,old.length)
+            # Compare like lengths up to the old tip. Two rivers can
+            # meet upstream and pass close again after very different bends.
+            overlap = course.project(Point(old.coords[-1]))
+            if not .6*removed.length<=overlap<=2*removed.length:
+                continue
+            added = LineString([tip,head])
+            line = LineString([*substring(old,0,at).coords,head.coords[0]])
+        else:
             change = approach(old,course,head,network,body)
             if not change:
                 continue
             line,removed,added = change
-            if any(len(t.query(part,predicate='intersects')) for part in (removed,added)
-                   for t in (roads,banks)):
-                continue
-            if any(m!=j for part in (removed,added)
-                   for m in lines.query(part,predicate='dwithin',distance=.0002)):
-                continue
-            path = [p for p,_ in groupby(coast.grid(line))]
-            if len(path)<2:
-                continue
-            drawn = river_gaps.drawing([path]).geometries[0]
-            if (not fixed.intersection(rivers[j][1:-1]).issubset(path)
-                    or not drawn.is_simple or not coast.polygon(ring).covers(drawn)
-                    or not drawn.intersection(bank).equals(head)):
-                continue
-            # Check that the renderer can remove the coastal stroke
-            # across the mouth after both surveys round to the chart grid.
-            shore,outline = ring[:],coast.grid(bank.exterior)
-            if not river_gaps.bank_contacts([shore],[outline]):
-                continue
-            tail = substring(course,course.project(head),course.length)
-            if verified(folder,bank,tail,roads):
-                footprint = bank.union(added).union(coast_change)
-                revised = None if coast_change.is_empty else ring
-                choices[group].append(Proposal(j,path if end else path[::-1],bank,footprint,i,revised))
+        if any(len(t.query(part,predicate='intersects')) for part in (removed,added)
+               for t in (roads,banks)):
+            continue
+        if any(m!=j for part in (removed,added)
+               for m in lines.query(part,predicate='dwithin',distance=.0002)):
+            continue
+        path = [p for p,_ in groupby(coast.grid(line))]
+        if len(path)<2:
+            continue
+        drawn = river_gaps.drawing([path]).geometries[0]
+        if (not fixed.intersection(rivers[j][1:-1]).issubset(path)
+                or not drawn.is_simple or not coast.polygon(ring).covers(drawn)
+                or not drawn.intersection(bank).equals(head)):
+            continue
+        # Check that the renderer can remove the coastal stroke
+        # across the mouth after both surveys round to the chart grid.
+        shore,outline = ring[:],coast.grid(bank.exterior)
+        if not river_gaps.bank_contacts([shore],[outline]):
+            continue
+        tail = substring(course,course.project(head),course.length)
+        if verified(folder,bank,tail,roads):
+            footprint = bank.union(added).union(coast_change)
+            revised = None if coast_change.is_empty else ring
+            choices[group].append(Proposal(j,path if end else path[::-1],bank,footprint,i,revised))
 
     # Treat overlapping proposals symmetrically, independent of the
     # order of survey features and the order of the rivers on the plate.
