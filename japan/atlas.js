@@ -7,8 +7,8 @@ portraits.src='monuments.webp';
 scenes.src='scenes.webp';
 const views={
  all:[135.7,35.9,20.8,21.8],
- kyoto:[135.765,34.966,.20,.203],
- nara:[135.783,34.657,.244,.147],
+ kyoto:[135.792,34.975,.228,.191],
+ nara:[135.783,34.672,.244,.147],
  nikko:[139.5965,36.7565,.014,.013]
 };
 const requestedView=new URLSearchParams(location.search).get('view');
@@ -85,6 +85,14 @@ function advance(now){
 }
 function destination(name){
  const [lon,lat,width,height]=views[name];
+ if(name==='kyoto'){
+  // Frame Kōzan-ji to Ishiyama-dera and Enryaku-ji to Iwashimizu.
+  // Leave 79px above the northern sites for the toolbar and 33 below.
+  // On short screens the zoom controls reach the easternmost site.
+  const right=Math.min(46,Math.max(0,470-h));
+  const scale=Math.min((w-56-right)/(width*east),(h-112)/height);
+  return {lon:lon+right/(2*scale*east),lat:lat+23/scale,scale}
+ }
  // On a narrow sheet, frame both Nikkō precincts closely enough
  // to separate their drawings, while keeping the outer oval in view.
  let scale=fitted(width,height);

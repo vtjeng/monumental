@@ -35,7 +35,12 @@ function groupDestination({sites,split}){
  const xs=sites.map(s=>s.lon),ys=sites.map(s=>s.lat);
  const l=Math.min(...xs),r=Math.max(...xs),t=Math.max(...ys),b=Math.min(...ys);
  // Leave the title strip above the group and the zoom buttons to its right.
- const fit=Math.min((w-112)/((r-l)*east),(h-116)/(t-b));
+ // On splitting a pair, keep the anchors in the middle half of the
+ // sheet. A point pushed to the edge has no space to become a drawing.
+ const pair=sites.length===2;
+ const width=pair?Math.min(w-112,w/2):w-112;
+ const height=pair?Math.min(h-116,h/2):h-116;
+ const fit=Math.min(width/((r-l)*east),height/(t-b));
  const scale=Math.min(maxScale,Math.max(fit,split*1.02));
  return {scale,lon:(l+r)/2+24/(east*scale),lat:(t+b)/2+22/scale}
 }
@@ -242,8 +247,11 @@ function drawRegion(obstacles,artwork){
  const mapHeight=Math.round(size*h/w);
  for(const height of [mapHeight+28,32]){
   const dy=height/2,top=obstacles[0].y+obstacles[0].dy+dy+8,bottom=h-dy-10;
-  const place=[[left,bottom],[left,top],[right,top],[right,bottom]].find(([x,y])=>
-   edgeInk(x,y,dx,dy,occupied)>0);
+  // Try the corners first. In Kyoto there can be a clear margin
+  // between the two lakeside temples even when every corner is occupied.
+  const positions=[[left,bottom],[left,top],[right,top],[right,bottom]];
+  for(let y=top+12;y<bottom;y+=12)positions.push([left,y],[right,y]);
+  const place=positions.find(([x,y])=>edgeInk(x,y,dx,dy,occupied)>0);
   if(!place)continue;
   const [x,y]=place;
   obstacles.push({x,y,dx,dy});

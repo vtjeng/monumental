@@ -273,6 +273,31 @@ async()=>{
  for(const s of sites.filter(s=>s.town==='Nikkō')){
   if(s.button.hidden||s.button.firstChild===s.dot)throw Error('Nikkō view lost '+s.name)
  }
+ // A sight behind the toolbar still contributes to the tally. Check
+ // every counted stop on the district presets, including group members.
+ setOverview(saveCamera());
+ for(const name of ['kyoto','nara']){
+  camera=destination(name);
+  paint();
+  if(name==='kyoto'&&(region.hidden||inset.canvas.hidden))throw Error('Missing Kyoto inset');
+  const reachable=new Set();
+  for(const [node,group] of groupPlan()){
+   const button=group.sites.length>1?node.button:node.site.button;
+   if(button&&!button.hidden&&!button.inert)for(const site of group.sites)reachable.add(site)
+  }
+  for(const site of within.filter(inView)){
+   if(!reachable.has(site))throw Error('Finder cannot reach '+site.name+' in '+name)
+  }
+ }
+ // The bridge and Sōfuku-ji used to land at opposite edges of the
+ // screen, leaving room for only a dot at the temple.
+ const nagasaki=sites.filter(s=>s.town==='Nagasaki');
+ camera=groupDestination({sites:nagasaki,split:0});
+ paint();
+ for(const s of nagasaki){
+  if(!pinAvailable(s)||s.button.firstChild===s.dot)throw Error('Missing drawing for '+s.name)
+ }
+ setOverview(null);
  camera=origin;
  paint();
  // Compare the actual ridge ink with the entire building and its
