@@ -591,6 +591,24 @@ class WaterEdges(unittest.TestCase):
         self.assertLess(revised.symmetric_difference(moved).area,original.symmetric_difference(moved).area)
         self.assertEqual(revised,draw(routes[::-1]))
 
+    def test_isolated_short_crossing_needs_a_confirmed_parallel_channel(self):
+        # A bend puts 450 m of road in the old river. The alternative
+        # course has to appear in both surveys before we move either bank.
+        old = box(-.001,-.08,.001,.08)
+        river = box(.002,-.08,.004,.08)
+        road = LineString([(-.004,-.008),(0,0),(-.004,.008)])
+        def draw(banks,water):
+            rings = [sections.grid(old.exterior)]
+            with patch('big_rivers.banks',return_value=STRtree([banks])), \
+                 patch('worldcover.water',return_value=(box(-1,-1,1,1),water)):
+                water_edges.refine_banks(None,rings,{},[road],STRtree([]),set(),False)
+            return sections.polygon(rings[0])
+        revised = draw(river,river)
+        self.assertTrue(revised.disjoint(road))
+        self.assertTrue(revised.covers(Point(.003,0)))
+        for banks,water in [(river,old),(old,river),(river,Polygon()),(Polygon(),river)]:
+            self.assertEqual(draw(banks,water),old)
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.
@@ -598,7 +616,7 @@ class WaterEdges(unittest.TestCase):
         roads = STRtree([road])
         original = box(-.001,-.08,.001,.08)
         moved = box(.002,-.08,.004,.08)
-        gaps = list(water_edges.repeated_crossings(original,roads))
+        gaps = list(water_edges.short_crossings(original,roads))
         self.assertEqual(len(gaps),2)
         extent = box(-1,-1,1,1)
         def repair(banks,seen):

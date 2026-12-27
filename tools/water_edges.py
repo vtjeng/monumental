@@ -626,14 +626,20 @@ def join_fragments(folder, rings, scales, islands, gaps, banks, roads, land, fix
         islands.update(moved)
 
 
-def repeated_crossings(body, roads):
-    # Several short incursions by one road can trace a displaced river
-    # just as clearly as a single long run over water.
+def short_crossings(body, roads):
+    # Include single incursions down to about 100 m. The length of a
+    # crossing says little about the displacement of the river beside it.
     for j in roads.query(body,predicate='intersects'):
-        road = roads.geometries[j]
-        spans = [p for p in get_parts(road.intersection(body)) if p.length>.001]
-        if len(spans)>1 and sum(p.length for p in spans)>.009:
-            yield from (p for p in spans if p.length<=.009)
+        for span in get_parts(roads.geometries[j].intersection(body)):
+            if .0009<span.length<=.009:
+                yield span
+
+
+def dry_crossing(folder, gap):
+    # Only request a detailed bank survey when the satellite sees
+    # water in the neighbourhood but none on the crossing itself.
+    coverage,water = worldcover.water(folder,gap)
+    return not water.is_empty and coverage.covers(gap) and water.disjoint(gap)
 
 
 def confirm_banks(folder, body, gap, banks, pins, land, roads, streams):
@@ -685,11 +691,11 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
                        if p.length>.009),key=lambda p:-p.length)
 
     targets = []
-    repeated = []
+    short = []
     for i,body in enumerate(water_bodies(rings,islands)):
         if not body.is_valid:
             continue
-        repeated.extend(repeated_crossings(body,roads))
+        short.extend(p for p in short_crossings(body,roads) if dry_crossing(folder,p))
         if gaps:=crossings(body):
             targets.append((i,body,gaps))
     banks = big_rivers.banks(folder,[p for _,_,gaps in targets for p in gaps])
@@ -767,11 +773,11 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
                 rings[i],body = best
                 if body.interiors:
                     islands[i] = island_paths(body)
-    if repeated:
+    if short:
         # An earlier repair can remove one crossing but leave the next
         # bend unresolved. Recheck the original locations on the new banks.
-        banks = big_rivers.banks(folder,repeated)
-        paths = STRtree(repeated)
+        banks = big_rivers.banks(folder,short)
+        paths = STRtree(short)
         streams = STRtree([LineString([(x/1e5,y/1e5) for x,y in q]) for q in rivers])
         for i,body in enumerate(water_bodies(rings,islands)):
             if not body.is_valid:
@@ -780,11 +786,11 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
             # A surveyed road and its simplified stroke can suggest
             # different repairs to one bend. Compare them on the same
             # banks and prefer the largest gain in satellite agreement.
-            gaps = [repeated[j] for j in paths.query(body,predicate='intersects')]
+            gaps = [short[j] for j in paths.query(body,predicate='intersects')]
             while gaps:
                 options = []
                 for gap in gaps:
-                    if gap.intersection(body).length<.001:
+                    if gap.intersection(body).length<.0009:
                         continue
                     plan = confirm_banks(folder,body,gap,banks,pins,land,roads,streams)
                     if plan:
