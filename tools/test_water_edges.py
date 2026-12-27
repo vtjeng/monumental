@@ -574,6 +574,23 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(plan(observed.difference(box(-.0001,-.01,.0001,.01))))
         self.assertIsNone(plan(box(-.004,-.05,.004,.05)))
 
+    def test_bank_repairs_are_independent_of_road_order(self):
+        # The surveyed road and its simplified version disagree on
+        # where the road enters and leaves the old river channel.
+        routes = [LineString([(.0008,-.012),(x,-.006),(-.004,0),(x,.006),(.0008,.012)])
+                  for x in (0,.0006)]
+        original = box(-.001,-.08,.001,.08)
+        moved = box(.002,-.08,.004,.08)
+        def draw(lines):
+            rings = [sections.grid(original.exterior)]
+            with patch('big_rivers.banks',return_value=STRtree([moved])), \
+                 patch('worldcover.water',return_value=(box(-1,-1,1,1),moved)):
+                water_edges.refine_banks(None,rings,{},lines,STRtree([]),set(),False)
+            return sections.polygon(rings[0])
+        revised = draw(routes)
+        self.assertLess(revised.symmetric_difference(moved).area,original.symmetric_difference(moved).area)
+        self.assertEqual(revised,draw(routes[::-1]))
+
     def test_repeated_road_crossings_need_two_sources(self):
         # An intermittent overlap adds up to more than a kilometre, but
         # neither section alone would trigger the long crossing check.
@@ -591,7 +608,7 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(repair(moved,original))
         self.assertIsNone(repair(original,moved))
         self.assertIsNone(repair(moved,box(.01,-.08,.015,.08)))
-        _,revised = repair(moved,moved)
+        _,_,revised = repair(moved,moved)
         self.assertTrue(revised.disjoint(gaps[0]))
         self.assertTrue(revised.contains(Point(.003,-.008)))
 

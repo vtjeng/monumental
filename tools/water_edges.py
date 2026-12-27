@@ -604,7 +604,7 @@ def confirm_banks(folder, body, gap, banks, pins, land, roads, streams):
         # A single 10 m pixel can straddle a narrow channel. Allow that
         # much uncertainty at its margins, but score the unbuffered data.
         if overlap.buffer(.00009).intersection(added).area>=.6*added.area:
-            best = ring,new
+            best = improvement,ring,new
             gain = improvement
     return best
 
@@ -714,13 +714,25 @@ def refine_banks(folder, rings, islands, routes, land, fixed, cached, rivers=(),
             if not body.is_valid:
                 continue
             pins = protected.intersection(rings[i])
-            for j in sorted(paths.query(body,predicate='intersects')):
-                gap = repeated[j]
-                if gap.intersection(body).length<.001:
-                    continue
-                best = confirm_banks(folder,body,gap,banks,pins,land,roads,streams)
-                if best:
-                    rings[i],body = best
+            # A surveyed road and its simplified stroke can suggest
+            # different repairs to one bend. Compare them on the same
+            # banks and prefer the largest gain in satellite agreement.
+            gaps = [repeated[j] for j in paths.query(body,predicate='intersects')]
+            while gaps:
+                options = []
+                for gap in gaps:
+                    if gap.intersection(body).length<.001:
+                        continue
+                    plan = confirm_banks(folder,body,gap,banks,pins,land,roads,streams)
+                    if plan:
+                        gain,ring,new = plan
+                        options.append((gain,gap,ring,new))
+                if not options:
+                    break
+                # A repair can resolve several crossings or expose a
+                # better fit nearby. Reassess the remaining candidates.
+                _,chosen,rings[i],body = max(options,key=lambda item:(item[0],item[1].wkb))
+                gaps.remove(chosen)
     if missing:
         print('Skipping uncached bank tiles:',*sorted(missing))
 
