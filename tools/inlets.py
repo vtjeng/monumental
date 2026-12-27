@@ -277,7 +277,7 @@ def offshore_islands(group, candidates, borders, changes, chart, protected):
         changes.append(island)
 
 
-def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), forts=()):
+def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), forts=(), routes=()):
     """Update the Indian coast, national outline and state together."""
     def outlines(key):
         return [Polygon([(x/1000,y/1000) for x,y in ring]) for ring in group[key] if len(ring)>3]
@@ -285,22 +285,27 @@ def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), 
     home = STRtree(outlines('india'))
     chart = STRtree(outlines('coast'))
     islands = []
-    options = water_edges.dry_sections(folder,home,chart,sites,lines,barriers,cached,islands=islands)
+    domestic = water_edges.dry_sections(folder,home,chart,sites,lines,barriers,cached,islands=islands,routes=routes)
+    # A town beyond the national border can also be offshore on the
+    # drawing. Match it to the whole chart, keeping clear of domestic land.
+    outside = [p for p in sites if not len(home.query(p,predicate='dwithin',distance=water_edges.SHORE_REACH))]
+    adjacent = water_edges.dry_sections(folder,chart,chart,outside,[],barriers,cached,routes=routes)
     changed = []
     deferred = []
-    for i,arc,_,patch in options:
-        # A survey can lead across a strait, or follow a land border.
-        # The shore being replaced must already be on the sea mask.
-        if (any(patch.intersects(other) for other in changed)
-                or any(j!=i for j in home.query(patch,predicate='intersects'))):
-            continue
-        if any(patch.intersection(chart.geometries[j]).area>1e-10
-               for j in chart.query(patch,predicate='intersects')):
-            continue
-        if water_edges.splice_plate(group,[arc],[]):
-            changed.append(patch)
-        else:
-            deferred.append(arc)
+    for options,neighbour in ((domestic,False),(adjacent,True)):
+        for i,arc,_,patch in options:
+            # A survey can lead across a strait, or follow a land border.
+            # The shore being replaced must already be on the sea mask.
+            if (any(patch.intersects(other) for other in changed)
+                    or any(neighbour or j!=i for j in home.query(patch,predicate='intersects'))):
+                continue
+            if any(patch.intersection(chart.geometries[j]).area>1e-10
+                   for j in chart.query(patch,predicate='intersects')):
+                continue
+            if water_edges.splice_plate(group,[arc],[],neighbour=neighbour):
+                changed.append(patch)
+            elif not neighbour:
+                deferred.append(arc)
     candidates = [(body,site,None) for body,site in islands]
     for name,x,y in forts:
         site = Point(x,y)
@@ -310,7 +315,7 @@ def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), 
         if fort:
             state,body = fort
             candidates.append((body,site,state))
-    offshore_islands(group,candidates,borders,changed,chart,STRtree(barriers))
+    offshore_islands(group,candidates,borders,changed,chart,STRtree([*barriers,*routes]))
     return deferred
 
 

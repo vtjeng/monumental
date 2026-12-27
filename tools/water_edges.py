@@ -262,15 +262,18 @@ def former_basins(folder, names, dry, wet, patch):
     return union_all(recovered)
 
 
-def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands=None):
+SHORE_REACH = .014
+
+
+def dry_sections(folder, home, chart, sites, approaches, barriers, cached, *, islands=None, routes=()):
     """Find missing shore sections for both the plate and the archipelago."""
     # Check short gaps near land. Both ties must lie on the same
     # island, even for a road that continues across the channel.
     targets = []
     for p in sites:
-        if not len(chart.query(p,predicate='covered_by')) and len(home.query(p,predicate='dwithin',distance=.014)):
+        if not len(chart.query(p,predicate='covered_by')) and len(home.query(p,predicate='dwithin',distance=SHORE_REACH)):
             targets.append(p)
-    for road in roads:
+    for road in approaches:
         if not len(home.query(road,predicate='intersects')) or len(home.query(road,predicate='within')):
             continue
         gap = road
@@ -280,11 +283,14 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands
     land = STRtree([p for p in targets if isinstance(p,Point)])
     links = STRtree([p for p in targets if isinstance(p,LineString)])
     protected = STRtree(barriers)
+    # Approaches nominate missing land. The full route network guards
+    # against filling crossings even where no approach triggered a check.
+    transport = STRtree(routes)
     empty = STRtree([])
     options = {}
     for target in targets:
         nearby = ([home.nearest(target)] if isinstance(target,Point)
-                  else home.query(target,predicate='dwithin',distance=.014))
+                  else home.query(target,predicate='dwithin',distance=SHORE_REACH))
         if not len(nearby):
             continue
         evidence = surveyed_ground(folder,target,home.geometries[nearby[0]],cached)
@@ -303,7 +309,8 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands
             # ring. Leave the assignment to a jurisdiction to the caller.
             if (islands is not None and not dry.interiors and frame.contains_properly(dry)
                     and not len(chart.query(dry,predicate='dwithin',distance=.0002))
-                    and not len(protected.query(dry,predicate='intersects'))):
+                    and not len(protected.query(dry,predicate='intersects'))
+                    and not len(transport.query(dry,predicate='intersects'))):
                 islands.append((dry,target))
                 continue
             supported = target
@@ -323,6 +330,10 @@ def dry_sections(folder, home, chart, sites, roads, barriers, cached, *, islands
                 return False
             tolerance = .04 if isinstance(target,Point) else .1
             missing = patch.difference(dry)
+            # A road may cross the new land. If simplifying the shore
+            # would cover a wet part of the road, retry with finer bends.
+            if len(transport.query(missing,predicate='intersects')):
+                return False
             if missing.area>tolerance*patch.area:
                 if not isinstance(target,Point):
                     return False
@@ -1555,12 +1566,12 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
         crossing_islands(folder,group,gaps,frame,mask,edges,borders,protected)
 
 
-def splice_plate(group,arcs,islands,*,owner=None):
+def splice_plate(group,arcs,islands,*,owner=None,neighbour=False):
     def coords(path):
         return [(round(x*10000)/10,round(y*10000)/10) for x,y in path.coords]
 
     lines = [LineString(coords(arc)) for arc in arcs]
-    # All three outlines must agree on every tie before either bank moves.
+    # All copies must agree on every tie before either bank moves.
     ties = [Point(line.coords[end]) for line in lines for end in (0,-1)]
 
     def matches(r):
@@ -1569,11 +1580,15 @@ def splice_plate(group,arcs,islands,*,owner=None):
         path = LineString(r)
         return all(path.distance(p)<.2 for p in ties)
 
-    states = [state for state in group['states'].values() if any(matches(r) for r in state)]
-    if len(states)!=1 or owner and states[0] is not group['states'].get(owner):
-        return
+    if neighbour:
+        layers = group['coast'],group['countries']
+    else:
+        states = [state for state in group['states'].values() if any(matches(r) for r in state)]
+        if len(states)!=1 or owner and states[0] is not group['states'].get(owner):
+            return
+        layers = group['coast'],group['india'],states[0]
     changes = []
-    for layer in (group['coast'],group['india'],states[0]):
+    for layer in layers:
         candidates = [i for i,r in enumerate(layer) if matches(r)]
         if len(candidates)!=1:
             return

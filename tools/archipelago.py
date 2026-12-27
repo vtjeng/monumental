@@ -339,10 +339,14 @@ places = list(survey.chart_places(sites))
 settlements = [point for point,kind in places if kind in ('town','monument')]
 road_paths = river_gaps.drawing(out[3]+out[5]).geometries
 streams = river_gaps.drawing(out[2]+out[4]).geometries
+# Check towns on both sides of the border. Search for missing road
+# approaches only on the Indonesian side.
+protected = [*anchors[1].geometries,*streams,*inland.geometries]
+cached = '--cached-alternatives' in sys.argv
+water_edges.dry_shores(root,out[0],list(map(survey.polygon,out[1])),settlements,[],
+                       protected,fixed,cached)
 neighbours = list(map(survey.polygon,out[0]))
-arcs = water_edges.dry_shores(root,out[1],neighbours,settlements,road_paths,
-                              [*anchors[1].geometries,*streams,*inland.geometries],fixed,
-                              '--cached-alternatives' in sys.argv)
+arcs = water_edges.dry_shores(root,out[1],neighbours,settlements,road_paths,protected,fixed,cached)
 big_rivers.restore_bays(root,out[1],neighbours,arcs,STRtree(road_paths),
                          STRtree([*streams,*inland.geometries]),STRtree([p for p,_ in places]),fixed)
 land = STRtree(list(map(survey.polygon,out[1])))

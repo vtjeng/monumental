@@ -419,14 +419,15 @@ for keys,files,tol,limit in [
         cached = '--cached-alternatives' in sys.argv
         waterways = [LineString(degrees(r)) for r in streams_drawn if len(r)>1]
         water_edges.plate_lakes(root,result['lakePath'],routes,[*waterways,*sites,*labels],cached)
-        barriers = [*routes,*(Polygon(degrees(r)) for r in result['lakePath'])]
+        lakes = [Polygon(degrees(r)) for r in result['lakePath']]
+        barriers = [*routes,*lakes]
         junctions.update(river_gaps.retrace_mouths(root,streams_drawn,group['coast'],group['india'],
                                                    lines(group),STRtree(barriers)))
         marine = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind in ('reef','anchorage','bay')]
-        shore_barriers = [*barriers,*marine,*(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
+        shore_barriers = [*lakes,*marine,*(LineString(degrees(r)) for r in streams_drawn if len(r)>1)]
         forts = [(name,x,y) for name,x,y,kind,*_ in data['places'] if kind=='fort']
-        deferred = inlets.dry_headlands(root,group,sites,shore_barriers,cached,borders,forts=forts)
-        junctions.update(state_edges.shared_coast(root,group,borders,deferred,shore_barriers,cached))
+        deferred = inlets.dry_headlands(root,group,sites,shore_barriers,cached,borders,forts=forts,routes=routes)
+        junctions.update(state_edges.shared_coast(root,group,borders,deferred,[*routes,*shore_barriers],cached))
         inlets.river_inlets(root,group,sites,streams_drawn,[*barriers,*marine],cached)
         barriers.extend(LineString(degrees(r)) for r in streams_drawn if len(r)>1)
         land = [Polygon(degrees(r)) for r in group['india'] if len(r)>3]

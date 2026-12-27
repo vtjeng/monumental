@@ -191,6 +191,40 @@ class Inlets(unittest.TestCase):
         ring = inlets.islet_ring(body,Point(.0007,.00105))
         self.assertTrue(Polygon([(x/1000,y/1000) for x,y in ring]).equals(body))
 
+    def test_retrace_a_neighbouring_town_only_with_its_country_outline(self):
+        # The town is on a surveyed headland 440 m beyond the drawing.
+        # Both copies of the old shore must be replaced, even in reverse.
+        coast = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
+        home = [(2000,0),(2000,500),(3000,500),(3000,0),(2000,0)]
+        town = Point(.5,.504)
+        ground = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])
+        frame = box(-1,-1,4,1)
+        def draw(countries,barriers=(),routes=(),water=Polygon()):
+            group = dict(india=[home],coast=[home,coast],countries=countries,states={'a':[home]})
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,Polygon())), \
+                 patch('survey.tile',return_value=ground), \
+                 patch('worldcover.coverage',return_value=(frame,frame.difference(ground).union(water))):
+                inlets.dry_headlands(None,group,[town],barriers,True,{},routes=routes)
+            self.assertEqual(group['india'],[home])
+            self.assertEqual(group['states']['a'],[home])
+            return group
+
+        revised = draw([coast[::-1]])
+        self.assertTrue(Polygon(revised['coast'][1]).contains(Point(500,504)))
+        self.assertEqual(revised['countries'][0][::-1],revised['coast'][1])
+        # A road that reaches the town over dry ground is compatible
+        # with the same shoreline. An inlet or charted river is not.
+        road = LineString([(.5,.49),town])
+        self.assertEqual(draw([coast[::-1]],routes=[road]),revised)
+        # A small pond on the approach would be lost even though almost
+        # all the land around the town agrees with the survey.
+        pond = box(.49,.501,.51,.502)
+        self.assertEqual(draw([coast],routes=[road],water=pond)['coast'][1],coast)
+        self.assertEqual(draw([coast],barriers=[road])['coast'][1],coast)
+        self.assertEqual(draw([])['coast'][1],coast)
+        self.assertEqual(draw([coast],[town])['coast'][1],coast)
+
     def test_preserve_verified_fort_islands_without_crossing_a_state_border(self):
         coast = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
         site = Point(.5,.506)
