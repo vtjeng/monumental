@@ -201,6 +201,10 @@ def check_search(page,volume):
         for query in ['Uji','Uji Kyoto']:
             field.fill(query)
             assert page.evaluate('within.map(s=>s.num)')==[2,31]
+        # Both temples are on Mount Kōya. Only the hall uses it in its title.
+        for query in ('Koyasan','Mount Kōya','Mt. Koya','高野山'):
+            field.fill(query)
+            assert page.evaluate('within.map(s=>s.num)')==[67,82],query
         field.fill('京都')
         matches=page.evaluate('within.map(s=>s.num)')
         field.fill('Kyoto')
