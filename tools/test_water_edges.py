@@ -142,6 +142,41 @@ class WaterEdges(unittest.TestCase):
         self.assertEqual(draw([town],inland=box(0,.501,1,1)),shore)
         self.assertEqual(draw([town],frame=box(.48,0,.52,1)),shore)
 
+    def test_keep_enclosed_water_on_a_recovered_approach(self):
+        shore = Polygon([(0,0),(0,.5),(1,.5),(1,0)])
+        route = LineString([(.46,.495),(.49,.505),(.51,.505),(.54,.495)])
+        radar = Polygon([(0,0),(0,.48),(.5,.51),(1,.48),(1,0)])
+        frame = box(0,0,1,1)
+        pool = box(.499,.504,.501,.506)
+        def draw(neighbours=(),ponds=None,sites=()):
+            rings = [sections.grid(shore.exterior)]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,Polygon())), \
+                 patch('survey.tile',return_value=radar), \
+                 patch('worldcover.coverage',return_value=(frame,pool)):
+                water_edges.dry_shores(None,rings,neighbours,sites,[route],[],set(),True,ponds=ponds)
+            return sections.polygon(rings[0])
+        # A renderer with no inland layer must keep the old crossing.
+        self.assertTrue(draw().equals(shore))
+        ponds = []
+        self.assertTrue(draw(ponds=ponds).covers(route))
+        self.assertEqual(len(ponds),1)
+        self.assertTrue(ponds[0].equals(pool))
+        # The original outline can cut right through a closed pool.
+        pool = box(.499,.499,.501,.506)
+        ponds = []
+        self.assertTrue(draw(ponds=ponds).covers(route))
+        self.assertEqual(len(ponds),1)
+        self.assertTrue(ponds[0].equals(pool))
+        # Reject a pool that would flood a town on the old land.
+        ponds = []
+        self.assertTrue(draw(ponds=ponds,sites=[Point(.5,.4995)]).equals(shore))
+        self.assertFalse(ponds)
+        # A nearby island prevents this edit. No pond should be emitted.
+        ponds = []
+        self.assertTrue(draw([box(.48,.501,.482,.502)],ponds).equals(shore))
+        self.assertFalse(ponds)
+
     def test_restore_land_over_a_former_basin_only_with_recent_dry_observations(self):
         # A lake straddles the old coastline. Its part on the seaward
         # side covers more than the allowance for survey differences.

@@ -8,6 +8,34 @@ import inlets
 
 
 class Inlets(unittest.TestCase):
+    def test_follow_a_neighbouring_route_beyond_the_first_survey_window(self):
+        # The road is over six km long between the crossings. The
+        # surveyed headland continues well past both ends of the road.
+        coast = [(0,0),(0,500),(1000,500),(1000,0),(0,0)]
+        route = LineString([(.45,.49),(.46,.505),(.54,.505),(.55,.49)])
+        shore = Polygon([(0,0),(0,.48),(.2,.48),(.3,.51),(.7,.51),(.8,.48),(1,.48),(1,0)])
+        frame = box(0,0,1,1)
+        def draw(wet=Polygon(),limit=frame,protected=()):
+            group = dict(coast=[coast],countries=[coast],india=[])
+            def coverage(folder,zone):
+                area = limit.intersection(zone.envelope)
+                return area,wet.intersection(area)
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('water_edges.masks',return_value=(frame,Polygon())), \
+                 patch('survey.tile',return_value=shore), \
+                 patch('worldcover.coverage',side_effect=coverage):
+                inlets.dry_headlands(None,group,[],protected,True,{},routes=[route])
+            self.assertEqual(group['coast'],group['countries'])
+            return Polygon([(x/1000,y/1000) for x,y in group['coast'][0]])
+
+        self.assertTrue(draw().covers(route))
+        self.assertFalse(draw(limit=box(.35,0,1,1)).covers(route))
+        self.assertFalse(draw(protected=[Point(.4,.505)]).covers(route))
+        # A real strait still interrupts the road.
+        revised = draw(wet=box(.49,.45,.51,.6))
+        self.assertFalse(revised.intersects(Point(.5,.505)))
+        self.assertTrue(revised.contains(Point(.47,.505)))
+
     def test_follow_both_estuary_banks_and_join_the_river_at_their_head(self):
         # The coarse inlet covers a town. The radar survey crosses its
         # banks, but the two outer shoreline crossings bound the full edit.

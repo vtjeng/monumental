@@ -339,12 +339,12 @@ places = list(survey.chart_places(sites))
 settlements = [point for point,kind in places if kind in ('town','monument')]
 road_paths = river_gaps.drawing(out[3]+out[5]).geometries
 streams = river_gaps.drawing(out[2]+out[4]).geometries
-# Check towns on both sides of the border. Search for missing road
-# approaches only on the Indonesian side.
+# Neighbouring roads can also cross a generalised stretch of shore.
 protected = [*anchors[1].geometries,*streams,*inland.geometries]
 cached = '--cached-alternatives' in sys.argv
-water_edges.dry_shores(root,out[0],list(map(survey.polygon,out[1])),settlements,[],
-                       protected,fixed,cached)
+ponds = []
+water_edges.dry_shores(root,out[0],list(map(survey.polygon,out[1])),settlements,road_paths,
+                       protected,fixed,cached,ponds=ponds)
 neighbours = list(map(survey.polygon,out[0]))
 arcs = water_edges.dry_shores(root,out[1],neighbours,settlements,road_paths,protected,fixed,cached)
 big_rivers.restore_bays(root,out[1],neighbours,arcs,STRtree(road_paths),
@@ -358,7 +358,8 @@ water_edges.site_banks(root,out[6],bank_islands,settlements,barriers,fixed,'--ca
 water_edges.restore_bank_bends(water,out[6],bank_islands,settlements,barriers)
 obstacles.extend(water_edges.water_bodies(out[6],bank_islands))
 obstacles.extend(strokes)
-for lake in named_lakes.discover(root,labels,land.geometries,obstacles,'--cached-alternatives' in sys.argv):
+lakes = named_lakes.discover(root,labels,land.geometries,obstacles,cached)
+for lake in [*lakes,*(p.simplify(.00004) for p in ponds)]:
     if lake.interiors:
         bank_islands[len(out[6])] = water_edges.island_paths(lake)
     out[6].append(survey.grid(lake.exterior))

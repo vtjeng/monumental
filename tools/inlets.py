@@ -286,10 +286,11 @@ def dry_headlands(folder, group, sites, barriers, cached, borders, *, lines=(), 
     chart = STRtree(outlines('coast'))
     islands = []
     domestic = water_edges.dry_sections(folder,home,chart,sites,lines,barriers,cached,islands=islands,routes=routes)
-    # A town beyond the national border can also be offshore on the
-    # drawing. Match it to the whole chart, keeping clear of domestic land.
+    # Check neighbouring routes too. The domestic pass already compares
+    # crossings on the home coast and must keep the state layers aligned.
     outside = [p for p in sites if not len(home.query(p,predicate='dwithin',distance=water_edges.SHORE_REACH))]
-    adjacent = water_edges.dry_sections(folder,chart,chart,outside,[],barriers,cached,routes=routes)
+    foreign = [line for line in routes if not len(home.query(line,predicate='intersects'))]
+    adjacent = water_edges.dry_sections(folder,chart,chart,outside,foreign,barriers,cached,routes=routes)
     changed = []
     deferred = []
     for options,neighbour in ((domestic,False),(adjacent,True)):

@@ -23,6 +23,9 @@ def polygon(ring):
     return Polygon([(x/100000,y/100000) for x,y in ring])
 
 
+MAX_ARC = 1.6  # Degrees along the surveyed coast between ties.
+
+
 def crossings(shore, survey, *, attached=False):
     # Split in survey order. A path can be open at a river mouth or a
     # national border. Both ends of a candidate must meet this same coast.
@@ -37,7 +40,7 @@ def crossings(shore, survey, *, attached=False):
         if line.is_closed and parts[0].coords[0]==parts[-1].coords[-1]:
             parts[0] = LineString([*parts.pop().coords[:-1],*parts[0].coords])
         for arc in parts:
-            if arc.length<.00015 or arc.length>1.6:
+            if arc.length<.00015 or arc.length>MAX_ARC:
                 continue
             x,y = Point(arc.coords[0]),Point(arc.coords[-1])
             if max(shore.distance(x),shore.distance(y))>1e-8:
