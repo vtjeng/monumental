@@ -72,6 +72,36 @@ async()=>{
   camera=origin
  }
  checkLand();
+ // Check the actual ink before the small knockout around each building.
+ // A masked river running through the middle of a hall can still look
+ // as if the hall spans the river. The bridge should do exactly that.
+ function checkBanks(){
+  const mask=surface(w,h);
+  for(const scale of [11500,30000]){
+   for(const pin of plan.pins){
+    const {s,bw,bh}=pin;
+    if(![6,20,28,44,51,52,58,72,87].includes(s.num))continue;
+    camera={lon:s.lon,lat:s.lat,scale};
+    const x=w/2,y=h/2;
+    if(mask.isPointInPath(pathOf(lakes,1,true),x,y,'evenodd'))throw Error(s.name+' in a lake');
+    const ink=inscription(scale/nameScale(scale),pin);
+    if(!ink.full||!ink.alpha)continue;
+    const radius=Math.min(bw,bh)*nameScale(scale)*ink.size*.3;
+    mask.lineWidth=riverWidth(scale)+2*radius;
+    const crossing=routePaths(drainage,scale).some(({path})=>mask.isPointInStroke(path,x,y));
+    if(crossing!==(s.slug==='megane-bridge'))throw Error('Check river at '+s.name+' at '+scale)
+   }
+  }
+  camera=origin
+ }
+ checkBanks();
+ camera=destination('nikko');
+ paint();
+ for(const s of sites.filter(s=>s.town==='Nikkō')){
+  if(s.button.hidden||s.button.firstChild===s.dot)throw Error('Nikkō view lost '+s.name)
+ }
+ camera=origin;
+ paint();
  // Compare the actual ridge ink with the entire building and its
  // cartouche before the landscape under either stamp has been erased.
  function checkRidges(){

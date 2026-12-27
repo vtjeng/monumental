@@ -47,6 +47,20 @@ for(const site of sites){
  }
 }
 const data=new Function(read('geography.js')+'\nreturn geography')();
+// Use the production winding rule, including islands inside lakes.
+const {index}=require('./map-paths.js');
+const paths=lines=>lines.map(points=>({points}));
+const land=index(paths(data.shores),0),water=index(paths(data.lakes),0);
+for(const {name,lon,lat} of sites){
+ assert.equal(land(lon,lat).inside.size%2,1,name+' offshore');
+ assert.equal(water(lon,lat).inside.size%2,0,name+' in a lake')
+}
+const temple=sites.find(s=>s.slug==='hogon-ji');
+const island=index(paths([data.lakes[data.chikubu]]),0);
+assert(island(temple.lon,temple.lat).inside.size,'Missing Chikubu Island');
+const bridge=sites.find(s=>s.slug==='megane-bridge');
+const river=index(paths(data.rivers),.0002,false);
+assert(river(bridge.lon,bridge.lat).touching.size,'Missing river at Megane Bridge');
 assert(data.peaks.every(p=>p[2]>0&&p[2]<=3776));
 for(const ring of data.shores)assert.deepEqual(ring.slice(0,2),ring.slice(-2));
 assert(data.roads.some(line=>line.some((x,i)=>i%2===0&&Math.abs(x-135.7718)<.001&&Math.abs(line[i+1]-35.009)<.001)),'Tōkaidō reaches Sanjō Bridge');

@@ -52,6 +52,7 @@ function passClearance(lines){
 }
 const clearPasses=passClearance([...geography.roads,...geography.rivers]);
 function planLandscape(){
+ const clearBanks=passClearance([...geography.shores,...geography.lakes]);
  const smallestProfile=.62;
  const mountains=reservations(.08,maxScale),houses=reservations(.07,maxScale);
  const relief=[],settlements=[];
@@ -87,7 +88,9 @@ function planLandscape(){
   const place=box(lon,lat,27,19);
   // The widest village spans 48 pixels at full scale. Keep room
   // for the wash and the wandering edge of the road or river.
-  const clear=clearPasses(lon,lat,40,40,19,19,550);
+  const inland=clearBanks(lon,lat,34,34,20,20,550);
+  if(inland>=maxScale)continue;
+  const clear=clearPasses(lon,lat,40,40,19,19,inland);
   if(clear>=maxScale)continue;
   const start=houses.clearFrom(place,clear);
   if(start>=maxScale)continue;
@@ -137,6 +140,8 @@ function planNames(order,small){
    const b=pair(1),early=pair(f);
    const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
    let score=label;
+   const water=bank.get(s);
+   if(water&&water.u*side>.24&&water.d*close<bw+cw)score+=2*label;
    for(let z=Math.max(label,district);z<maxScale;z*=1.2){
     const lon=s.lon+side*(bw+cw)/(2*z*east);
     if(clearPasses(lon,s.lat,cw/2,cw/2,ch/2,ch/2,z,z)>z)score+=label*(z<close ? .65 : .14)
@@ -161,18 +166,26 @@ function planNames(order,small){
   // A post can sit on a bridge or a junction. Choose an adjacent
   // column once, keeping it on the same side throughout the zoom.
   if(!major&&clearPasses(lon,lat,b.rx+6,b.rx+6,b.ry+6,b.ry+6,start,start)>start){
-   for(const dx of [2*size,-2*size]){
-    const column=box(lon,lat,b.rx,b.ry,dx);
-    const at=layout.clearFrom(column,start);
-    if(at>start*1.2)continue;
-    const x=lon+dx/(at*east);
-    if(clearPasses(x,lat,b.rx+6,b.rx+6,b.ry+6,b.ry+6,at,at)===at){
-     b=column;start=at;break
+   const xStep=2*size,yStep=b.ry+size;
+   let best=Infinity;
+   for(const [dx,dy] of [[xStep,0],[-xStep,0],[0,-yStep],[0,yStep],
+     [-xStep,-yStep],[xStep,yStep],[xStep,-yStep],[-xStep,yStep]]){
+    const column=box(lon,lat,b.rx,b.ry,dx,dy);
+    let at=layout.clearFrom(column,start);
+    // For a post on a junction, wait for a clear patch on the side
+    // that opens up first. Keep its offset fixed through the zoom.
+    while(at<Math.min(start*2,best,maxScale)){
+     const x=lon+dx/(at*east),y=lat-dy/at;
+     if(clearPasses(x,y,b.rx+6,b.rx+6,b.ry+6,b.ry+6,at,at)===at){
+      b=column;best=at;break
+     }
+     at*=1.15
     }
    }
+   if(best<Infinity)start=best
   }
   layout.reserve(b,start);
-  names.push({lon,lat,name,size,start,major,dx:b.dx})
+  names.push({lon,lat,name,size,start,major,dx:b.dx,dy:b.dy})
  }
  for(const [lon,lat,name] of towns)nameAt(lon,lat,name,small?19:26,true);
  for(const [lon,lat,name] of geography.posts){

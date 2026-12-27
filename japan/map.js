@@ -19,6 +19,12 @@ function partition(rows){
 }
 const terrain=planLandscape();
 const ridges=partition(terrain.relief),hamlets=partition(terrain.settlements);
+// Give Chikubu a legible outline at district scale. At closer scales
+// the actual outline grows past that minimum. The temple stays fixed.
+const chikubu=lakes[geography.chikubu];
+function islandScale(k){
+ return Math.max(k,Math.min(k*4.9,34500)*reveal(k,600,2))
+}
 const bounds=new Map();
 for(const line of [...shores,...lakes,...rivers,...roads]){
  let l=180,r=0,t=0,b=90;
@@ -26,6 +32,27 @@ for(const line of [...shores,...lakes,...rivers,...roads]){
   l=Math.min(l,line[i]);r=Math.max(r,line[i]);t=Math.max(t,line[i+1]);b=Math.min(b,line[i+1])
  }
  bounds.set(line,[l,t,r,b])
+}
+// Find the nearest point on the survey once, before projecting the
+// drawing. The direction of a bend must stay fixed across zoom levels.
+const bank=new Map();
+for(const line of [...rivers,...shores,...lakes]){
+ const [left,top,right,bottom]=bounds.get(line);
+ for(const s of sites){
+  if(s.slug==='megane-bridge'||s.slug==='hogon-ji')continue;
+  let best=bank.get(s)?.d??.04;
+  if((left-s.lon)*east>best||(s.lon-right)*east>best||bottom-s.lat>best||s.lat-top>best)continue;
+  for(let i=2;i<line.length;i+=2){
+   const x=(line[i-2]-s.lon)*east,y=s.lat-line[i-1];
+   const dx=(line[i]-line[i-2])*east,dy=line[i-1]-line[i+1];
+   if(Math.abs(x)>best+Math.abs(dx)||Math.abs(y)>best+Math.abs(dy))continue;
+   const t=Math.min(1,Math.max(0,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+   const a=x+t*dx,b=y+t*dy,d=Math.hypot(a,b);
+   if(d&&d<best){
+    best=d;bank.set(s,{u:a/d,v:b/d,d})
+   }
+  }
+ }
 }
 function inside(x,y,pad=0){return x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad}
 // At street scale the far side of Honshu can be a million pixels away.
@@ -51,38 +78,98 @@ function clipRing(ring){
  }
  return ring
 }
+// At district scale the building can be wider than its grounds. Move
+// nearby stretches together, preserving junctions and the side of the
+// water on which each site stands. Fade the shift out along the banks.
+function waterMargins(k){
+ const local=reveal(k,900,1.6);
+ if(!local)return [];
+ const growth=nameScale(k),z=k/growth;
+ const margins=[];
+ for(const pin of plan.pins){
+  const {s,bw,bh,side,cw,ch}=pin;
+  const b=bank.get(s);
+  if(!b)continue;
+  const [x,y]=project(s.lon,s.lat);
+  if(!inside(x,y,440))continue;
+  const {alpha,full,size,caption}=inscription(z,pin);
+  const roof=Math.hypot(b.u*bw,b.v*bh)*size/2;
+  const oval=(b.u*side*(bw*size+cw)+Math.hypot(b.u*cw,b.v*ch))/2;
+  const space=Math.max(roof,Math.min(roof+22,oval*caption))+19;
+  const ink=local*smooth(alpha*full/.4);
+  const shift=(space*growth-b.d*k)*ink;
+  if(shift<=0)continue;
+  const reach=shift*1.6+106;
+  margins.push({x,y,dx:b.u*shift*.65,dy:b.v*shift*.65,reach,radius:Math.min((roof+15)*growth*ink,shift*3)})
+ }
+ // When two buildings share a narrow river, leave a channel between
+ // their drawings instead of pressing the bend into the opposite bank.
+ for(let i=0;i<margins.length;i++)for(let j=0;j<i;j++){
+  const a=margins[i],b=margins[j];
+  const gap=Math.hypot(a.x-b.x,a.y-b.y);
+  const ratio=Math.min(1,gap/(a.radius+b.radius));
+  a.radius*=ratio;b.radius*=ratio
+ }
+ return margins
+}
 function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const path=new Path2D(),k=camera.scale;
+ const stamps=closed||river?waterMargins(k):[];
  const dashed=river&&k>1100;
- const dx=(w/2+12)/k/east,dy=(h/2+12)/k;
+ // Include nearby ink that bends into the viewport before clipping.
+ const pad=stamps.length?180:12;
+ const dx=(w/2+pad)/k/east,dy=(h/2+pad)/k;
  const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
  for(const line of lines){
   const [l,t,r,b]=bounds.get(line);
+  const extra=line===chikubu?islandScale(k)-k:0;
   if(Math.max(t-b,r-l)*k<minSize)continue;
   const [left,top]=project(l,t),[right,bottom]=project(r,b);
-  if(right<-15||left>w+15||bottom<-15||top>h+15)continue;
+  const edge=extra?180:pad;
+  if(right<-edge||left>w+edge||bottom<-edge||top>h+edge)continue;
   // Finish the irregular shoreline before clipping. Panning must
   // preserve the same pen strokes along the edge of the screen.
   const ring=closed&&(left<-apron||top<-apron||right>w+apron||bottom>h+apron)?[]:null;
+  const near=stamps.filter(s=>left<s.x+s.reach&&right>s.x-s.reach&&top<s.y+s.reach&&bottom>s.y-s.reach);
   function add(x,y,first=false){
+   let u=x,v=y;
+   for(const s of near){
+    if(Math.abs(x-s.x)>=s.reach||Math.abs(y-s.y)>=s.reach)continue;
+    const a=smooth(1-Math.hypot(x-s.x,y-s.y)/s.reach);
+    u+=s.dx*a;v+=s.dy*a
+   }
+   // An inside bend or a second branch can still graze a roof.
+   // Ease these last strokes out, limiting stretch near the centre.
+   for(const s of near){
+    const dx=u-s.x,dy=v-s.y,d=Math.hypot(dx,dy);
+    if(d>=s.radius*1.5||!d)continue;
+    const r=d/s.radius;
+    const pull=(1.5-r)**2/(2.25*Math.max(r,.3));
+    u+=dx*pull;v+=dy*pull
+   }
+   x=u;y=v;
    if(ring)ring.push([x,y]);
    else if(first)path.moveTo(x,y);
    else path.lineTo(x,y)
   }
   let u,v;
   for(let i=0;i<line.length;i+=2){
-   const [x,y]=project(line[i],line[i+1]);
+   let [x,y]=project(line[i],line[i+1]);
+   if(extra){
+    // Enlarge around the island interior, not the south shore.
+    x+=(line[i]-136.14325)*east*extra;y+=(35.42245-line[i+1])*extra
+   }
    if(!i){add(x,y,true);u=x;v=y;continue}
    // Collapse subpixel detail and runs wholly beyond one edge. Keep
    // the first and last points so a closed shoreline still winds around
    // the viewport. Preserve the dash origin of larger waterways.
-   if(i+2<line.length&&!dashed){
+   if(i+2<line.length&&!dashed&&!extra){
     if(Math.abs(x-u)<.55&&Math.abs(y-v)<.55)continue;
-    if((x<-12&&u<-12&&line[i+2]<west)||(x>w+12&&u>w+12&&line[i+2]>eastEdge)||
-       (y<-12&&v<-12&&line[i+3]>north)||(y>h+12&&v>h+12&&line[i+3]<south))continue
+    if((x<-pad&&u<-pad&&line[i+2]<west)||(x>w+pad&&u>w+pad&&line[i+2]>eastEdge)||
+       (y<-pad&&v<-pad&&line[i+3]>north)||(y>h+pad&&v>h+pad&&line[i+3]<south))continue
    }
    const length=Math.hypot(x-u,y-v);
-   if(length>4&&(dashed||(Math.min(x,u)<w+12&&Math.max(x,u)>-12&&Math.min(y,v)<h+12&&Math.max(y,v)>-12))){
+   if(length>4&&(dashed||(Math.min(x,u)<w+pad&&Math.max(x,u)>-pad&&Math.min(y,v)<h+pad&&Math.max(y,v)>-pad))){
     // Add finer pen marks between existing ones without redrawing the
     // whole segment each time its screen length crosses a threshold.
     const seed=Math.round(line[i]*1e5)+i;
@@ -153,15 +240,18 @@ function landscape(){
  pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
  drawRidges(k,pen);
  drawVillages(k,pen);
- pen.restore();
- drawRoutes(k,detailInk,pen)
+ pen.globalAlpha=1;
+ drawRoutes(k,detailInk,pen);
+ pen.restore()
 }
 function drawVillages(k,pen){
  if(k<=550)return;
  for(const {lon,lat,drawing,start} of hamlets()){
   const [x,y]=project(lon,lat);
   if(!inside(x,y,40))continue;
-  pen.globalAlpha=reveal(k,start,.25);
+  if(k<=start)continue;
+  const clear=plan.clearFrom(box(lon,lat,32,22),start/2);
+  pen.globalAlpha=reveal(k,start,.25)*reveal(k/nameScale(k),clear,.25);
   if(pen.globalAlpha)scene(pen,4+drawing,x,y,40*Math.min(1.2,.46+k/12600))
  }
 }
@@ -224,14 +314,21 @@ function drawRoutes(k,detailInk,pen){
 }
 const dotOutline=new Path2D();
 dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
-function reservePaper(outline,x,y,scale,opacity){
+function reservePaper(outline,x,y,scale,opacity,pad=3,building=false){
  const pen=mapInk;
  pen.save();pen.translate(x,y);pen.scale(scale,scale);
  pen.globalCompositeOperation='destination-out';
  pen.globalAlpha=smooth(opacity/.14);
- pen.strokeStyle='#000';pen.lineWidth=6/scale;
+ pen.strokeStyle='#000';pen.lineWidth=2*pad/scale;
  pen.fill(outline);pen.stroke(outline);
- pen.restore()
+ pen.restore();
+ // Keep the wash and the shoreline out of the fine timberwork too.
+ if(!building)return;
+ c.save();c.translate(x,y);c.scale(scale,scale);
+ c.globalAlpha=opacity;
+ c.fillStyle=c.strokeStyle='#fff9ea';c.lineWidth=8/scale;
+ c.fill(outline);c.stroke(outline);
+ c.restore()
 }
 const towns=[
  [135.75,35.012,'京師'],[135.806,34.89,'宇治'],[135.83,34.68,'奈良'],[135.51,34.68,'大坂'],
@@ -279,14 +376,14 @@ function markSites(controls){
    // drawing grows from a miniature as new space opens around it.
    building.canvas.style.width=bw*factor+'px';
    building.canvas.style.height=bh*factor+'px';
-   reservePaper(building.outline,x,y,growth*factor,opacity);
+   reservePaper(building.outline,x,y,growth*factor,opacity,s.slug==='megane-bridge'?2:5,true);
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
    const visible=caption*edgeInk(X,y,cw/2*growth,ch/2*growth,controls);
    if(visible){
     offset=side*cw/2*growth;
-    reservePaper(label.outline,X,y,growth,opacity*visible);
+    reservePaper(label.outline,X,y,growth,opacity*visible,5);
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
@@ -306,8 +403,8 @@ function markSites(controls){
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
  c.save();c.globalCompositeOperation='multiply';
- for(const {lon,lat,name,size,start,major,dx} of plan.names){
-  const [anchor,y]=project(lon,lat),x=anchor+dx*growth;
+ for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
+  const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
   if(!inside(x,y))continue;
   const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,controls);
   if(!alpha)continue;

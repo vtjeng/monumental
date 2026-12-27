@@ -82,7 +82,11 @@ function advance(now){
 }
 function destination(name){
  const [lon,lat,width,height]=views[name];
- return {lon,lat,scale:fitted(width,height)}
+ // On a narrow sheet, frame both Nikkō precincts closely enough
+ // to separate their drawings, while keeping the outer oval in view.
+ let scale=fitted(width,height);
+ if(name==='nikko')scale=Math.max(scale,Math.min(52000,fitted(.009,.0075)));
+ return {lon,lat,scale}
 }
 function go(name){travel(destination(name),name)}
 function restore(){go('all')}

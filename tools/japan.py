@@ -4,19 +4,24 @@ Extract gm-jpn-all_u_2_2.zip and GeoNames JP.zip there. Extract CODH
 edo-road/shape.zip into roads/ and save edo/post/post.geojson as post.json.
 Save the zoom 10 Terrarium elevation tiles from elevation-tiles-prod on AWS
 to dem/{x}-{y}.png for x=897..899, y=404..407, plus 909-399 (Nikkō).
+Also save MLIT's lake and Nagasaki river archives in DIRECTORY:
+https://nlftp.mlit.go.jp/ksj/gml/data/W09/W09-05/W09-05_GML.zip
+https://nlftp.mlit.go.jp/ksj/jpgis/data/W05/W05-07/W05-07_42.zip
 See the Japan reader for dataset links and credits.
 """
 import json
 import math
 import random
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from zipfile import ZipFile
 
 import shapefile
 from PIL import Image
 from shapely import STRtree
-from shapely.geometry import LineString
-from shapely.ops import linemerge
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import linemerge, nearest_points
 
 import river_order
 
@@ -39,6 +44,45 @@ def simplify(paths, tolerance):
         coords = line.simplify(tolerance).coords
         if len(coords) >= 2:
             yield points(coords)
+
+
+def chikubu():
+    # Global Map fills Lake Biwa across Hōgon-ji. Restore the inner ring
+    # containing the temple from the more detailed lake survey.
+    temple = Point(136.143786, 35.420567)
+    with shapefile.Reader(str(root / 'W09-05_GML.zip'), encoding='cp932') as src:
+        for lake in src.iterShapes():
+            left, bottom, right, top = lake.bbox
+            if not (left < temple.x < right and bottom < temple.y < top):
+                continue
+            for a, b in zip(lake.parts[1:], [*lake.parts[2:], len(lake.points)]):
+                island = Polygon(lake.points[a:b])
+                if island.contains(temple):
+                    return points(island.simplify(.00003).exterior.coords)
+    raise ValueError('Chikubu Island missing from lake survey')
+
+
+def nagasaki_river(coast):
+    # The 中島川 under Megane Bridge is absent from the national sheet.
+    # JPGIS stores the ends of each reach as references to shared nodes.
+    with ZipFile(root / 'W05-07_42.zip') as archive:
+        xml = ET.parse(archive.open('W05-07_42.xml'))
+    nodes = {p.get('id'): p.findtext('.//DirectPosition.coordinate')
+             for p in xml.iterfind('.//{*}GM_Point')}
+    ids = {r.find('{*}LOC').get('idref') for r in xml.iterfind('.//{*}GB02')
+           if r.findtext('{*}RIC') == '4200720001'}
+    reaches = []
+    for curve in xml.iterfind('.//{*}GM_Curve'):
+        if curve.get('id') in ids:
+            coords = [nodes[p.get('idref')] if p.tag == 'GM_PointRef.point' else p.text
+                      for p in curve.iter() if p.tag in ('GM_PointRef.point', 'DirectPosition.coordinate')]
+            reaches.append(LineString([tuple(map(float, s.split()))[::-1] for s in coords]))
+    river = linemerge(reaches).simplify(.00004)
+    # Close the 90 m gap between the two surveys at Nagasaki harbour.
+    mouth = Point(river.coords[-1])
+    bank = nearest_points(mouth, coast)[1]
+    assert mouth.distance(bank) < .001
+    return points([*river.coords, bank.coords[0]])
 
 
 def road_scale(code, length):
@@ -147,6 +191,9 @@ data = dict(
     peaks=sorted((p for p in peaks if p[2] > 0), key=lambda p: -p[2]),
     posts=list(posts.values()),
 )
+data['chikubu'] = len(data['lakes'])
+data['lakes'].append(chikubu())
+data['rivers'].append(nagasaki_river(coast))
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(
