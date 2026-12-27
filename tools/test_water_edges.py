@@ -430,6 +430,33 @@ class WaterEdges(unittest.TestCase):
         self.assertIsNone(plan(channel.difference(box(-.05,.001,.05,.002))))
         self.assertIsNone(plan(channel,box(-.01,-.05,.05,.05)))
 
+    def test_restore_land_between_crossings_even_if_a_bank_clips_the_island(self):
+        # A north-south track crosses two channels. The drawn bank
+        # obscures the eastern tip of the intervening island.
+        frame = box(-.1,-.1,.1,.1)
+        body = box(-.012,-.004,.012,.004)
+        bank = LineString([(.008,-.15),(.009,-.012),(.018,-.01),(.018,.01),(.009,.012),(.008,.15)])
+        route = LineString([(0,-.02),(0,.02)])
+        mainland = box(.009,-.05,.05,.05)
+        shore = list(box(9,-50,50,50).exterior.coords)
+        observed = frame.difference(body.union(mainland.difference(Polygon(list(bank.coords)[1:-1]))))
+
+        def restore(mask=observed, protected=(), state='one', road=route):
+            group = dict(india=[shore],coast=[shore],states={'one':[shore]})
+            with patch('worldcover.coverage',return_value=(frame,mask)):
+                water_edges.crossing_islands(None,group,[road],frame,body,STRtree([bank]),
+                                             {state:[box(-15,-10,15,10)]},STRtree(protected))
+            return group
+
+        result = restore()
+        self.assertEqual(len(result['coast']),2)
+        self.assertEqual(result['coast'],result['india'])
+        self.assertEqual(result['coast'],result['states']['one'])
+        self.assertTrue(Polygon(result['india'][0]).disjoint(Polygon(result['india'][1])))
+        for other in (restore(mask=frame),restore(state='other'),restore(protected=[Point(.015,0)]),
+                      restore(road=LineString([(0,0),(0,.02)]))):
+            self.assertEqual(other['coast'],[shore])
+
     def test_recover_a_dry_island_within_a_surveyed_state(self):
         # The plate and state boundaries are millidegrees. A new bank
         # leaves room for an island outside the original mainland.

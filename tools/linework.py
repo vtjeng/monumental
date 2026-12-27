@@ -387,10 +387,10 @@ for keys,files,tol,limit in [
         paths.extend(LineString(q) for q in streams_drawn if len(q)>1)
         borders = state_edges.boundaries(root)
         state_edges.reconcile(root,group,borders,paths)
-        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
-                                 displaced,borders)
         sites = [Point(x,y) for _,x,y,kind,*_ in data['places']
                  if kind not in ('lake','marsh','reef','anchorage','bay')]
+        water_edges.plate_shores(root,group,routes,streams_drawn,'--cached-alternatives' in sys.argv,
+                                 displaced,borders,sites)
         inlets.restore(root,group,routes,streams_drawn,result['lakePath'],sites,'--cached-alternatives' in sys.argv)
         labels = [Point(x,y) for _,x,y,kind,*_ in data['places'] if kind=='lake']
         def degrees(ring):

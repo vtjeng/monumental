@@ -1148,7 +1148,66 @@ def under_bridges(folder, gaps, dry, lakes):
     return mask,islands
 
 
-def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=None):
+def crossing_islands(folder, group, gaps, frame, mask, edges, borders, protected):
+    """Recover the dry interval between two water crossings on one route."""
+    islands = STRtree([p for p in get_parts(mask) if p.area and frame.contains_properly(p)])
+    for gap in gaps:
+        if gap.length<.004:
+            continue
+        for j in islands.query(gap,predicate='intersects'):
+            radar = islands.geometries[j]
+            # A dry stretch at one end is an approach, not evidence for
+            # an island. Check both channels independently of the drawing.
+            if (gap.intersection(radar).length<.002
+                    or any(radar.distance(Point(gap.coords[k]))<.001 for k in (0,-1))):
+                continue
+            bounds,water = worldcover.coverage(folder,radar.buffer(.002))
+            dry = [p for p in get_parts(bounds.difference(water))
+                   if bounds.contains_properly(p) and p.intersection(radar).area>.75*radar.area]
+            if len(dry)!=1:
+                continue
+            island = Polygon(dry[0].exterior).simplify(.00015)
+            if (island.intersection(radar).area<.9*island.area
+                    or island.intersection(gap).length<.002):
+                continue
+            # Use the same grid as the three finished layers.
+            plate = Polygon([(round(x*10000)/10,round(y*10000)/10) for x,y in island.exterior.coords])
+            if not plate.is_valid:
+                continue
+            polygons = (Polygon(r) for r in group['coast'] if len(r)>3)
+            land = [p for p in polygons if p.intersects(plate)]
+            if not land:
+                add_islands(group,borders,[island])
+                continue
+            if len(land)!=1 or land[0].intersection(plate).area>.2*plate.area:
+                continue
+            # A misplaced bank may cover one tip. Retrace only the
+            # part corroborated as water and insert both outlines together.
+            owners = [s for s,parts in borders.items() if any(p.covers(plate) for p in parts)]
+            if len(owners)!=1:
+                continue
+            mainland = Polygon([(x/1000,y/1000) for x,y in land[0].exterior.coords])
+            shore = mainland.exterior
+            overlap = mainland.intersection(island)
+            for a,b,arc in sections.stretches(shore,edges):
+                if b>shore.length or not .0005<arc.distance(island)<.03:
+                    continue
+                old = substring(shore,a,b)
+                if not old.intersects(island):
+                    continue
+                bank = arc.simplify(.00015)
+                cut = Polygon([*bank.coords,*list(old.coords)[-2:0:-1]])
+                if (not cut.is_valid or not cut.area or not mainland.contains(cut.representative_point())
+                        or overlap.difference(cut).area>1e-10 or bank.distance(island)<.0005
+                        or len(protected.query(cut,predicate='intersects'))):
+                    continue
+                area,seen = worldcover.coverage(folder,cut)
+                if (area.buffer(1e-8).covers(cut) and cut.intersection(seen).area>.8*cut.area
+                        and splice_plate(group,[bank],[island],owner=owners[0])):
+                    break
+
+
+def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=None, sites=()):
     """Keep the land mask, national border and state washes on the same shore."""
     def degrees(ring):
         return [(x/1000,y/1000) for x,y in ring]
@@ -1165,7 +1224,7 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
     names = survey.radar_tiles(folder,[p.buffer(.02) for p in [*gaps,*displaced]],cached)
     if not names:
         return
-    _,water = masks(folder,tuple(names))
+    frame,water = masks(folder,tuple(names))
     dry = union_all([survey.tile(folder,n,'BA040') for n in names])
     mask,offshore = under_bridges(folder,gaps,dry,water)
     edges = survey.shore_parts(mask,names)
@@ -1252,9 +1311,12 @@ def plate_shores(folder, group, routes, rivers, cached, displaced=(), borders=No
                     if splice_plate(group,[edge],[]):
                         river[:] = updated
     add_islands(group,borders,offshore)
+    if borders:
+        protected = STRtree([*routes,*sites,*(LineString(degrees(r)) for r in rivers if len(r)>1)])
+        crossing_islands(folder,group,gaps,frame,mask,edges,borders,protected)
 
 
-def splice_plate(group,arcs,islands):
+def splice_plate(group,arcs,islands,*,owner=None):
     def coords(path):
         return [(round(x*10000)/10,round(y*10000)/10) for x,y in path.coords]
 
@@ -1269,7 +1331,7 @@ def splice_plate(group,arcs,islands):
         return all(path.distance(p)<.2 for p in ties)
 
     states = [state for state in group['states'].values() if any(matches(r) for r in state)]
-    if len(states)!=1:
+    if len(states)!=1 or owner and states[0] is not group['states'].get(owner):
         return
     changes = []
     for layer in (group['coast'],group['india'],states[0]):
