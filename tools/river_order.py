@@ -407,8 +407,36 @@ def connections(lines, tolerance):
     return graph
 
 
+def major_pen(group, start):
+    # A negative start switches the pen assigned to this group.
+    return (group==2)==(start>0)
+
+
+def merge_strokes(groups, scales):
+    """Give identical finished paths one pen, regardless of direction."""
+    copies = defaultdict(list)
+    for k in (2,4):
+        for i,z in enumerate(scales[k]):
+            if z:
+                path = tuple(groups[k][i])
+                copies[min(path,path[::-1])].append((k,i))
+
+    for ids in copies.values():
+        if len(ids)<2:
+            continue
+        # Preserve the earliest reveal and the heavier pen. Zero leaves
+        # the other source slots unused without shifting later indices.
+        first = min(abs(scales[k][i]) for k,i in ids)
+        group,index = max(ids,key=lambda p:major_pen(p[0],scales[p[0]][p[1]]))
+        start = first if scales[group][index]>0 else -first
+        for k,i in ids:
+            scales[k][i] = 0
+        scales[group][index] = start
+
+
 def final_reveals(groups, scales):
     """Advance only the missing links to an outlet on the finished drawing."""
+    merge_strokes(groups,scales)
     # Coastal edits can change the best outlet after initial ranking. Use
     # the actual contacts here, never an assumed flow direction or a
     # nearby but disconnected mouth. Coordinates are in chart grid units.
@@ -453,7 +481,7 @@ def final_reveals(groups, scales):
     # Recheck shared vertices against the finished coast, using the
     # same half-kilometre tolerance as the atlas shoreline check.
     starts = {i:abs(scales[k][j]) for i,(k,j) in enumerate(ids)}
-    major = {i for i,(k,j) in enumerate(ids) if (k==2)==(scales[k][j]>0)}
+    major = {i for i,(k,j) in enumerate(ids) if major_pen(k,scales[k][j])}
     surfaces = [(body.exterior,z) for body,z in zip(banks.geometries,scales[6])]
     domestic = STRtree([LineString(r) for r in groups[1]])
     ordered = coastal_reveals(lines.geometries,starts,surfaces,domestic,major,(500,))

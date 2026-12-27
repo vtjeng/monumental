@@ -3,6 +3,23 @@ const assert=require('node:assert/strict');
 const {drawing,index,checkGaps,riverReaches}=require('./map-paths.js');
 const {checkOutlets}=require('./river-graph.js');
 const line=(start,...points)=>({start,points});
+// Two channels can share their ends or part of their route. Only a
+// second copy of an entire stroke paints the same river twice.
+function checkCopies(rivers){
+ const seen=new Set();
+ for(const {points} of rivers){
+  const forward=points.join(',');
+  const reversed=[];
+  for(let i=points.length-2;i>=0;i-=2)reversed.push(points[i],points[i+1]);
+  const back=reversed.join(',');
+  const key=forward<back?forward:back;
+  assert(!seen.has(key),'Repeated river stroke at '+points.slice(0,2).join(','));
+  seen.add(key)
+ }
+}
+const bend=line(1,0,0,1,1,2,0);
+assert.throws(()=>checkCopies([bend,line(3,2,0,1,1,0,0)]),/Repeated river/);
+checkCopies([bend,line(1,0,0,1,-1,2,0)]);
 // A renderer may split a river at a crossing. A drawing seam is neither
 // a junction nor a reason to merge the next independent reach.
 const split=[line(1,1,1,5,5),{...line(1,5,5,9,9),continuation:true},line(1,9,9,9,8)];
@@ -44,6 +61,7 @@ const current=[],report=['volume,region,group,issue,reveal,strokes,longitude1,la
 for(const [volume,config] of Object.entries(require('../tools/volumes.json'))){
  const map=drawing(volume,config);
  if(!map.rivers.length)continue;
+ checkCopies(map.rivers);
  const issues=checkOutlets(map);
  // The drawings include adjoining countries. Classify a group as local
  // if it has a point in the country. Check all groups across borders.

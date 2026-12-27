@@ -12,6 +12,24 @@ import water_edges
 
 
 class RiverDrawing(unittest.TestCase):
+    def test_paint_a_repeated_stroke_once_at_the_first_reveal(self):
+        # A later trunk traces the same path in reverse. Negative starts
+        # switch the pen, so the trunk is stored in the tributary group.
+        line = [(0,0),(100,50),(200,0)]
+        fork = [(0,0),(100,49),(200,0)]
+        parts = {2:[line],4:[line[::-1],line,fork]}
+        scales = {2:[-60],4:[-90,0,120]}
+        river_order.merge_strokes(parts,scales)
+        self.assertEqual(scales,{2:[0],4:[-60,0,120]})
+
+    def test_leave_independent_arms_and_their_shared_segments(self):
+        left = [(0,0),(100,50),(200,0)]
+        right = [(0,0),(100,50),(200,80)]
+        parts = {2:[left,right],4:[left[:2]]}
+        scales = {2:[70,60],4:[110]}
+        river_order.merge_strokes(parts,scales)
+        self.assertEqual(scales,{2:[70,60],4:[110]})
+
     def test_keep_a_rounded_meander(self):
         # The coarse tolerance collapses a rounded meander into a point.
         # The shallow bend farther downstream can still be simplified.
