@@ -19,6 +19,35 @@ async()=>{
  if(!reduceMotion.matches&&target>origin.scale&&!intermediate)throw Error('Zoom jumped');
  position(origin,shortcut);
  paint();
+ // Scroll back before the pending zoom has reached its target.
+ if(!reduceMotion.matches&&origin.scale<maxScale/zoomStep){
+  stepZoom(zoomStep,x,y);
+  await new Promise(requestAnimationFrame);
+  const before=camera.scale;
+  stepZoom(.97,x,y);
+  while(motion){
+   await new Promise(requestAnimationFrame);
+   if(camera.scale>before+.001)throw Error('Continued zoom after reversing scroll')
+  }
+  position(origin,shortcut);
+  paint()
+ }
+ // Hold a building near the side of the viewport where its oval would
+ // extend off the paper. Zoom past the point where the oval stops fitting.
+ const {s,side}=plan.pins[0];
+ const anchor=side<0?56:w-56;
+ let last=0;
+ for(const scale of [100,300,700,1600,3200,6400,15000]){
+  camera={scale,lon:s.lon+(w/2-anchor)/scale/east,lat:s.lat};
+  paint();
+  const image=s.button.firstChild;
+  if(s.button.hidden||image===s.dot||+s.button.style.opacity<.98)throw Error('Lost building near edge');
+  const width=image.getBoundingClientRect().width;
+  if(width+.01<last)throw Error('Building shrank near edge');
+  last=width
+ }
+ camera=origin;
+ paint();
  // Compare the finished brush marks against both edges of the inked
  // routes. A gap of two CSS pixels keeps even the pine tips clear.
  function checkPasses(){
@@ -95,17 +124,15 @@ async()=>{
     paint();
     mask.clearRect(0,0,w,h);
     for(const {s} of markers){
-     const image=s.button.firstChild,r=image.getBoundingClientRect();
-     // Check the painted centre of the building, not the centre of
-     // the button, which includes the cartouche on one side.
-     const pin=plan.pins.find(p=>p.s===s);
-     const {offset,width}=dimensions(s,pin.size,pin.art);
-     const shift=image===s.dot?0:pin.side*offset*r.width/width;
+     const r=s.button.firstChild.getBoundingClientRect();
      const [x,y]=project(s.lon,s.lat);
-     if(Math.hypot(r.x-left+r.width/2+shift-x,r.y-top+r.height/2-y)>.5)throw Error('Moved building '+s.name);
-     if(+s.button.style.opacity<.15)continue;
-     mask.drawImage(image,r.x-left,r.y-top,r.width,r.height);
-     impressions++
+     if(Math.hypot(r.x-left+r.width/2-x,r.y-top+r.height/2-y)>.5)throw Error('Moved building '+s.name);
+     for(const image of s.button.children){
+      if(s.button.style.opacity*(image.style.opacity||1)<.15)continue;
+      const rect=image.getBoundingClientRect();
+      mask.drawImage(image,rect.x-left,rect.y-top,rect.width,rect.height);
+      impressions++
+     }
     }
     const marks=mask.getImageData(0,0,canvas.width,canvas.height).data;
     const lines=mapInk.getImageData(0,0,canvas.width,canvas.height).data;
@@ -137,6 +164,21 @@ async()=>{
  }
  hill=original;camera=origin;
  if(!checks)throw Error('No interior features during pan');
+ // A building should grow steadily even as its cartouche arrives.
+ // Test both screen size and size relative to the paper.
+ for(const pin of plan.pins){
+  let previous=0,ink=0,ground=Infinity;
+  for(let k=base;k<maxScale;k*=1.025){
+   const growth=nameScale(k);
+   const {alpha,full,size,caption}=inscription(k/growth,pin);
+   if(!alpha)continue;
+   const width=growth*size;
+   if(width<previous||alpha*full<ink||width/k>ground+1e-10)
+    throw Error('Unsteady building '+pin.s.name+' at '+k);
+   if(caption&&full<.8)throw Error('Cartouche led building '+pin.s.name);
+   previous=width;ground=width/k;ink=alpha*full
+  }
+ }
  // Check every cartouche and a sample of terrain across the country
  // on unlimited paper. Exclude edge clipping and the fixed controls.
  const hills=terrain.relief.filter((_,i)=>i%100===0);
@@ -150,11 +192,11 @@ async()=>{
    mark('boat '+boat.drawing,boatInk(z,boat.start),0,0,boat.width*growth)
   }
   for(const pin of plan.pins){
-   const {alpha,full,size}=inscription(z,pin),id=pin.s.num,b=pin.b;
+   const {alpha,full,size,caption}=inscription(z,pin),id=pin.s.num;
    mark.symbol(id,'dot',alpha,0,0,22,1-full);
-   const offset=dimensions(pin.s,pin.size,pin.art).offset;
    const scale=growth*size;
-   mark.symbol(id,'cartouche',alpha,(b.dx+pin.side*offset)*scale,0,b.rx*2*scale,full)
+   mark.symbol(id,'building',alpha,0,0,pin.bw*scale,full);
+   mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*scale,pin.ch*scale)
   }
   const g=reliefScale(k);
   for(const [i,r] of hills.entries()){

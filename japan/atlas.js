@@ -129,13 +129,16 @@ function move(...args){
  position(bounded(gestureCamera(...args)));
  draw()
 }
-function stepZoom(factor,x=w/2,y=h/2){
- // Accumulate requests, but always start the next animation at the
- // visible scale. A new pointer position becomes the zoom anchor.
- const start=flight?.step?flight.to:camera;
- const scale=Math.min(maxScale,Math.max(base,start.scale*factor));
- if(scale===start.scale)return;
+function stepZoom(factor,x,y){
+ // Buttons count whole clicks. A reversed scroll cancels the unfinished
+ // part of the previous zoom so the paper follows the fingers immediately.
+ const target=flight?.step?flight.to.scale:camera.scale;
+ const reverse=x!==undefined&&(factor-1)*(target-camera.scale)<0;
+ const start=reverse?camera.scale:target;
+ const scale=Math.min(maxScale,Math.max(base,start*factor));
+ if(scale===target)return;
  if(scale===base){travel(destination('all'),'all',true);return}
+ x??=w/2;y??=h/2;
  travel(gestureCamera(camera,x,y,x,y,scale/camera.scale),'',true)
 }
 function panArrow(key){

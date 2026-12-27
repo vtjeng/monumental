@@ -222,27 +222,38 @@ function markSites(controls){
  const growth=nameScale(scale);
  const z=scale/growth;
  for(const pin of plan.pins){
-  const {s,b,size,art,side}=pin;
+  const {s,size,art,side,bw,cw,ch}=pin;
   const [x,y]=project(s.lon,s.lat);
-  if(!inside(x,y,100))continue;
-  const {alpha,full,size:factor}=inscription(z,pin);
-  if(!alpha)continue;
-  const stampScale=growth*factor,X=x+b.dx*stampScale;
-  const opacity=alpha*full*edgeInk(X,y,b.rx*stampScale,b.ry*stampScale,controls);
-  const point=alpha*(1-full)*edgeInk(x,y,11,11,controls);
-  if(opacity+point<.01)continue;
+  if(!inside(x,y))continue;
+  const {alpha,full,size:factor,caption}=inscription(z,pin);
+  // Only the anchor decides when a building leaves the frame. Neither
+  // its growing roof nor the oval can turn it back into a dot.
+  const ink=alpha*edgeInk(x,y,0,0,controls);
+  if(ink<.01)continue;
+  const stampScale=growth*factor;
+  const opacity=ink*full,point=ink*(1-full);
   const el=s.button;
-  const drawing=opacity?stamp(s,size,art,side):null;
-  if(drawing)reservePaper(drawing.outline,X,y,stampScale,opacity);
+  let offset=0;
   if(point)reservePaper(dotOutline,x,y,1,point);
-  const image=drawing?drawing.canvas:dotStamp(s);
-  if(el.firstChild!==image)el.replaceChildren(image);
-  const u=opacity?X:x;
-  el.style.transform='translate('+u+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?stampScale:1)+')';
+  if(opacity){
+   const {building,label}=stamp(s,size,art);
+   reservePaper(building.outline,x,y,stampScale,opacity);
+   if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
+   if(point)points.push({s,x,y,point});
+   const X=x+side*(bw+cw)/2*stampScale;
+   const visible=caption*edgeInk(X,y,cw/2*stampScale,ch/2*stampScale,controls);
+   if(visible){
+    offset=side*cw/2*stampScale;
+    reservePaper(label.outline,X,y,stampScale,opacity*visible);
+    if(el.lastChild!==label.canvas)el.append(label.canvas);
+    el.style.flexDirection=side>0?'row':'row-reverse';
+    label.canvas.style.opacity=visible
+   }else if(el.lastChild===label.canvas)label.canvas.remove()
+  }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
+  el.style.transform='translate('+(x+offset)+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?stampScale:1)+')';
   el.style.opacity=opacity||point;
   shown.add(s);el.hidden=false;
-  markers.push({s,X:x,Y:y});
-  if(opacity&&point)points.push({s,x,y,point})
+  markers.push({s,X:x,Y:y})
  }
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
  c.save();

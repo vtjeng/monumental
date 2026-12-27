@@ -99,7 +99,10 @@ function planLandscape(){
  }
  return {relief,settlements}
 }
-const initialSize=.5;
+// At first the drawing occupies half its normal size. Keep its growth
+// below the rate of zoom so it never swells relative to the paper.
+function buildingSize(ratio){return Math.min(1,.5*ratio**.75)}
+
 function planNames(order,small){
  const layout=reservations(1,maxScale),names=[],pins=[];
  const size=small?18:23;
@@ -110,29 +113,35 @@ function planNames(order,small){
   // Bound both axes so narrow pagodas and broad halls share a scale.
   const [,,sw,sh]=s.drawing;
   const art=Math.round(Math.min(small?55:82,(small?64:90)*sw/sh));
-  const {width,height,offset}=dimensions(s,size,art);
-  const rx=width/2+3,ry=height/2+3;
-  // Only the inscription changes sides. The building has no leader
-  // and covers the same geographic point as the preceding dot.
-  let choice;
+  const {bw,bh,cw,ch}=dimensions(s,size,art);
+  const rx=bw/2+3,ry=bh/2+3;
+  const building=box(s.lon,s.lat,rx,ry);
+  const initial=buildingSize(1);
+  const miniature=box(s.lon,s.lat,rx*initial,ry*initial);
+  // A miniature must fit now, and its full size must fit by the time
+  // the map has doubled. The drawing grows more slowly than the map.
+  const start=Math.max(layout.clearFrom(miniature,5),initial*layout.clearFrom(building,5));
+  // Reserve the strip from the anchor to the far edge of the oval
+  // only once the inscription can follow the building.
   const preferred=s.num%3===0?-1:1;
+  let choice;
   for(const side of [preferred,-preferred]){
-   const b=box(s.lon,s.lat,rx,ry,-side*offset);
-   // At first only a miniature needs to fit. Once the full rectangle
-   // clears earlier sites it is safe to expand to its final size.
-   const miniature=box(s.lon,s.lat,rx*initialSize,ry*initialSize,b.dx*initialSize);
-   const start=layout.clearFrom(miniature,5),expand=layout.clearFrom(b,5);
-   let score=start;
-   // Penalise routes under the oval. Roads below the building will
-   // be masked on either side.
-   for(let z=Math.max(start,district);z<maxScale;z*=1.2){
-    const lon=s.lon-side*(art/2+offset)/(z*east);
-    if(clearPasses(lon,s.lat,offset,offset,ry,ry,z,z)>z)score+=start*(z<close ? .65 : .14)
+   const b=box(s.lon,s.lat,(bw+cw)/2+3,Math.max(bh,ch)/2+3,side*cw/2);
+   // Give the building a head start. If the smaller oval fits then,
+   // its footprint on the ground only gets smaller from here.
+   const delay=1.20,first=start*delay,f=buildingSize(delay);
+   const early=box(s.lon,s.lat,b.rx*f,b.ry*f,b.dx*f);
+   const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
+   let score=label;
+   for(let z=Math.max(label,district);z<maxScale;z*=1.2){
+    const lon=s.lon+side*(bw+cw)/(2*z*east);
+    if(clearPasses(lon,s.lat,cw/2,cw/2,ch/2,ch/2,z,z)>z)score+=label*(z<close ? .65 : .14)
    }
-   if(!choice||score<choice.score)choice={s,b,size,art,side,start,expand,score}
+   if(!choice||score<choice.score)choice={b,label,side,score}
   }
-  layout.reserve(choice.b,choice.start);
-  pins.push(choice)
+  pins.push({s,size,art,bw,cw,ch,start,label:choice.label,side:choice.side});
+  layout.reserve(building,start);
+  layout.reserve(choice.b,choice.label)
  }
  // Dots may precede a full cartouche, but must not displace one.
  for(const pin of pins){
@@ -163,12 +172,11 @@ function planNames(order,small){
 
 // Keep the dot through the handover. Its own arrival can still be
 // underway when the cartouche starts to appear.
-function inscription(z,{start,dot,expand}){
+function inscription(z,{start,dot,label}){
  const alpha=reveal(z,Math.min(start,dot));
  const full=dot<start?reveal(z,start,.26):1;
- // Growth follows the paper, so reversing a zoom retraces every size.
- const size=initialSize+(1-initialSize)*reveal(z,expand,.52);
- return {alpha,full,size}
+ const size=buildingSize(z/start);
+ return {alpha,full,size,caption:reveal(z,label,.18)}
 }
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
 // Beyond district scale, let the smaller buildings resolve without

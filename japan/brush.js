@@ -72,17 +72,12 @@ function write(ctx,text,size,seed,ink='#251b13'){
  }
 }
 const washes={temple:'#e7ad3920',shrine:'#d35e4322',other:'#579a9120'};
-const cartoucheGap=8;
+// Four pixels of paper on each side leave a narrow gap between the
+// two impressions. Integer widths keep the layout and both masks aligned.
 function dimensions(site,size,art){
- const tall=site.jp.length*.93*size+size*.69;
- const wide=size*1.53;
- // Keep the building centred on its coordinates. The oval occupies
- // the extra width on just one side of the drawing.
- const offset=(wide+cartoucheGap)/2;
- const width=Math.ceil(art+2*offset+8);
- const artHeight=art*site.drawing[3]/site.drawing[2];
- const height=Math.ceil(Math.max(tall,artHeight)+9);
- return {tall,wide,width,height,artHeight,offset}
+ const tall=site.jp.length*.93*size+size*.69,wide=size*1.53;
+ const height=art*site.drawing[3]/site.drawing[2];
+ return {tall,wide,height,bw:art+8,bh:Math.ceil(height+8),cw:Math.ceil(wide+8),ch:Math.ceil(tall+9)}
 }
 // Reserve a strip of paper under the stamp. Trace the outside of the
 // painted rows so a road cannot show between columns or through a gate.
@@ -101,23 +96,29 @@ function stampOutline({data,width,height}){
  outline.closePath();
  return outline
 }
-function stamp(site,size,art,side){
- const key=[size,art,side].join('/');
+function stamp(site,size,art){
+ const key=[size,art].join('/');
  if(site.impression?.key===key)return site.impression;
- const {tall,wide,width,height,artHeight,offset}=dimensions(site,size,art);
- const pen=surface(width*3,height*3);
- pen.scale(3,3);pen.translate(width/2,height/2);
- pen.drawImage(portraits,...site.drawing,side*offset-art/2,-artHeight/2,art,artHeight);
- pen.translate(-side*(art+cartoucheGap)/2,0);
- pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
- oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));
- write(pen,site.jp,size,site.num);
- // Dry ink leaves tiny voids in broad downstrokes.
- const image=pen.getImageData(0,0,width*3,height*3),d=image.data,rand=brush(site.num);
- for(let i=3;i<d.length;i+=4)if(d[i])d[i]*=.78+.22*rand();
- pen.putImageData(image,0,0);
- Object.assign(pen.canvas.style,{width:width+'px',height:height+'px'});
- return site.impression={key,width,height,canvas:pen.canvas,outline:stampOutline(image)}
+ const {tall,wide,height,bw,bh,cw,ch}=dimensions(site,size,art);
+ const rand=brush(site.num);
+ function print(w,h,draw){
+  const pen=surface(w*3,h*3);
+  pen.scale(3,3);pen.translate(w/2,h/2);
+  draw(pen);
+  // Dry ink leaves tiny voids in broad downstrokes.
+  const image=pen.getImageData(0,0,w*3,h*3),d=image.data;
+  for(let i=3;i<d.length;i+=4)if(d[i])d[i]*=.78+.22*rand();
+  pen.putImageData(image,0,0);
+  Object.assign(pen.canvas.style,{width:w+'px',height:h+'px'});
+  return {canvas:pen.canvas,outline:stampOutline(image)}
+ }
+ const building=print(bw,bh,pen=>pen.drawImage(portraits,...site.drawing,-art/2,-height/2,art,height));
+ const label=print(cw,ch,pen=>{
+  pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
+  oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));
+  write(pen,site.jp,size,site.num)
+ });
+ return site.impression={key,building,label}
 }
 function dotStamp(site){
  if(!site.dot){
