@@ -2,12 +2,22 @@
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, Polygon, box
+from shapely import LineString, Point, Polygon, STRtree, box
 
-from outline_detail import surveyed_bends, refine, remove_seams, restore_bends, prevent_false_crossings
+from outline_detail import missed_inlet, surveyed_bends, refine, remove_seams, restore_bends, prevent_false_crossings
 
 
 class OutlineDetail(unittest.TestCase):
+    def test_recover_an_inlet_anywhere_on_the_sheet(self):
+        # On the plate grid a survey tip may fall between bank vertices
+        # or differ by a millidegree. Only a lost mouth warrants a detour.
+        for x in (-75000,0,125000):
+            path = [(x,0),(x+15,30),(x+25,30),(x+40,0)]
+            self.assertTrue(missed_inlet(path,STRtree([Point(x+20,29)])))
+            self.assertFalse(missed_inlet(path,STRtree([Point(x+20,25)])))
+            self.assertFalse(missed_inlet(path,STRtree([Point(x,1)])))
+            self.assertFalse(missed_inlet(path,STRtree([Point(x+20,0)])))
+
     def test_restore_a_headland_only_where_the_radar_agrees(self):
         # A generalised shore cuts through a headland and fills in
         # a smaller bay. The radar comparison must cover both lobes.

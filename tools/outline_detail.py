@@ -9,6 +9,17 @@ import water_edges
 import worldcover
 
 
+def missed_inlet(path, ends):
+    """Does a straight shortcut across a bay strand a river on the plate?"""
+    if len(path)<3:
+        return False
+    # Both sources are rounded to millidegrees. A river may meet
+    # the bank between vertices, well away from the shortcut.
+    chord = LineString([path[0],path[-1]])
+    nearby = ends.query(LineString(path),predicate='dwithin',distance=2)
+    return any(chord.distance(ends.geometries[i])>5 for i in nearby)
+
+
 def radar_bend(folder, chord, cached):
     # Match both ends on one continuous shore. Reject long detours up
     # a channel or two plausible banks of a narrow island.

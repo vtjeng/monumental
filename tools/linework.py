@@ -4,7 +4,6 @@ Preserve the atlas's selected features, ranks and clipping, recovering
 intermediate vertices from Natural Earth 1:10m.
 """
 import base64, collections, json, math, re, subprocess, sys
-from bisect import bisect_left
 from pathlib import Path
 import shapefile
 import survey
@@ -19,7 +18,7 @@ import inlets
 import river_gaps
 import confluences
 import tributaries
-from shapely import LineString, Point, Polygon, STRtree, transform, union_all
+from shapely import LineString, MultiPoint, Point, Polygon, STRtree, transform, union_all
 from shapely.geometry import shape as geometry
 
 root = Path(sys.argv[1])
@@ -53,27 +52,7 @@ def lines(d):
 
 # Test the original coast against river ends, before any smoothing.
 # A short chord across a narrow inlet can strand a river far inland.
-river_ends = sorted({p for line in lines(survey.plate_paths(data['rivers'])) for p in (line[0],line[-1])})
-
-def inlet(path):
-    # Millidegrees. Allow for rounding in the two surveys. A mouth
-    # can lie between coastline vertices, as on the Brahmaputra.
-    left = bisect_left(river_ends,(min(x for x,y in path)-2,))
-    right = bisect_left(river_ends,(max(x for x,y in path)+3,))
-    if left==right:
-        return False
-    low,high = min(y for x,y in path)-2,max(y for x,y in path)+2
-    for x,y in river_ends[left:right]:
-        if not low<=y<=high:
-            continue
-        def distance(a,b):
-            u,v = x-a[0],y-a[1]
-            dx,dy = b[0]-a[0],b[1]-a[1]
-            t = min(1,max(0,(u*dx+v*dy)/(dx*dx+dy*dy or 1)))
-            return math.hypot(u-t*dx,v-t*dy)
-        if distance(path[0],path[-1])>5 and any(distance(a,b)<=2 for a,b in zip(path,path[1:])):
-            return True
-    return False
+river_ends = STRtree([Point(p) for line in lines(survey.plate_paths(data['rivers'])) for p in (line[0],line[-1])])
 
 def areas(name):
     with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
@@ -86,15 +65,23 @@ def expand(d, files, tolerance):
     coastlines = []
     index = collections.defaultdict(list)
     wanted = {p for line in lines(d) for p in line if 60000<p[0]<104000 and 2000<p[1]<42000}
+    # Keep ordinary detail local. The surrounding rivers still need
+    # their mouths, so index the source shore across the whole sheet.
+    shore_points = {p for line in d.get('coast',[]) for p in line}
     for name in files:
+        points = wanted
+        bounds = (60,2,104,42)
+        if name=='coastline':
+            points = wanted | shore_points
+            bounds = MultiPoint([(x/1000,y/1000) for x,y in shore_points]).bounds
         with shapefile.Reader(str(root/('ne_10m_'+name+'.shp'))) as src:
-            for shape in src.iterShapes(bbox=(60,2,104,42)):
+            for shape in src.iterShapes(bbox=bounds):
                 for start,pts in zip(shape.parts,rings(shape)):
                     raw = shape.points[start:start+len(pts)]
                     if name=='coastline' and len(pts)>1:
                         coastlines.append(LineString(pts))
                     for j,p in enumerate(pts):
-                        if p in wanted:
+                        if p in points:
                             index[p].append((pts,j,name,raw))
     coast_edges = {tuple(sorted((a,b))) for line in d.get('coast',[]) for a,b in zip(line,line[1:]) if a!=b}
     wide = {}
@@ -114,11 +101,13 @@ def expand(d, files, tolerance):
                 if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
                     continue
                 path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
+                mouth = shore and name=='coastline' and outline_detail.missed_inlet(path,river_ends)
+                if not mouth and (a not in wanted or b not in wanted):
+                    continue
                 # At close scale a single 80 millidegree chord can span
                 # dozens of pixels. Check even the source for lost detail.
                 if shore and name=='coastline' and len(path)==2 and length>=80:
                     straight.add((a,b))
-                mouth = shore and name=='coastline' and inlet(path)
                 if not mouth:
                     if best is not None:
                         continue
