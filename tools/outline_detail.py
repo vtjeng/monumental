@@ -1,19 +1,55 @@
 """Restore survey vertices without folding an outline back on itself."""
 from itertools import pairwise
 
-from shapely import LineString, MultiPoint, Polygon, STRtree, build_area, get_parts, linestrings, node, union_all
+from shapely import LineString, MultiPoint, Point, Polygon, STRtree, build_area, get_parts, linestrings, node, union_all
+from shapely.ops import substring
 
 import survey
+import water_edges
+import worldcover
 
 
-def surveyed_bends(folder, coasts, candidates, protected, cached):
-    """Check wider coastal bends against the independent radar land mask."""
+def radar_bend(folder, chord, cached):
+    # Match both ends on one continuous shore. Reject long detours up
+    # a channel or two plausible banks of a narrow island.
+    shores = survey.radar_shores(folder,[chord.buffer(.012)],cached)
+    a,b = map(Point,chord.coords)
+    matches = []
+    for i in shores.query(a,predicate='dwithin',distance=.004):
+        shore = shores.geometries[i]
+        if shore.distance(b)>.004:
+            continue
+        arc = substring(shore,shore.project(a),shore.project(b))
+        if .95*chord.length<=arc.length<2*chord.length and arc.hausdorff_distance(chord)<.012:
+            matches.append(arc)
+    if len(matches)==1:
+        bend = water_edges.transition(chord,matches[0],.01).simplify(.0003)
+        return [(round(x*1000,1),round(y*1000,1)) for x,y in bend.coords[1:-1]]
+
+
+def supports_change(area, old, ground):
+    # The bend switches land and water throughout the changed area.
+    # Require a clear majority for the switch, and reject any sizable
+    # lobe where it would increase the discrepancy.
+    wrong = old.symmetric_difference(ground)
+    return wrong.area>.7*area.area and all(
+        part.area<.00001 or wrong.intersection(part).area>=.5*part.area
+        for part in get_parts(area))
+
+
+def surveyed_bends(folder, coasts, candidates, protected, cached, *, straight=()):
+    """Verify charted bends with radar and radar traces with satellite water."""
     def degrees(coords):
         return [(x/1000,y/1000) for x,y in coords]
     land = STRtree([Polygon(degrees(ring)).buffer(0) for ring in coasts if len(ring)>3])
     barriers = STRtree(protected)
     changes = {}
-    for (a,b),middle in candidates.items():
+    traces = dict(candidates)
+    for edge in straight:
+        middle = radar_bend(folder,LineString(degrees(edge)),cached)
+        if middle:
+            traces[edge] = middle
+    for (a,b),middle in traces.items():
         path = degrees([a,*middle,b])
         if not LineString(path).is_simple:
             continue
@@ -36,14 +72,13 @@ def surveyed_bends(folder, coasts, candidates, protected, cached):
         if not union_all(cells.geometries[hits]).covers(area):
             continue
         radar = union_all([survey.tile(folder,names[i],'BA040').intersection(area) for i in hits])
-        # The bend switches land and water throughout the changed area.
-        # Require a clear majority for the switch, and reject any sizable
-        # lobe where it would increase the discrepancy.
-        wrong = old.symmetric_difference(radar)
-        if wrong.area>.7*area.area and all(
-                part.area<.00001 or wrong.intersection(part).area>=.5*part.area
-                for part in get_parts(area)):
-            yield edge,candidates[edge]
+        if not supports_change(area,old,radar):
+            continue
+        if edge not in candidates:
+            bounds,wet = worldcover.coverage(folder,area)
+            if not bounds.buffer(1e-8).covers(area) or not supports_change(area,old,area.difference(wet)):
+                continue
+        yield edge,traces[edge]
 
 
 def conflicts(points, owners):
@@ -61,7 +96,7 @@ def conflicts(points, owners):
         yield owners[j]
 
 
-def refine(outlines, detail):
+def refine(outlines, detail, *, fine=()):
     """Make one choice per edge, even when neighbours trace it in reverse."""
     outlines = list(outlines)
     survey = {}
@@ -74,7 +109,7 @@ def refine(outlines, detail):
             edge = min(a,b),max(a,b)
             if edge not in arcs:
                 survey[edge] = detail(*edge)
-                arcs[edge] = [(round(x),round(y)) for x,y in survey[edge]]
+                arcs[edge] = survey[edge] if edge in fine else [(round(x),round(y)) for x,y in survey[edge]]
             # The other way round a small island can also fit the corridor.
             if any(p in anchors and p!=a and p!=b for p in arcs[edge]):
                 arcs[edge] = []
@@ -95,7 +130,7 @@ def refine(outlines, detail):
 
     # Retry a crossing at the finest grid the atlas can store. If the
     # bend still crosses, keep the original chord and recheck its neighbours.
-    precise = set()
+    precise = set(fine)
     while True:
         failed = {edge for ring in outlines for edge in conflicts(*trace(ring)) if arcs[edge]}
         if not failed:

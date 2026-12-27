@@ -97,6 +97,7 @@ def expand(d, files, tolerance):
                             index[p].append((pts,j,name,raw))
     coast_edges = {tuple(sorted((a,b))) for line in d.get('coast',[]) for a,b in zip(line,line[1:]) if a!=b}
     wide = {}
+    straight = set()
     def arc(a,b):
         x,y = a
         dx,dy = b[0]-x,b[1]-y
@@ -112,6 +113,10 @@ def expand(d, files, tolerance):
                 if (len(pts)-1-hi+lo if wrap else hi-lo)>500:
                     continue
                 path = pts[hi:]+pts[1:lo+1] if wrap else pts[lo:hi+1]
+                # At close scale a single 80 millidegree chord can span
+                # dozens of pixels. Check even the source for lost detail.
+                if shore and name=='coastline' and len(path)==2 and length>=80:
+                    straight.add((a,b))
                 mouth = shore and name=='coastline' and inlet(path)
                 if not mouth:
                     if best is not None:
@@ -133,12 +138,13 @@ def expand(d, files, tolerance):
         # the national border or a state shares the coast in reverse.
         selected = {edge:arc(*edge) for edge in coast_edges}
         candidates = {edge:path for edge,path in wide.items() if not selected[edge]}
+        straight = {edge for edge in straight if not selected[edge] and edge not in candidates}
         barriers = [LineString([(x/1000,y/1000) for x,y in q]) for q in lines(result) if len(q)>1]
         barriers.extend(Point(x,y) for _,x,y,*_ in data['places'])
         barriers.extend(LineString(list(zip(p[::2],p[1::2]))) for _,p in data['roadLines'])
         selected.update(outline_detail.surveyed_bends(root,d['coast'],candidates,barriers,
-                                                       '--cached-alternatives' in sys.argv))
-        outline_detail.refine(lines(d),lambda a,b: selected[a,b] if (a,b) in selected else arc(a,b))
+                                                       '--cached-alternatives' in sys.argv,straight=straight))
+        outline_detail.refine(lines(d),lambda a,b: selected[a,b] if (a,b) in selected else arc(a,b),fine=straight)
         return coastlines
     for line in lines(d):
         updated = [line[0]]

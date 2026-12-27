@@ -30,6 +30,28 @@ class OutlineDetail(unittest.TestCase):
         # but the survey contradicts the proposed bay.
         self.assertFalse(draw(land.union(box(0,0,.18,.1))))
 
+    def test_a_straight_source_needs_an_independent_water_check(self):
+        # The plate and the source share this 11 km chord. Radar
+        # resolves a shallow bay only 350 metres deep in the middle.
+        a,b = (0,0),(100,0)
+        coast = [a,b,(100,100),(0,100),a]
+        bounds = box(-1,-1,1,1)
+        land = Polygon([(-1,0),(0,0),(.05,.0032),(.1,0),(1,0),(1,1),(-1,1)])
+        def draw(sea,coverage=bounds,barriers=()):
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('survey.tile_bounds',return_value=bounds), \
+                 patch('survey.tile',return_value=land), \
+                 patch('worldcover.coverage',return_value=(coverage,sea)):
+                return dict(surveyed_bends(None,[coast],{},barriers,True,straight=[(a,b)]))
+        sea = bounds.difference(land)
+        detail = draw(sea)
+        self.assertIn((a,b),detail)
+        refine([coast],lambda x,y:detail.get((x,y),[]),fine=detail)
+        self.assertIn((50,3.2),coast)
+        self.assertFalse(draw(box(-1,-1,1,0)))
+        self.assertFalse(draw(sea,box(0,0,.05,.1)))
+        self.assertFalse(draw(sea,barriers=[LineString([(.05,.001),(.05,.01)])]))
+
     def test_retain_a_tight_bend_on_both_sides_of_a_border(self):
         # Rounding the bend to (5, 2) puts it on the opposite bank of
         # the narrow district. Only one of the two neighbours sees a loop.
