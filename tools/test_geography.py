@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, STRtree, box
+from shapely import LineString, Polygon, STRtree, box
 
 import bridges
 import geography as geo
@@ -202,6 +202,39 @@ class Geography(unittest.TestCase):
         self.assertCountEqual([r['name'] for r in rows],['Bay','Lake','Fort','Hill'])
         self.assertCountEqual([r['name'] for r in west],['Lake','Fort','Hill'])
         self.assertAlmostEqual(next(r['metres'] for r in rows if r['name']=='Bay'),11119,delta=2)
+
+    def test_offer_a_linked_town_only_with_independent_land_and_water_evidence(self):
+        # Natural Earth marks the town in a bay. Its GeoNames ID points
+        # just inland. A second, nearer namesake has a different ID.
+        old,new = (.2,.1),(.23,.1)
+        issue = dict(name='Port',type='town',mode='places',survey='water',xy=old,occurrence=[90,40,100])
+        records = ['12\tPort\tPort\t\t.1\t.22\tP', '23\tPort\tPort\t\t.1\t.23\tP']
+        links = geo.town_links.match([(old,'23')],records)
+        self.assertEqual(links[old][:2],('23',new))
+        self.assertFalse(geo.town_links.match([(old,'23'),(old,'12')],records))
+        frame = box(0,0,1,1)
+        water = box(0,0,.21,1)
+        layers = dict(land=rings(frame),lakes=rings())
+        tiles = {'e000n00a':frame}
+
+        def check(shore=water,history=bytes(25),**changes):
+            row = {**issue,**changes}
+            with patch.object(geo.survey,'tile',side_effect=lambda f,n,c: frame.difference(water) if c=='BA040' else Polygon()), \
+                 patch('worldcover.coverage',return_value=(frame,shore)), \
+                 patch('global_water.occurrence',return_value=history):
+                geo.town_alternative(row,links,layers,tiles,None,False)
+            return row.get('alternative')
+
+        self.assertEqual(check(),('23',new))
+        self.assertIsNone(check(name='East Port'))
+        self.assertIsNone(check(type='monument'))
+        self.assertIsNone(check(shore=Polygon()))
+        self.assertIsNone(check(shore=frame))
+        self.assertIsNone(check(occurrence=[0,0,90]))
+        self.assertIsNone(check(history=b''))
+        self.assertIsNone(check(history=bytes([98]*25)))
+        layers['lakes'] = rings(box(.22,0,.24,1))
+        self.assertIsNone(check())
 
     def test_water_history_needs_valid_pixels_and_keeps_zero(self):
         place = dict(mode='places',xy=(1,2))

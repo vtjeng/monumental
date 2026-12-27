@@ -15,6 +15,8 @@ import shapefile
 import survey
 from survey import distance, length, metres
 from transport import LONG_SPAN, surveyed_spans
+import town_links
+from water_survey import MARGIN
 import worldcover
 
 ROUTE_SPANS = ('open water','inland water','survey crossing')
@@ -320,9 +322,42 @@ def compare(issue,tiles,folder):
         issue['survey'] = value+' on land'
 
 
+def town_alternative(row, links, layers, tiles, folder, fetch):
+    # Require the charted point to be wet in three independent views.
+    # A changing river or a dated shoreline alone cannot justify a move.
+    if (row.get('type')!='town' or row.get('survey')!='water'
+            or 'occurrence' not in row or row['occurrence'][0]<=50):
+        return
+    old = tuple(row['xy'])
+    if old not in links:
+        return
+    code,xy,names = links[old]
+    # Reject implausible links to distant namesakes before framing the panel.
+    if row['name'].casefold() not in names or distance(old,xy)>5000:
+        return
+    point = Point(xy)
+    if not mask(point,layers['land']).contains(point) or mask(point,layers['lakes']).covers(point):
+        return
+    candidate = dict(mode='places',kind='town',xy=xy)
+    compare(candidate,tiles,folder)
+    if candidate.get('survey')!='land':
+        return
+    for position,wet in [(Point(old),True),(point,False)]:
+        area = position.buffer(MARGIN)
+        bounds,water = worldcover.coverage(folder,area,fetch=fetch)
+        if not bounds.buffer(1e-8).covers(area):
+            return
+        if (wet and not water.contains(position)) or (not wet and water.intersects(area)):
+            return
+    pixels = global_water.occurrence(folder,*xy,fetch=fetch)
+    if len(pixels)==25 and max(pixels)<50:
+        row['alternative'] = code,xy
+
+
 def frame(group):
     # Local north-up view with a common scale for both panels.
     points = [p for row in group for p in row['path']]
+    points.extend(r['alternative'][1] for r in group if 'alternative' in r)
     lon,lat = group[0]['xy']
     if group[0]['kind']=='late':
         (a,b),(x,y) = group[0]['path']
@@ -375,7 +410,8 @@ def panel(group,data,layers,refs,tiles,folder,towns):
         sources['SWBD land'] = trace(survey.tile(folder,n,'BA040') for n in coverage)
         sources['SWBD water'] = trace(survey.tile(folder,n,code) for n in coverage for code in ('BH080','BH140'))
     for issue in group:
-        compare(issue,tiles,folder)
+        if 'alternative' in issue:
+            issue['candidateMark'] = xy(*issue['alternative'][1])
         if 'deck' in issue:
             issue['deck'] = trace([issue['deck']])
         if 'at' in issue:
@@ -419,6 +455,7 @@ def water_history(issue, folder, fetch):
 
 def report(folder,fetch=False,fetch_bridges=False):
     refs = references(folder)
+    links = town_links.load(folder,fetch)
     tiles = water_tiles(folder)
     cases = []
     registry = json.loads((HERE/'volumes.json').read_text())
@@ -439,7 +476,9 @@ def report(folder,fetch=False,fetch_bridges=False):
         join_crossings(data['issues'])
         decks = bridges.decks(folder,data['issues'],fetch_bridges)
         for row in data['issues']:
+            compare(row,tiles,folder)
             water_history(row,folder,fetch)
+            town_alternative(row,links,layers,tiles,folder,fetch)
             route_water(row,folder,fetch)
             if 'crossing' in row:
                 match = bridges.match(LineString(row['path']),decks[row['mode']])
@@ -460,15 +499,18 @@ def write(cases,folder):
         writer = csv.writer(f)
         writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
                          'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %','WorldCover 2021 water metres',
+                         'GeoNames ID','Alternative longitude','Alternative latitude',
                          'Water frequency 1984–2024 %','Minimum in 5×5 pixels %','Maximum in 5×5 pixels %'])
         for i,case in enumerate(cases,1):
             for row in case['rows']:
+                code,(lon,lat) = row.get('alternative',('',('','')))
                 writer.writerow([i,case['volume'],case['title'],row['region'],row['mode'],row['kind'],
                                  row.get('name',''),row.get('type',''),*(round(v,6) for v in row['xy']),
                                  row['metres'],row.get('survey',''),row.get('at',''),row.get('until',''),
                                  case['units'],len(row.get('group',[])) or '',
                                  ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path']),
-                                 row.get('crossing',''),row.get('overlap',''),row.get('waterMetres',''),*row.get('occurrence',['','',''])])
+                                 row.get('crossing',''),row.get('overlap',''),row.get('waterMetres',''),
+                                 code,lon,lat,*row.get('occurrence',['','',''])])
     for case in cases:
         for row in case['rows']:
             del row['path']
@@ -481,7 +523,7 @@ if __name__=='__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
     args.add_argument('--fetch-missing',action='store_true',
-                      help='Download SWBD tiles for places and crossings, and satellite evidence for findings.')
+                      help='Download survey tiles, linked gazetteers and satellite evidence for findings.')
     args.add_argument('--fetch-bridges',action='store_true',
                       help='Cache OpenStreetMap bridge traces near road and railway crossings.')
     options = args.parse_args()

@@ -152,7 +152,8 @@ function panel(c,rows,right,stage){
  });
  const marks=[...markers].map(([point,ids])=>'<g transform="translate('+point+')"><circle r="8" fill="none" stroke="white" stroke-width="5"/><circle r="8" fill="none" stroke="var(--red)" stroke-width="3"/>'+(rows.length>1?'<text x="10" y="-9" font-family="system-ui" font-size="17" font-weight="bold" fill="var(--red)" stroke="white" stroke-width="3" paint-order="stroke">'+[...ids].join(',')+'</text>':'')+'</g>').join('');
  const caption=right?'Survey traces':stage?title(stage.mode)+' at '+scale(stage.at,c.units):'Atlas paths';
- const view=ink?'<svg role="img" aria-label="'+caption+' for '+esc(c.title)+'" viewBox="0 0 640 400" style="background:'+(right?'#e9e7e0':'var(--water)')+'">'+ink+marks+'</svg>':'<div class="empty">No cached survey traces in this view</div>';
+ const candidates=rows.filter(r=>r.candidateMark).map(r=>'<path transform="translate('+r.candidateMark+')" d="M0,-9 L9,0 0,9 -9,0Z" fill="var(--coast)" stroke="white" stroke-width="2"/>').join('');
+ const view=ink?'<svg role="img" aria-label="'+caption+' for '+esc(c.title)+'" viewBox="0 0 640 400" style="background:'+(right?'#e9e7e0':'var(--water)')+'">'+ink+marks+candidates+'</svg>':'<div class="empty">No cached survey traces in this view</div>';
  return '<figure><figcaption>'+caption+'<span>'+size(c.width)+' across</span></figcaption>'+view+'<small>'+sources.join(' · ')+'</small></figure>'
 }
 function waterHistory(r){
@@ -161,11 +162,16 @@ function waterHistory(r){
  const range=low===high?'uniform across 5 × 5 pixels':low+'–'+high+'% across 5 × 5 pixels';
  return '<small>Water frequency (1984–2024) · '+at+'% at the marker · '+range+'</small>'
 }
+function alternative(r){
+ if(!r.alternative)return '';
+ const [id,xy]=r.alternative;
+ return '<small><span style="color:var(--coast)">◆</span> <a href="https://www.geonames.org/'+id+'/">GeoNames '+id+'</a> · '+coord(xy)+' · Natural Earth links this town to a position on dry land.</small>'
+}
 function card({c,id,rows}){
  const legend=[['red',rows.some(r=>r.deck)?'Review mark and matching bridge':'Review mark'],['road','Road'],['rail','Railway'],['river','River'],['coast','BIG coast']].filter(([color])=>color==='red'||Boolean(c.drawn[color+'s'])||Object.keys(c.survey).some(s=>s.includes(color))||color==='rail'&&c.drawn.railways);
  const timing=rows.map((r,i)=>r.visible?'<button type="button" aria-pressed="false" data-row="'+i+'">'+title(r.mode)+' at '+scale(r.at,c.units)+'</button>':'').join('');
  const controls=timing?'<div class="timing"><button type="button" aria-pressed="true" data-row="-1">Full detail</button>'+timing+'</div>':'';
- const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small>'+waterHistory(r)+'</div></div>').join('');
+ const notes=rows.map((r,i)=>'<div class="row"><span class="num">'+(i+1)+'</span><div><b>'+esc(r.name||title(r.mode))+' · '+labels[r.kind]+'</b> &ensp;'+note(r,c.units)+'<small>'+(r.crossing?'Crossing '+r.crossing+' &ensp; ':'')+coord(r.xy)+(r.survey?' &ensp; SWBD · '+r.survey:'')+'</small>'+waterHistory(r)+alternative(r)+'</div></div>').join('');
  return '<article data-area="'+id+'"><div class="heading"><h2>'+esc(c.title)+'</h2><span class="meta">'+title(c.volume)+' · Area '+id+'</span></div>'+controls+'<div class="maps">'+panel(c,rows,false)+panel(c,rows,true)+'</div><div class="meta legend">'+legend.map(([color,key])=>'<span style="--color:var(--'+color+')">'+key+'</span>').join('')+'</div>'+notes+'</article>'
 }
 function evidence(r){
