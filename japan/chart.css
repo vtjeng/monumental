@@ -141,28 +141,40 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
 #explore svg{width:23px;height:22px}
 #groupKey{padding:0 12px}
 #groupKey b,#groupKey i{display:grid;place-items:center;border-radius:50%;font:700 13px Standard,serif}
-#groupKey b{width:19px;height:19px;color:#fff4d9;background:#963c28}
+#groupKey b{width:27px;height:30px;align-content:center;color:#fff4d9;background:#963c28;font:700 12px/12px Source,serif}
+#groupKey small{font:600 10px/10px Source,serif}
 #groupKey i{flex:none;margin-left:8px;width:11px;height:15px;background:#e9b651;border:1px solid #6b4226}
 #views:not(.exploring) :is(#groupKey,#explore svg),#views.exploring [data-view]{display:none}
 #views:not(.exploring) #explore b{display:inline-grid;place-items:center;background:#983720;color:#fff7e3;
  width:1.65em;height:1.7em;border-radius:48% 51% 46% 52%;font:700 1em Standard,serif;box-shadow:inset 0 0 0 1px #983720,inset 0 0 0 2px #fff1ce9c}
 @container (width < 425px){
- #views button[data-view]{padding-inline:7px;font-size:18px}
+ #views button[data-view]{padding-inline:6px;font-size:18px}
  #views #explore,#groupKey{font-size:13px;padding-inline:7px;gap:4px}
  #explore svg{width:19px}
 }
-@container (width < 320px){
+@container (width < 355px){
  #views button[data-view]{padding-inline:2px;font-size:16px}
  #groupKey{padding:0 5px}
 }
 #groups{position:absolute;inset:0;pointer-events:none}
-.site-group{position:absolute;top:0;left:0;display:grid;place-items:center;width:40px;height:40px;pointer-events:auto;touch-action:none;color:#fff7e3;font:700 18px/1 Standard,serif}
+.site-group{position:absolute;top:0;left:0;display:grid;place-items:center;width:40px;height:40px;pointer-events:auto;touch-action:none;color:#fff7e3;font:700 15px/1 Source,serif;font-variant-numeric:lining-nums}
 .site-group>*{grid-area:1/1;pointer-events:none}
-.site-group span{position:relative;padding-top:1px}
+.site-group span{position:relative;bottom:6px}
+.site-group small{position:relative;top:6px;font:600 11px/1 Source,serif}
 .site-group:focus-visible{border-radius:50%}
 @media(hover:hover){
  .site-group:hover canvas{filter:drop-shadow(0 0 2px #642817)}
 }
-#groups.local .site-group{width:30px;height:30px;margin:5px;font-size:14px}
+#groups.local .site-group{width:38px;height:38px;margin:1px;font-size:14px}
 .site-group canvas{width:100%;height:100%}
 #explore span{font-variant-numeric:lining-nums tabular-nums}
+@container (width < 380px){
+ #views.exploring #unit{display:none}
+}
+@container (width < 300px){
+ #views #unit{display:none}
+}
+#region{position:absolute;background:#fbf0d9;color:#78331d;border:1px solid #805538;padding:3px;touch-action:none;
+ font:600 13px/20px Source,serif;white-space:nowrap;font-variant-numeric:lining-nums}
+#region canvas{display:block;width:100%;box-shadow:0 0 0 1px #95653f99}
+@media(hover:hover){#region:hover{background:#eddcb8}}

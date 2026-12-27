@@ -11,7 +11,7 @@
    if(!button||button.hidden||button.inert||!button.contains(document.elementFromPoint(rect.x+x,rect.y+y)))
     throw Error('Unreachable map target at '+n.site.name);
    if(!many){found.add(n.site.num);continue}
-   if(+button.textContent!==group.sites.length)throw Error('Incorrect seal count');
+   if(button.textContent!==group.sites.length+'sites')throw Error('Incorrect seal count');
    button.click();
    paint();
    if(camera.scale<=previous.scale)throw Error('Seal failed to zoom in');

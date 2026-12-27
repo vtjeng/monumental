@@ -767,6 +767,18 @@ def check(browser,url):
                 p.locator('#explore').click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera()')==here
+                # The inset counts only the matching sites outside the frame.
+                extra=int(p.locator('#region').inner_text().split()[0])
+                assert extra>0
+                p.locator('#region').press('Enter')
+                p.wait_for_selector('#map[data-painted]')
+                assert int(p.locator('#explore b').inner_text())==local+extra
+                p.keyboard.press('Escape')
+                p.wait_for_selector('#map[data-painted]')
+                assert p.evaluate('saveCamera()')==here
+                assert p.locator('#region').is_hidden()
+                p.locator('#explore').click()
+                p.wait_for_selector('#map[data-painted]')
                 p.locator('.site-group:visible:not([inert])').first.click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera().z')>here['z']

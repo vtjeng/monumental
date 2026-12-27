@@ -403,11 +403,9 @@ function markSites(controls){
   // Keep painting the fade without making blank paper clickable.
   // Count the dot too, even when the building is only just appearing.
   el.inert=ink<.25;
-  if(!groups){
-   const dx=opacity?bw*factor*growth/2:9,dy=opacity?bh*factor*growth/2:10;
-   artwork.set(s,{x,y,dx,dy,side});
-   if(offset)artwork.set(pin,{x:x+side*(dx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
-  }
+  const rx=opacity?bw*factor*growth/2:11,ry=opacity?bh*factor*growth/2:11;
+  artwork.set(s,{x,y,dx:rx,dy:ry,side});
+  if(offset)artwork.set(pin,{x:x+side*(rx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
@@ -421,6 +419,8 @@ function markSites(controls){
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
  const obstacles=controls.concat(groups?groups.stops:localSeals(clusters,artwork,controls));
+ region.hidden=true;
+ if(groups&&!flight)drawRegion(obstacles,[...artwork.values()]);
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
