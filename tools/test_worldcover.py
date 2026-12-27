@@ -14,6 +14,19 @@ import worldcover
 
 
 class WaterMask(unittest.TestCase):
+    def test_adjacent_windows_cover_their_shared_edge(self):
+        # Adding .05 to 41.65 gives a slightly smaller float than
+        # subtracting .05 from 41.75. Both pixels cover the same seam.
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for y in (41.65,41.75):
+                file = worldcover.window_file(folder,140.45,y)
+                file.parent.mkdir(exist_ok=True)
+                file.write_bytes(Point().wkb)
+            area = box(140.42,41.69,140.48,41.71)
+            bounds,_ = worldcover.coverage(folder,area,fetch=False)
+            self.assertTrue(bounds.contains_properly(area))
+
     def test_unpublished_tile_leaves_a_hole_in_the_observations(self):
         # Cross a three-degree tile edge. Only the western cell exists.
         west = box(2.9,0,3,.1)

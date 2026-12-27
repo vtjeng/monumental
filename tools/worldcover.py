@@ -16,7 +16,10 @@ def window(folder, x, y):
     # as a bank. Return the actual coverage with the water mask.
     west,south = floor(x/3)*3,floor(y/3)*3
     tile = f'{"S" if south<0 else "N"}{abs(south):02}{"W" if west<0 else "E"}{abs(west):03}'
-    bounds = box(x-.05,y-.05,x+.05,y+.05).intersection(box(west,south,west+3,south+3))
+    # Match the hundredth-degree grid of the window centres. Both
+    # neighbours must produce exactly the same coordinate at the seam.
+    extent = box(round(x-.05,2),round(y-.05,2),round(x+.05,2),round(y+.05,2))
+    bounds = extent.intersection(box(west,south,west+3,south+3))
     file = window_file(folder,x,y)
     file.parent.mkdir(exist_ok=True)
     if file.exists():
