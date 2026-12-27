@@ -1,5 +1,6 @@
 // Natural Earth, 1:10m Populated Places. English names and drawing priorities adapted for this sheet.
 // Kozhikode and Langsa use GeoNames 1265873 and 1214724 (geonames.org, CC BY 4.0).
+// Additional positions use linked GeoNames records verified by the geographic review.
 const extraTowns=[
 ["Jamshedpur",86.1956,22.7895,1],
 ["Kozhikode",75.7804,11.248,1],
@@ -88,7 +89,7 @@ const extraTowns=[
 ["Faisalabad",73.1081,31.4119,2],
 ["Rangpur",89.28,25.75,2],
 ["Jaffna",80.005,9.675,2],
-["Galle",80.24,6.03,2],
+["Galle",80.2103,6.0461,2],
 ["Mymensingh",90.38,24.7504,2],
 ["Gilgit",74.3,35.9171,2],
 ["Pokhara",84.0056,28.2042,2],
@@ -207,13 +208,13 @@ const extraTowns=[
 ["Vinh",105.68,18.7,3],
 ["Kerman",57.08,30.3,3],
 ["Bahawalpur",71.675,29.39,3],
-["Kota Bharu",102.23,6.12,3],
+["Kota Bharu",102.2433,6.1236,3],
 ["Thái Nguyên",105.83,21.6,3],
 ["Sukkur",68.8486,27.7136,3],
 ["Mirpur Khas",69.0118,25.5318,3],
 ["Myeik",98.6115,12.4541,3],
 ["Myitkyina",97.3928,25.3596,3],
-["Pyay",95.2114,18.8165,3],
+["Pyay",95.2156,18.82,3],
 ["Anuradhapura",80.3833,8.35,3],
 ["Chamdo",97.1809,31.1409,3],
 ["Bamyan",67.8227,34.8133,3],
