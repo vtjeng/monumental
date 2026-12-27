@@ -1,4 +1,4 @@
-"""Check both approaches to long coastal road crossings against mapped bridges."""
+"""Check road crossings against surveyed water, highways and bridges."""
 from collections import defaultdict
 
 from shapely import LineString, MultiLineString, Point, Polygon, STRtree, get_parts, line_merge, union_all
@@ -267,8 +267,24 @@ def apply_edits(lines, edits, paths):
                 paths = STRtree(lines)
 
 
-def restore(folder, lines, coast, home):
-    mainland = max((Polygon(r) for r in home.geoms if len(r.coords)>3),key=lambda p:p.area).buffer(0)
+def numbered_highways(folder, gaps):
+    # Include the approaches and batch overlapping windows together.
+    # Each response can include complete ways from adjacent windows.
+    areas = union_all([p.envelope.buffer(.12).envelope for p in gaps])
+    clauses = sorted(arterial_query(zone) for zone in get_parts(areas))
+    ways = {}
+    for j in range(0,len(clauses),10):
+        query = '('+''.join(clauses[j:j+10])+');'
+        for way in openstreetmap.fetch(folder,'arterials',query,delay=8 if j else 0):
+            ways[way['id']] = way
+    roads,bridges = groups(ways.values(),'ref')
+    # Stop at forks and changes of route number.
+    network = STRtree([r for parts in roads.values() for r in get_parts(line_merge(MultiLineString(parts)))])
+    decks = STRtree([d for parts in bridges.values() for d in parts])
+    return network,decks
+
+
+def restore_bridges(folder, lines, coast, mainland):
     shore = mainland.boundary.intersection(coast)
     paths = STRtree(lines)
     gaps = [(i,gap) for i in paths.query(shore,predicate='intersects')
@@ -297,3 +313,11 @@ def restore(folder, lines, coast, home):
     apply_edits(lines,edits,paths)
     restore_junctions(folder,lines,gaps,ways)
     follow_highways(folder,lines,ways)
+
+
+def restore(folder, lines, coast, home):
+    mainland = max((Polygon(r) for r in home.geoms if len(r.coords)>3),key=lambda p:p.area).buffer(0)
+    restore_bridges(folder,lines,coast,mainland)
+    paths = STRtree(lines)
+    edits = transport.surveyed_edits(folder,paths,mainland,numbered_highways,cached=False)
+    apply_edits(lines,edits,paths)

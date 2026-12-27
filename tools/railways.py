@@ -178,29 +178,12 @@ def apply_edits(lines, paths, edits):
 
 
 def surveyed_tracks(folder, lines, mainland, cached):
-    # The drawing may omit the water altogether. Use the same radar
-    # scan as the review gallery before looking for a different track.
+    def network(folder, gaps):
+        tracks,_,decks = main_tracks(folder,gaps,[])
+        return tracks,decks
+
     paths = STRtree(lines)
-    domestic = sorted(paths.query(mainland,predicate='intersects'))
-    cells = [lines[i].intersection(mainland) for i in domestic]
-    names = survey.radar_tiles(folder,cells,cached)
-    tiles = {n:survey.tile_bounds(n) for n in names}
-    local = STRtree(paths.geometries[domestic])
-    gaps = [(domestic[i],gap,water) for i,gap,_,water in transport.surveyed_spans(local,tiles,folder)
-            if mainland.covers(gap)]
-    if not gaps:
-        return lines
-    network,_,decks = main_tracks(folder,[g for _,g,_ in gaps],[])
-    edits = defaultdict(list)
-    for i,gap,water in gaps:
-        for j in sorted(network.query(gap,predicate='dwithin',distance=.025)):
-            track = network.geometries[j]
-            if not track.is_simple or track.is_closed:
-                continue
-            spans = decks.geometries[decks.query(track,predicate='intersects')]
-            change = transport.detour(folder,lines[i],gap,track,spans,water)
-            if change:
-                edits[i].append(change)
+    edits = transport.surveyed_edits(folder,paths,mainland,network,cached=cached)
     return apply_edits(lines,paths,edits)
 
 

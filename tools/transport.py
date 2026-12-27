@@ -1,5 +1,7 @@
 """Reference geometry and shared checks for transport routes."""
-from shapely import LineString, Point, get_parts, line_merge, union_all
+from collections import defaultdict
+
+from shapely import LineString, Point, STRtree, get_parts, line_merge, union_all
 from shapely.ops import nearest_points, substring
 
 import coastal_sections as sections
@@ -19,6 +21,33 @@ def surveyed_spans(paths, tiles, folder):
             size = round(survey.length(part.coords))
             if size>=LONG_SPAN:
                 yield i,part,size,water
+
+
+def surveyed_edits(folder, paths, mainland, network_source, *, cached):
+    # The drawing may omit the water altogether. Use the same radar
+    # scan as the review gallery before looking for a different route.
+    lines = paths.geometries
+    domestic = sorted(paths.query(mainland,predicate='intersects'))
+    cells = [lines[i].intersection(mainland) for i in domestic]
+    names = survey.radar_tiles(folder,cells,cached)
+    tiles = {n:survey.tile_bounds(n) for n in names}
+    local = STRtree(paths.geometries[domestic])
+    gaps = [(domestic[i],gap,water) for i,gap,_,water in surveyed_spans(local,tiles,folder)
+            if mainland.covers(gap)]
+    if not gaps:
+        return {}
+    network,decks = network_source(folder,[g for _,g,_ in gaps])
+    edits = defaultdict(list)
+    for i,gap,water in gaps:
+        for j in sorted(network.query(gap,predicate='dwithin',distance=.025)):
+            route = network.geometries[j]
+            if not route.is_simple or route.is_closed:
+                continue
+            spans = decks.geometries[decks.query(route,predicate='intersects')]
+            change = detour(folder,lines[i],gap,route,spans,water)
+            if change:
+                edits[i].append(change)
+    return edits
 
 
 def detour(folder, line, gap, route, decks, channels):

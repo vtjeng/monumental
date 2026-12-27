@@ -106,6 +106,30 @@ class BridgeCrossings(unittest.TestCase):
         self.assertEqual(draw(lines=old+[spur]),old+[spur])
         self.assertEqual(draw(mask=water.union(box(.018,.02,.023,.03))),old)
 
+    def test_find_a_displaced_highway_without_a_coastal_crossing(self):
+        # A generalised road runs through a reservoir well inland.
+        # Both halves of the bypass must belong to the same highway.
+        original = LineString([(-.09,0),(.09,0)])
+        shore = self.bounds.boundary
+        lake = box(-.012,-.02,.012,.004)
+        def way(i,points,ref):
+            return dict(id=i,tags=dict(ref=ref),geometry=[dict(lon=x,lat=y) for x,y in points])
+        def draw(ref):
+            ways = [way(1,[(-.08,-.001),(-.05,0),(-.02,.01)],'A'),
+                    way(2,[(-.02,.01),(.02,.01),(.05,0),(.08,-.001)],ref)]
+            def tile(folder,name,code):
+                return {'BA040':self.bounds,'BH080':lake,'BH140':lake.difference(lake)}[code]
+            lines = [original]
+            with patch('survey.radar_tiles',return_value=['tile']), \
+                 patch('survey.tile_bounds',return_value=self.bounds),patch('survey.tile',tile), \
+                 patch('openstreetmap.fetch',return_value=ways), \
+                 patch('worldcover.coverage',return_value=(self.bounds,lake)):
+                coastal_roads.restore(None,lines,shore,shore.union(box(.3,.3,.4,.4).boundary))
+            return lines[0]
+
+        self.assertTrue(draw('A').disjoint(lake))
+        self.assertEqual(draw('B'),original)
+
     def test_follow_a_numbered_road_past_the_survey_to_avoid_an_inlet(self):
         # The surveyed road follows the drawing in the west, bends
         # round the inlet, then meets it again outside the first query.
