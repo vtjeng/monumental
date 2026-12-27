@@ -261,10 +261,18 @@ def surveyed_routes(routes, tiles, folder):
 
 
 def route_water(row, folder, fetch):
-    if row['kind']!='survey crossing':
+    if row['kind'] not in ROUTE_SPANS:
         return
     line = LineString(row['path'])
-    bounds,water = worldcover.coverage(folder,line,fetch=fetch)
+    # The map build often has a window centred on the crossing. Use
+    # it only if it covers the whole route, including at tile seams.
+    centre = line.centroid
+    file = worldcover.window_file(folder,round(centre.x,2),round(centre.y,2))
+    local = worldcover.water(folder,line) if file.exists() else None
+    if local and local[0].covers(line):
+        bounds,water = local
+    else:
+        bounds,water = worldcover.coverage(folder,line,fetch=fetch)
     if bounds.buffer(1e-8).covers(line):
         row['waterMetres'] = round(sum(length(list(p.coords)) for p in
                                        get_parts(line_merge(line.intersection(water)))))

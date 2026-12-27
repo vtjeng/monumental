@@ -97,8 +97,10 @@ for(const [id,list] of [['volume',cases.map(c=>c.volume)],['layer',all.map(r=>r.
 
 function note(r,units){
  const m=size(r.metres),at=Number(r.at?.toFixed(2))+(units==='zoom'?'×':' '+units);
+ const observed=r.waterMetres==null?'':r.waterMetres===0?
+  ' ESA WorldCover (2021) shows no permanent water along this stretch.':
+  ' ESA WorldCover (2021) shows water along '+size(r.waterMetres)+' of this stretch.';
  if(r.kind==='survey crossing'){
-  const observed=r.waterMetres==null?'':(' ESA WorldCover (2021) shows water along '+size(r.waterMetres)+' of this stretch.');
   const deck=r.overlap?' A mapped bridge follows '+r.overlap+'% of the stretch.':'';
   return 'The atlas shows land along '+m+' of this route where SWBD (2000) shows water.'+observed+deck
  }
@@ -114,8 +116,9 @@ function note(r,units){
  if(r.kind==='isolated')return m+' of river with no mapped outlet. Check for a missing reach, a true inland ending or clipping at the sheet edge.';
  if(r.kind==='late')return m+' between ends. Visible at '+at+', connected at '+Number(r.until.toFixed(2))+(units==='zoom'?'×':' '+units)+'. Check the connecting stroke’s reveal scale.';
  if(r.kind==='near'||r.kind==='past')return m+' between the marked points. Check the source for a junction, overpass or genuine terminus.';
- if(r.overlap)return m+' over mapped water. '+r.overlap+'% of this section follows a mapped bridge within about 50 m.';
- return m+' over mapped water. '+(r.survey==='100% on land'?'Check whether the coastline or bank lost a bend.':'Check for a bridge or causeway, then compare the route and the banks.')
+ const evidence=m+' over mapped water.'+observed;
+ if(r.overlap)return evidence+' '+r.overlap+'% of this section follows a mapped bridge within about 50 m.';
+ return evidence+(r.survey==='100% on land'&&!r.waterMetres?' Check whether the coastline or bank lost a bend.':' Check for a bridge or causeway, then compare the route and the banks.')
 }
 const scale=(n,units)=>Number(n.toFixed(2))+(units==='zoom'?'×':' '+units);
 function panel(c,rows,right,stage){

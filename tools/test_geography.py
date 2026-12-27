@@ -162,6 +162,27 @@ class Geography(unittest.TestCase):
             geo.route_water(row,Path(tmp),True)
             self.assertEqual(row['waterMetres'],1112)
 
+    def test_check_short_drawn_crossings_using_the_cached_satellite_window(self):
+        # The build centred a window on the crossing. Neither standard
+        # tile straddling the seam is in the offline gallery's cache.
+        path = [(1.099,1.02),(1.101,1.02)]
+        with tempfile.TemporaryDirectory() as tmp, patch('worldcover.window') as load:
+            folder = Path(tmp)
+            file = geo.worldcover.window_file(folder,1.1,1.02)
+            file.parent.mkdir()
+            file.touch()
+            for mode,kind in [('roads','inland water'),('railways','open water')]:
+                row = dict(mode=mode,kind=kind,path=path)
+                load.return_value = (box(1,1,1.1,1.1),box(1,1,1.1,1.1))
+                geo.route_water(row,folder,False)
+                self.assertNotIn('waterMetres',row)
+                load.return_value = (box(1,1,1.2,1.1),box(1,1,1.1,1.1))
+                geo.route_water(row,folder,False)
+                self.assertEqual(row['waterMetres'],111)
+                load.return_value = (box(1,1,1.2,1.1),box(1,1,1.05,1.1))
+                geo.route_water(row,folder,False)
+                self.assertEqual(row['waterMetres'],0)
+
     def test_places_on_drawn_land_can_still_be_in_surveyed_water(self):
         tiles = {'west':box(0,0,1,1),'east':box(1,0,2,1)}
         def tile(folder,name,code):
