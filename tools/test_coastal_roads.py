@@ -1,10 +1,58 @@
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, STRtree, box
+from shapely import LineString, Polygon, STRtree, box
 
 import coastal_roads
 import transport
+
+
+class CoastalRoads(unittest.TestCase):
+    def setUp(self):
+        # A road dips beyond the straight baseline. Two surveys put
+        # the missing headland in slightly different places.
+        self.island = box(0,0,.1,.1)
+        self.road = LineString([(.02,.095),(.05,.102),(.08,.095)])
+        self.bounds = box(-1,-1,1,1)
+        self.radar = self.sea(.108)
+        self.satellite = self.sea(.105)
+
+    def sea(self,tip):
+        return box(-1,.099,1,1).difference(Polygon([(.03,.098),(.05,tip),(.07,.098)]))
+
+    def restore(self,protected=(),islands=(),other=()):
+        with patch('survey.radar_tiles',return_value=['tile']), \
+             patch('water_edges.masks',return_value=(self.bounds,self.radar)), \
+             patch('worldcover.coverage',return_value=(self.bounds,self.satellite)):
+            return dict(coastal_roads.headlands(None,[self.island,*islands],[self.road,*other],protected))
+
+    def test_follow_the_land_both_surveys_show(self):
+        revised = self.restore()[0]
+        self.assertTrue(revised.contains(self.road))
+        # The smoothed tip must stay within one radar cell of the
+        # nearer survey, well short of the more distant radar tip.
+        self.assertAlmostEqual(revised.bounds[3],.105,delta=1/3600)
+        self.assertEqual(revised.exterior.is_ccw,self.island.exterior.is_ccw)
+
+    def test_protect_river_mouths_and_neighbouring_islands(self):
+        self.assertFalse(self.restore(protected=[LineString([(.05,.08),(.05,.1)])]))
+        self.assertFalse(self.restore(islands=[box(.049,.103,.051,.104)]))
+
+    def test_do_not_fill_a_neighbouring_crossing(self):
+        # Both surveys show a small lagoon under the second road. Its
+        # area alone is too small to rule out the proposed headland.
+        lagoon = box(.0495,.103,.0505,.104)
+        self.satellite = self.satellite.union(lagoon)
+        self.radar = self.radar.union(lagoon)
+        road = LineString([(.04,.098),(.05,.1035),(.06,.098)])
+        self.assertFalse(self.restore(other=[road]))
+
+    def test_leave_a_real_crossing_and_an_incomplete_survey_alone(self):
+        self.satellite = self.sea(.101)
+        self.assertFalse(self.restore())
+        self.satellite = self.sea(.105)
+        self.bounds = box(0,0,.05,.2)
+        self.assertFalse(self.restore())
 
 
 class BridgeCrossings(unittest.TestCase):

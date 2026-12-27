@@ -1,14 +1,91 @@
 """Check road crossings against surveyed water, highways and bridges."""
 from collections import defaultdict
 
-from shapely import LineString, MultiLineString, Point, Polygon, STRtree, get_parts, line_merge, union_all
+from shapely import LineString, MultiLineString, Point, Polygon, STRtree, get_parts, line_merge, set_precision, union_all
 from shapely.ops import nearest_points, substring
 
+import coastal_sections as sections
 import openstreetmap
 import survey
 import transport
 import water_edges
 import worldcover
+
+
+def offshore_gaps(island, routes):
+    # Follow the same island at both ends. A short crossing of a long
+    # inlet can be a ferry even when the opposite bank is close.
+    bank = island.exterior
+    for i in routes.query(bank,predicate='intersects'):
+        for gap in get_parts(line_merge(routes.geometries[i].difference(island))):
+            if gap.is_closed or survey.length(list(gap.coords))<100:
+                continue
+            start,end = gap.boundary.geoms
+            if max(bank.distance(start),bank.distance(end))>1e-9:
+                continue
+            length = abs(bank.project(start)-bank.project(end))
+            if min(length,bank.length-length)<2*gap.length:
+                yield gap
+
+
+def headlands(folder, islands, roads, protected):
+    """Restore coastal land where an entire road span is dry in both surveys."""
+    routes = STRtree(roads)
+    fixed = STRtree(protected)
+    empty = STRtree([])
+    islands = list(islands)
+    for i,island in enumerate(islands):
+        if not island.is_valid or island.interiors:
+            continue
+        gaps = list(offshore_gaps(island,routes))
+        if not gaps:
+            continue
+        # Look beyond the road for two real ties to the existing shore.
+        # Neither a tile edge nor the search boundary can supply a tie.
+        zone = union_all([g.buffer(.025) for g in gaps])
+        names = survey.radar_tiles(folder,[zone],False)
+        bounds,water = water_edges.masks(folder,tuple(names),include_sea=True)
+        dry = [g for g in gaps if bounds.contains_properly(g) and water.disjoint(g)]
+        if not dry:
+            continue
+        zone = union_all([g.buffer(.025) for g in dry])
+        coverage,observed = worldcover.coverage(folder,zone)
+        known = zone.intersection(bounds).intersection(coverage)
+        wet = set_precision(water,0).union(observed)
+        spans = STRtree([g for g in dry if known.contains_properly(g) and g.disjoint(wet)])
+        if not len(spans.geometries):
+            continue
+        sources = STRtree([LineString(survey.radar_bank(p)) for p in get_parts(wet.boundary.intersection(known))
+                           if isinstance(p,LineString)])
+
+        def confirmed(area):
+            if not known.contains_properly(area) or len(fixed.query(area,predicate='intersects')):
+                return False
+            if area.intersection(wet).area>.1*area.area:
+                return False
+            # A second road can cross a small channel in the same
+            # headland. Keep every crossing supported by both sources.
+            crossing = area.intersection(observed).intersection(water)
+            if len(routes.query(crossing,predicate='intersects')):
+                return False
+            return any(area.buffer(1e-9).covers(spans.geometries[k])
+                       for k in spans.query(area,predicate='intersects'))
+
+        # The shared section matcher walks clockwise with land on its right.
+        bank = island.exterior
+        shore = bank.reverse() if bank.is_ccw else bank
+        # Keep detail to about one WorldCover pixel beside narrow roads.
+        choices = [(area,line,b-a) for a,b,line,area in sections.replacements(
+            shore,sources,empty,empty,spans,empty,attached=True,confirm=confirmed,
+            tolerances=(.0001,.00005,0))]
+        if not choices:
+            continue
+        neighbours = STRtree([p for j,p in enumerate(islands) if i!=j])
+        result = sections.fit(shore,choices,set(),neighbours,routes)
+        if result:
+            ring,_ = result
+            islands[i] = sections.polygon(ring[::-1] if bank.is_ccw else ring)
+            yield i,islands[i]
 
 
 def continuations(road, ends):

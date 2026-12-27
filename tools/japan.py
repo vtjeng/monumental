@@ -20,6 +20,7 @@ from shapely import STRtree, get_parts
 from shapely.geometry import LineString, Point, Polygon, shape
 from shapely.ops import linemerge, nearest_points
 
+import coastal_roads
 import directed_forks
 import japan_rivers
 import lake_rivers
@@ -60,20 +61,24 @@ def surveyed_peaks():
             for f in records['features']]
 
 
+def paths(data, key):
+    return [LineString(zip(p[::2], p[1::2])) for p in data[key]]
+
+
 def draw_lakes(data, structures, towns, lookup):
     with shapefile.Reader(str(root / 'W09-05_GML.zip'), encoding='cp932') as src:
         bodies = [shape(item) for item in src.iterShapes()]
 
     lakes = data['lakes']
     rings = [Polygon(zip(row[::2], row[1::2])) for row in lakes]
-    paths = [LineString(zip(row[::2],row[1::2])) for row in data['roads']]
-    protected = [LineString(zip(row[::2],row[1::2])) for row in data['shores']]
+    roads = paths(data, 'roads')
+    protected = paths(data, 'shores')
     sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
     protected.extend(sites.values())
     for layer in (towns,data['posts'],data['villages'],data['peaks']):
         protected.extend(Point(x,y) for x,y,*_ in layer)
 
-    channels = [LineString(zip(row[::2],row[1::2])) for row in data['rivers']]
+    channels = paths(data, 'rivers')
 
     def apply(i,body,changes):
         for j,line in changes.items():
@@ -83,13 +88,13 @@ def draw_lakes(data, structures, towns, lookup):
         lakes[i] = points(body.exterior.coords)
         lakes.extend(points(island.coords) for island in body.interiors)
 
-    barriers = protected+paths
+    barriers = protected+roads
     proposals = named_lakes.refine(root,rings,bodies,barriers)
     for revision in lake_rivers.connected(proposals,rings,channels,barriers,lookup):
         apply(*revision)
-    for i,body in named_lakes.unlisted(root,rings,bodies,protected+channels,paths):
+    for i,body in named_lakes.unlisted(root,rings,bodies,protected+channels,roads):
         apply(i,body,{})
-    for revision in lake_roads.recover(root,rings,bodies,paths,channels,lookup):
+    for revision in lake_roads.recover(root,rings,bodies,roads,channels,lookup):
         apply(*revision)
 
     # The artist enlarges the island around Hōgon-ji at smaller scales.
@@ -239,21 +244,25 @@ def anchor_mouths(data, lookup):
     protected = [Polygon(r) for r in lakes] + [LineString(r) for r in grid('roads')]
     survey.coastal_tails(shores, rivers, protected)
     survey.complete_outlets(shores, lakes, rivers, set(), coast_tolerance=0)
-    routes = STRtree([LineString(zip(line[::2], line[1::2])) for line in data['roads']])
+    routes = STRtree(paths(data, 'roads'))
     japan_rivers.restore(shores, lakes, rivers, routes, lookup)
     directed_forks.restore(shores, lakes, rivers, routes, lookup)
-    for key, paths in [('shores', shores), ('rivers', rivers)]:
-        data[key] = [[v / 100000 for xy in line for v in xy] for line in paths]
+    for key, strokes in [('shores', shores), ('rivers', rivers)]:
+        data[key] = [[v / 100000 for xy in line for v in xy] for line in strokes]
+
+
+def coastal_banks(data):
+    islands = [Polygon(p) for p in paths(data, 'shores')]
+    protected = paths(data, 'rivers') + [Polygon(p) for p in paths(data, 'lakes')]
+    for i,body in coastal_roads.headlands(root,islands,paths(data, 'roads'),protected):
+        data['shores'][i] = points(body.exterior.coords)
 
 
 def river_scales(data):
     # Use the same rounded paths the map draws. A lake as well as the
     # coast can receive a channel. File direction does not indicate flow.
-    def paths(key):
-        return [LineString(zip(p[::2], p[1::2])) for p in data[key]]
-
-    banks = STRtree(paths('shores') + paths('lakes'))
-    channels = [('', line) for line in paths('rivers')]
+    banks = STRtree(paths(data, 'shores') + paths(data, 'lakes'))
+    channels = [('', line) for line in paths(data, 'rivers')]
     starts = {}
     trunks = set()
     for nodes, graph, lengths in river_order.networks(channels):
@@ -341,6 +350,7 @@ lookup = japan_rivers.surveys(root)
 draw_lakes(data, structures, towns, lookup)
 draw_water(data, structures)
 anchor_mouths(data, lookup)
+coastal_banks(data)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(

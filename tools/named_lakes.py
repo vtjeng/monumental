@@ -1,5 +1,4 @@
 """Recover lake outlines where surveys and satellite water agree."""
-import numpy as np
 from shapely import Point, Polygon, STRtree, get_parts, set_precision, union_all
 
 import survey
@@ -56,19 +55,11 @@ def radar_outline(basin):
     # The vectorised radar mask retains steps from its one-arcsecond
     # grid. Average locally around the closed ring, bounding the movement
     # by one cell even after rounding and simplification.
-    cell = 1/3600
-
-    def bank(ring):
-        xy = np.asarray(ring.segmentize(cell).coords)[:-1]
-        for _ in range(3):
-            xy = (np.roll(xy,1,axis=0) + 2*xy + np.roll(xy,-1,axis=0))/4
-        return xy
-
-    shape = Polygon(bank(basin.exterior),[bank(r) for r in basin.interiors])
+    shape = Polygon(survey.radar_bank(basin.exterior),[survey.radar_bank(r) for r in basin.interiors])
     if not shape.is_valid:
         return
     new = outline(shape)
-    if new is not None and new.boundary.hausdorff_distance(basin.boundary)<=cell:
+    if new is not None and new.boundary.hausdorff_distance(basin.boundary)<=1/3600:
         return new
 
 

@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+import numpy as np
 import shapefile
 from shapely import (LineString, MultiLineString, Point, Polygon, box, build_area,
                      get_parts, is_ccw, line_merge, linestrings, node, set_precision, STRtree, union_all)
@@ -25,6 +26,19 @@ from coastal_sections import grid, polygon, vertex
 
 def metres(lat):
     return 111195*cos(radians(lat)),111195
+
+
+def radar_bank(line):
+    """Soften one-cell steps without moving either end of an open bank."""
+    xy = np.asarray(line.segmentize(1/3600).coords)
+    if line.is_closed:
+        xy = xy[:-1]
+        for _ in range(3):
+            xy = (np.roll(xy,1,axis=0) + 2*xy + np.roll(xy,-1,axis=0))/4
+        return np.vstack((xy,xy[0]))
+    for _ in range(3):
+        xy[1:-1] = (xy[:-2] + 2*xy[1:-1] + xy[2:])/4
+    return xy
 
 
 def distance(a,b):

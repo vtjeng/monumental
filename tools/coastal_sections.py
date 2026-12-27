@@ -161,7 +161,7 @@ def harbour_edge(line, national, land, water, roads, tips):
 
 
 def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None,
-                 *, confirm=None, attached=False, routes=None):
+                 *, confirm=None, attached=False, routes=None, tolerances=(.00042,.00015,0)):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey,attached=attached):
         start = bisect_right(distances,a+1e-10)
@@ -198,7 +198,6 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
         # Start at the atlas tolerance, then use the detailed survey
         # if simplifying a narrow bend would lose a town or road.
         # Preserve the full harbour edge on an open headland.
-        tolerances = (.00042,.00015,0) if shore.is_closed else (0,)
         # Keep both ends of each segment crossed by a route. Otherwise
         # simplifying a small bend can move the crossing inland or offshore.
         fixed = set()
@@ -207,7 +206,7 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
             hits,_ = routes.query(linestrings(list(zip(pts,pts[1:]))),predicate='intersects')
             for i in hits:
                 fixed.update(pts[i:i+2])
-        for error in tolerances:
+        for error in tolerances if shore.is_closed else (0,):
             simple = arc.simplify(error)
             if fixed:
                 keep = fixed.union(simple.coords)
