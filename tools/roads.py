@@ -31,6 +31,28 @@ def query(folder, layer, name, **params):
     return result
 
 
+def repeats_route(road, network, codes, tolerance):
+    # Toll records use a separate numbering system. Only compare their
+    # geometry with roads identified as toll roads in the other survey.
+    a = road['attributes']
+    code = 'toll' if (a['LINK_NAME'] or '').casefold().startswith('tol ') else a['ROUTEID']
+    if not code or not road['geometry']['paths']:
+        return False
+    for path in road['geometry']['paths']:
+        line = LineString(path)
+        # An unmatched tip can be the only approach to a junction.
+        for end in (path[0],path[-1]):
+            if not len(network.query(Point(end),predicate='dwithin',distance=tolerance)):
+                return False
+        # A route number can describe many sections. Require nearly the
+        # whole trace on one of them, allowing different cuts at junctions.
+        nearby = network.query(line,predicate='dwithin',distance=tolerance)
+        matches = (network.geometries[i] for i in nearby if codes[i]==code)
+        if not any(line.difference(other.buffer(tolerance)).length<=.05*line.length for other in matches):
+            return False
+    return True
+
+
 def links(root):
     folder = root/'roads'
     folder.mkdir(exist_ok=True)
@@ -42,6 +64,7 @@ def links(root):
         raise ValueError('Review Bina Marga road index')
     options = dict(outSR=4326,geometryPrecision=5,maxAllowableOffset=.00018)
     fields = 'OBJECTID,ROUTEID,LINK_NAME,REAL_LENGTH,BM_PROV_ID,ROAD_FUNCTION,ROAD_STATUS,ROAD_CLASS,DESCRIPTION'
+    selected = []
     for i in range(0,len(ids),400):
         batch = ids[i:i+400]
         roads = query(folder,NATIONAL,'national'+str(i),
@@ -55,22 +78,31 @@ def links(root):
             # Include the arterial approaches maintained outside the
             # national classification, e.g. Simpang Haru in Padang.
             main = a['ROAD_FUNCTION'] in ('A','A (BA)')
-            # Two supplemental traces duplicate other records. Cisumdawu
-            # belongs to the toll survey, and Lombok's airport bypass has
-            # its own national record. Route IDs alone are not unique.
-            if a['ROAD_STATUS']=='N' or (main and a['LINK_NAME'] not in (
-                    'Tol Cisumdawu Seksi 1','BANDARA INTERNASIONAL LOMBOK (BIL) - MANDALIKA')):
-                yield main,road
+            if a['ROAD_STATUS']=='N' or main:
+                selected.append((main,road))
 
     # One carriageway per expressway. The operating service also lists
     # construction work, and is separate from the non-toll survey.
     toll = query(folder,TOLL,'toll',where='1=1',outFields='*',**options)
     if not toll['features']:
         raise ValueError('Missing Bina Marga toll roads')
-    for road in sorted(toll['features'],key=lambda r:r['attributes']['OBJECTID']):
+    operating = [r for r in sorted(toll['features'],key=lambda r:r['attributes']['OBJECTID'])
+                 if r['attributes']['JALUR']=='A' and r['attributes']['STATUS'].startswith('Operasi')]
+    national = [r for _,r in selected if r['attributes']['ROAD_STATUS']=='N']
+    paths,codes = [],[]
+    for road in national+operating:
         a = road['attributes']
-        if a['JALUR']=='A' and a['STATUS'].startswith('Operasi'):
-            yield True,road
+        for path in road['geometry']['paths']:
+            paths.append(LineString(path))
+            codes.append('toll' if 'JALUR' in a else a['ROUTEID'])
+    network = STRtree(paths)
+    # Both centre lines were independently simplified by the provider.
+    tolerance = 2*options['maxAllowableOffset']
+    for main,road in selected:
+        if road['attributes']['ROAD_STATUS']=='N' or not repeats_route(road,network,codes,tolerance):
+            yield main,road
+    for road in operating:
+        yield True,road
 
 
 def through_roads(lines, major):

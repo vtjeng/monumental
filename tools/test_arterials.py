@@ -1,16 +1,42 @@
 """Arterial ends in the national survey and streets supplied by a city."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from shapely import LineString, Point
 
 import arterials
+import roads
 
 
 def way(*nodes):
     return dict(nodes=[n for n,x,y in nodes],tags=dict(highway='primary'),
                 geometry=[dict(lon=x,lat=y) for n,x,y in nodes])
+
+
+class SurveyLinks(unittest.TestCase):
+    def test_identify_repeated_traces_without_losing_approaches(self):
+        def road(i,route,path,status='NS',name='Road'):
+            return dict(attributes=dict(OBJECTID=i,ROUTEID=route,ROAD_FUNCTION='A',
+                        ROAD_STATUS=status,LINK_NAME=name),geometry=dict(paths=[path]))
+        # Reverse the survey direction and allow a small offset between
+        # centre lines. Even a 2% extension can be a distinct approach.
+        national = [
+            road(1,'A',[(.1,.0001),(0,.0001)]),
+            road(2,'A',[(0,0),(.1,0)],'N'),
+            road(3,'A',[(0,0),(.1,0),(.1,.002)]),
+            road(4,'B',[(0,.0002),(.1,.0002)]),
+            road(5,'C',[(0,1),(.1,1)],name='Tol Express'),
+            road(6,'C',[(0,1),(.05,1.1),(.1,1)],name='Tol Express'),
+        ]
+        motorway = dict(attributes=dict(OBJECTID=7,JALUR='A',STATUS='Operasi'),
+                        geometry=dict(paths=[[(-.1,1),(.2,1)]]))
+        layers = {'ids':dict(objectIds=list(range(1,7))),
+                  'national0':dict(features=national),'toll':dict(features=[motorway])}
+        with TemporaryDirectory() as tmp, patch('roads.query',side_effect=lambda f,l,name,**kw:layers[name]):
+            result = [r['attributes']['OBJECTID'] for _,r in roads.links(Path(tmp))]
+        self.assertEqual(result,[2,3,4,6,7])
 
 
 class CityStreets(unittest.TestCase):
