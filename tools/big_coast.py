@@ -80,11 +80,11 @@ def windows(cache, locations, layers, radius, *, fields=('NAMOBJ',), where=''):
 
 
 def settlements(folder, locations):
-    from settlements import SurveyPlace
+    from settlements import SURVEY_RADIUS, SurveyPlace
 
     # Both toponym layers also name physical features and districts.
     # Only a populated place or its seat can locate a settlement.
-    records = windows(folder/'big-places',locations,(6,9),.08,fields=('NAMOBJ','REMARK'))
+    records = windows(folder/'big-places',locations,(6,9),SURVEY_RADIUS,fields=('NAMOBJ','REMARK'))
     for row in records.values():
         attrs = row['attributes']
         kind = attrs.get('REMARK') or ''

@@ -119,7 +119,8 @@ with ZipFile(sys.argv[1]) as archive, archive.open('ID.txt') as raw:
             order = (not volcano,r[3].count(',')<2,-height,int(r[0]))
             peaks.append((order,gap,[name,x,y,SUMMITS.get(r[0],height)],None,''))
 
-villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities),big_coast.settlements)
+villages = check_positions(Path(sys.argv[1]).parent/'survey',sample(towns,cities),big_coast.settlements,
+                           source=(row for _,_,row,_,_ in towns))
 path = Path(sys.argv[2] if len(sys.argv)>2 else 'indonesia/detail.js')
 with path.open('w',encoding='utf8') as f:
     f.write('// Selected and simplified from GeoNames, Indonesia (CC BY 4.0).\n')

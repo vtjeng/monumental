@@ -181,6 +181,31 @@ class VillagePositions(unittest.TestCase):
         self.assertEqual(check([village],[]),[old])
         self.assertEqual(check([village],[seat,SurveyPlace('Southbank',.26,.2)]),[old])
 
+    def test_distant_seat_needs_an_unambiguous_source_and_two_dry_records(self):
+        # The two surveys agree just outside the ordinary search radius.
+        # The other settlement is too close to survive map sampling.
+        old = ['East Bank',.2,.2]
+        seat = SurveyPlace('Eastbank',.255,.2,seat=True)
+        village = ('East Bank',.256,.2,'',None)
+        def draw(source,local=(village,),official=(seat,),submerged=True,wet=None):
+            with patch('settlements.WaterSurvey') as water, patch('settlements.nearby',return_value=local):
+                water.return_value.submerged.side_effect = lambda x,y,for_search=False: for_search or submerged
+                water.return_value.dry.side_effect = lambda x,y: x!=wet
+                return settlements.check_positions(Path('.'),[(old,Role.SEAT,'')],
+                                                   lambda folder,locations:official,source=source)
+        self.assertEqual(draw([old]),[['East Bank',.255,.2]])
+        self.assertEqual(draw([old,['Eastbank',.25,.2]]),[old])
+        # A namesake beyond the original search can be near the new seat.
+        self.assertEqual(draw([old,['Eastbank',.285,.2]]),[old])
+        self.assertEqual(draw([]),[old])
+        self.assertEqual(draw([old],local=[]),[old])
+        self.assertEqual(draw([old],official=[seat._replace(seat=False)]),[old])
+        self.assertEqual(draw([old],official=[seat,seat._replace(lon=.24)]),[old])
+        self.assertEqual(draw([old],local=[('East Bank',.24,.2,'',None)]),[old])
+        self.assertEqual(draw([old],submerged=False),[old])
+        self.assertEqual(draw([old],wet=.255),[old])
+        self.assertEqual(draw([old],wet=.256),[old])
+
     def test_distinguish_seats_reviewed_positions_and_optional_samples(self):
         def record(code='PPL',population='0'):
             row = ['']*15

@@ -34,12 +34,17 @@ def position_role(row):
     return Role.POPULATED if int(row[14]) else Role.OPTIONAL
 
 
+SEARCH_RADIUS = .04
+SURVEY_RADIUS = 2*SEARCH_RADIUS
+AGREEMENT = .009  # About one kilometre at the equator.
+
+
 def nearby(folder, conflicts):
     # Batch the searches and look beyond the acceptance radius so a
     # second nearby village of the same name can veto a match.
     kinds = ('town','village','hamlet','suburb')
     pattern = '|'.join(kinds)
-    areas = union_all([Point(x,y).buffer(.08) for _,x,y in conflicts])
+    areas = union_all([Point(x,y).buffer(SURVEY_RADIUS) for _,x,y in conflicts])
     queries = []
     for part in sorted(get_parts(areas),key=lambda p:p.bounds):
         x,y,u,v = part.bounds
@@ -74,7 +79,7 @@ def local_names(town, aliases, candidates):
     # as the principal name. Match whole aliases, never fuzzy fragments.
     keys = {compact_name(n) for n in [name,*aliases.split(',')] if n.strip()}
     for label,u,v,others,identity in candidates:
-        if max(abs(u-x),abs(v-y))>=.08:
+        if max(abs(u-x),abs(v-y))>=SURVEY_RADIUS:
             continue
         if any(compact_name(n) in keys for n in [label,*others.split(';')]):
             yield label,u,v,identity
@@ -95,11 +100,8 @@ def local_spelling(name, label):
 def national_matches(town, candidates, regional):
     name,x,y = town
     names = {compact_name(name),*(compact_name(label) for label,_,_,_ in candidates)}
-    return [p for p in regional if max(abs(p.lon-x),abs(p.lat-y))<.08
+    return [p for p in regional if max(abs(p.lon-x),abs(p.lat-y))<SURVEY_RADIUS
             and compact_name(p.name) in names]
-
-
-SEARCH_RADIUS = .04
 
 
 def replacement(town, candidates, matches, *, require_both=False):
@@ -108,7 +110,6 @@ def replacement(town, candidates, matches, *, require_both=False):
     official = {(p.lon,p.lat) for p in matches}
     if require_both and not (local and official):
         return
-    agreement = .009
     choices = local or official
     if len(local)>1 and official:
         # Duplicate markers for one administrative area can be kilometres
@@ -116,24 +117,46 @@ def replacement(town, candidates, matches, *, require_both=False):
         # local records identify the same entity and agree on its code.
         identities = {key for _,_,_,key in candidates}
         if len(identities)==1 and None not in identities:
-            choices = {p for p in local if all(dist(p,q)<agreement for q in official)}
+            choices = {p for p in local if all(dist(p,q)<AGREEMENT for q in official)}
     if len(choices)==1:
         point, = choices
-        if dist(point,(x,y))<SEARCH_RADIUS and all(dist(point,p)<agreement for p in official):
+        if dist(point,(x,y))<SEARCH_RADIUS and all(dist(point,p)<AGREEMENT for p in official):
             return point
     elif not local and len(official)>=3:
         # Several surveyed seats may describe the same settlement. Allow
         # one more cluster width only if all markers agree within 1 km.
         # Choose the most central actual marker, never an invented mean.
-        if any(dist(p,q)>=agreement for p in official for q in official):
+        if any(dist(p,q)>=AGREEMENT for p in official for q in official):
             return
         ranked = sorted((sum(dist(p,q) for q in official),p) for p in official)
         score,point = ranked[0]
-        if score<ranked[1][0] and dist(point,(x,y))<SEARCH_RADIUS+agreement:
+        if score<ranked[1][0] and dist(point,(x,y))<SEARCH_RADIUS+AGREEMENT:
             return point
 
 
-def check_positions(folder, samples, national_places=None):
+def distant_seat(town, local, matches, originals, water):
+    # Look farther only when a single surveyed seat and the local
+    # settlement agree on the full name and both positions are dry.
+    if len(local)!=1 or len(set(matches))!=1:
+        return
+    name,x,y = town
+    key = compact_name(name)
+    label,u,v,_ = local[0]
+    place = matches[0]
+    if not place.seat or compact_name(label)!=key or compact_name(place.name)!=key:
+        return
+    seat = place.lon,place.lat
+    if (not SEARCH_RADIUS<=dist((x,y),(u,v))<SURVEY_RADIUS
+            or dist(seat,(x,y))>=SURVEY_RADIUS or dist(seat,(u,v))>=AGREEMENT):
+        return
+    # A nearby namesake can lose its place during sampling. Check the
+    # original gazetteer before attributing its position to this record.
+    nearby = [p for p in originals if dist(p,(x,y))<SURVEY_RADIUS or dist(p,seat)<SEARCH_RADIUS]
+    if nearby==[(x,y)] and water.submerged(x,y) and water.dry(u,v):
+        return seat
+
+
+def check_positions(folder, samples, national_places=None, *, source=()):
     # Check after sampling so a rejected point cannot promote another
     # uncertain name in the same stretch of water.
     # A seat can move only when the national survey and the local
@@ -146,12 +169,19 @@ def check_positions(folder, samples, national_places=None):
     regional = []
     if conflicts and national_places:
         regional = list(national_places(folder,[(x,y) for name,x,y in conflicts.values()]))
+    originals = {compact_name(t[0]):[] for t in conflicts.values()}
+    for name,x,y in source:
+        key = compact_name(name)
+        if key in originals:
+            originals[key].append((x,y))
     result = []
     for i,(town,role,aliases) in enumerate(samples):
         if i in conflicts:
             local = list(local_names(town,aliases,candidates))
             matches = national_matches(town,local,regional)
             point = replacement(town,local,matches,require_both=role==Role.SEAT)
+            if point is None:
+                point = distant_seat(town,local,matches,originals[compact_name(town[0])],water)
             if point and water.dry(*point):
                 name = town[0]
                 labels = {label for label,u,v,_ in local if (u,v)==point}
@@ -206,7 +236,6 @@ anchors = {
     1635577: ((113.262, -2.9936), ('Mendawai', 113.271, -2.9916)),  # 6/15171 and 9/243240
     1630524: ((103.1841, -0.6868), ('Pulau Kijang', 103.2025, -0.695)),  # 9/72181
     1627777: ((108.85, 0.45), ('Semudun', 108.9371, 0.4539)),  # 9/230831
-    1625648: ((123.0164, -1.9281), ('Taduno', 123.0637, -1.9239)),  # 9/350892
     1645315: ((118.7333, -2.85), ('Dungkait', 118.7987, -2.854)),  # 9/356171
     8423677: ((118.0645, 0.9011), ('Tanjungmanis', 118.0657, 0.9092)),  # 9/272846
     1624906: ((107.9667, -3.25), ('Tanjung Kelumpang', 107.9748, -3.2351)),  # 9/3096
@@ -218,7 +247,6 @@ anchors = {
     8551002: ((116.5947, -2.1732), ('Tanjung Aru', 116.5844, -2.1738)),  # 9/261589
     8776434: ((103.6629, -1.5303), ('Talang Duku', 103.6623, -1.5377)),  # 9/116528
     1634881: ((103.6714, -1.4821), ('Muaro Jambi', 103.6588, -1.4805)),  # 9/144772
-    1899892: ((114.6604, -3.0715), ('Belawang', 114.6027, -3.1138)),  # 6/16964
     8647259: ((114.5667, -3.1973), ('Anjir Muara', 114.5389, -3.1911)),  # 9/244223
     8776432: ((103.6857, -1.4751), ('Kemingking Luar', 103.6877, -1.4726)),  # 9/144771
     # The Kapuas Timur seat is in Anjir Serapat Baru. Use the village centre
