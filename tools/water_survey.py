@@ -36,10 +36,13 @@ class WaterSurvey:
         radar = self.open_water if in_open_water else self.lakes
         if not in_open_water and not len(radar.query(point,predicate='covered_by')):
             return False
-        # Require roughly five WorldCover pixels of open water all
-        # around the position, joining any neighbouring survey tiles.
+        # A bank may have shifted since the radar survey. A point inside
+        # the old channel is enough to seek a named alternative if the
+        # satellite checks below still confirm the full neighbourhood.
+        # Discarding an unmatched sample requires the full radar margin.
         area = point.buffer(MARGIN)
-        if not union_all(radar.geometries[radar.query(area)]).covers(area):
+        water = union_all(radar.geometries[radar.query(area)])
+        if not water.covers(area) and not (for_search and in_open_water and water.contains(point)):
             return False
         if in_open_water:
             # A tidal flat or a moving channel can look wet in both

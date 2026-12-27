@@ -77,6 +77,26 @@ class VillagePositions(unittest.TestCase):
             self.assertFalse(water.dry(1.01,.2))
             self.assertFalse(water.dry(2.01,.2))  # No radar coverage.
 
+    def test_search_near_an_old_bank_without_discarding_the_village(self):
+        # The old survey puts the dot 22 metres inside the river. Both
+        # newer surveys show water well beyond the former bank.
+        edge = box(.1,.1,.2002,.3)
+        channel = box(.1,.1,.21,.3)
+        old = ['Northbank',.2,.2]
+        village = dict(tags={'place':'village','name':'Northbank'},lon=.22,lat=.2)
+        def check(nodes,wet=channel,radar=edge):
+            with patch('water_survey.radar_water',return_value=([],[radar],{'e000n00'})), \
+                 patch('worldcover.coverage',return_value=(box(0,0,1,1),wet)), \
+                 patch('openstreetmap.fetch',return_value=nodes):
+                return settlements.check_positions(Path('.'),[(old,Role.OPTIONAL,'')])
+        self.history.return_value = [99]*25
+        self.assertEqual(check([village]),[['Northbank',.22,.2]])
+        self.assertEqual(check([]),[old])
+        self.assertEqual(check([village],wet=edge),[old])
+        self.assertEqual(check([village],radar=box(.1,.1,.2,.3)),[old])
+        self.history.return_value = [30]*25
+        self.assertEqual(check([village]),[old])
+
     def test_river_replacement_requires_persistent_water_and_a_dry_destination(self):
         bounds = box(0,0,1,1)
         # An older river course can now be dry. Conversely, a point in
