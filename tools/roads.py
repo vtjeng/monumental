@@ -159,7 +159,6 @@ def network(root):
     city = list(arterials.connections(root,lines,major,motorways))
     lines.extend(city)
     major.extend([True]*len(city))
-    through_roads(lines,major)
     candidates = list(interchanges.approaches(motorways))
     ways = interchanges.survey(root/'roads',candidates)
     ramps = list(interchanges.ramps(motorways,candidates,ways))

@@ -59,7 +59,7 @@ def junctions(root, roads, tips):
                 yield centre,ends,others
 
 
-def streets(ways, centre):
+def road_graph(ways):
     # A street crossing on a flyover has no shared node. Retain node
     # identity even where two coordinates coincide. The atlas draws
     # physical links, so the direction of one-way traffic is immaterial.
@@ -72,18 +72,23 @@ def streets(ways, centre):
         for u,v in pairwise(way['nodes']):
             edges[u].add(v)
             edges[v].add(u)
+    return xy,edges
+
+
+def streets(ways, centre):
+    xy,edges = road_graph(ways)
     hubs = (n for n in edges if len(edges[n])>=3 and dist(centre,xy[n])<.0005)
     hub = min(hubs,key=lambda n:(dist(centre,xy[n]),n),default=None)
     return xy,edges,hub
 
 
-def paths_along(graph, guide):
+def paths_along(graph, guide, *, width=.003):
     # The shortest street across town can bypass the surveyed route.
     # Search only the arterial corridor, allowing for local diversions.
     xy,edges,hub = graph
     if hub is None:
         return {}
-    band = guide.buffer(.003)
+    band = guide.buffer(width)
     prepare(band)
     paths = {}
     queue = [(0,hub,None)]
