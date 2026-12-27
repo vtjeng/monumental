@@ -161,7 +161,7 @@ def harbour_edge(line, national, land, water, roads, tips):
 
 
 def replacements(shore, survey, land, water, roads, tips, drawing=None, approaches=None, national=None,
-                 *, confirm=None, attached=False, routes=None, tolerances=(.00042,.00015,0)):
+                 *, confirm=None, attached=False, routes=None, focus=None, tolerances=(.00042,.00015,0)):
     coords,distances = vertices(shore)
     for a,b,arc in stretches(shore,survey,attached=attached):
         start = bisect_right(distances,a+1e-10)
@@ -186,7 +186,8 @@ def replacements(shore, survey, land, water, roads, tips, drawing=None, approach
         if cut:
             if len(dry) or len(links) or not len(wet):
                 continue
-        elif not (len(dry) or any(r.intersection(area).length>.0005 for r in links)):
+        elif not (len(dry) or any(r.intersection(area).length>.0005 for r in links)
+                  or (focus is not None and focus.intersects(area))):
             continue
         # Only an approach from the old chart's sea can be extended
         # across new land. Keep all other tips within drawing tolerance.

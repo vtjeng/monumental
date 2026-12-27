@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from shapely import LineString, Polygon, STRtree, box
+from shapely import LineString, Point, Polygon, STRtree, box
 
 import coastal_roads
 import transport
@@ -20,11 +20,23 @@ class CoastalRoads(unittest.TestCase):
     def sea(self,tip):
         return box(-1,.099,1,1).difference(Polygon([(.03,.098),(.05,tip),(.07,.098)]))
 
-    def restore(self,protected=(),islands=(),other=()):
+    def restore(self,protected=(),islands=(),other=(),sites=()):
         with patch('survey.radar_tiles',return_value=['tile']), \
              patch('water_edges.masks',return_value=(self.bounds,self.radar)), \
              patch('worldcover.coverage',return_value=(self.bounds,self.satellite)):
-            return dict(coastal_roads.headlands(None,[self.island,*islands],[self.road,*other],protected))
+            roads = [self.road,*other] if self.road else list(other)
+            return dict(coastal_roads.headlands(None,[self.island,*islands],roads,protected,sites=sites))
+
+    def test_resolve_the_coast_near_a_site_without_a_road(self):
+        self.road = None
+        site = Point(.05,.09)
+        self.assertTrue(self.restore(sites=[site])[0].contains(Point(.05,.103)))
+        self.assertFalse(self.restore(sites=[Point(.05,.04)]))
+        # A channel in either survey must still reach the sea.
+        inlet = box(.049,.099,.051,.11)
+        self.satellite = self.satellite.union(inlet)
+        self.assertFalse(any(body.contains(Point(.05,.102))
+                             for body in self.restore(sites=[site]).values()))
 
     def test_follow_the_land_both_surveys_show(self):
         revised = self.restore()[0]

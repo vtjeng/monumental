@@ -28,8 +28,10 @@ def offshore_gaps(island, routes):
                 yield gap
 
 
-def headlands(folder, islands, roads, protected):
-    """Restore coastal land where an entire road span is dry in both surveys."""
+def headlands(folder, islands, roads, protected, *, sites=()):
+    """Restore surveyed land along roads and in coastal site views."""
+    radius = .02  # Half the width of a typical site close-up, in degrees.
+    landmarks = STRtree(list(sites))
     routes = STRtree(roads)
     fixed = STRtree(protected)
     empty = STRtree([])
@@ -38,25 +40,30 @@ def headlands(folder, islands, roads, protected):
         if not island.is_valid or island.interiors:
             continue
         gaps = list(offshore_gaps(island,routes))
-        if not gaps:
+        nearby = [landmarks.geometries[k] for k in landmarks.query(
+            island.exterior,predicate='dwithin',distance=radius)]
+        if not gaps and not nearby:
             continue
         # Look beyond the road for two real ties to the existing shore.
         # Neither a tile edge nor the search boundary can supply a tie.
-        zone = union_all([g.buffer(.025) for g in gaps])
+        views = [p.buffer(2*radius) for p in nearby]
+        zone = union_all(views+[g.buffer(.025) for g in gaps])
         names = survey.radar_tiles(folder,[zone],False)
         bounds,water = water_edges.masks(folder,tuple(names),include_sea=True)
         dry = [g for g in gaps if bounds.contains_properly(g) and water.disjoint(g)]
-        if not dry:
+        if not dry and not nearby:
             continue
-        zone = union_all([g.buffer(.025) for g in dry])
+        zone = union_all(views+[g.buffer(.025) for g in dry])
         coverage,observed = worldcover.coverage(folder,zone)
         known = zone.intersection(bounds).intersection(coverage)
         wet = set_precision(water,0).union(observed)
         spans = STRtree([g for g in dry if known.contains_properly(g) and g.disjoint(wet)])
-        if not len(spans.geometries):
+        if not len(spans.geometries) and not nearby:
             continue
         sources = STRtree([LineString(survey.radar_bank(p)) for p in get_parts(wet.boundary.intersection(known))
                            if isinstance(p,LineString)])
+
+        focus = union_all([p.buffer(radius) for p in nearby]) if nearby else None
 
         def confirmed(area):
             if not known.contains_properly(area) or len(fixed.query(area,predicate='intersects')):
@@ -68,15 +75,22 @@ def headlands(folder, islands, roads, protected):
             crossing = area.intersection(observed).intersection(water)
             if len(routes.query(crossing,predicate='intersects')):
                 return False
-            return any(area.buffer(1e-9).covers(spans.geometries[k])
-                       for k in spans.query(area,predicate='intersects'))
+            if any(area.buffer(1e-9).covers(spans.geometries[k])
+                   for k in spans.query(area,predicate='intersects')):
+                return True
+            # Away from roads, ignore shifts within radar resolution.
+            # A narrow channel can be small relative to the whole patch.
+            if focus is None or len(routes.query(area,predicate='intersects')):
+                return False
+            core = area.buffer(-1/3600)
+            return core.intersects(focus) and core.disjoint(wet)
 
         # The shared section matcher walks clockwise with land on its right.
         bank = island.exterior
         shore = bank.reverse() if bank.is_ccw else bank
         # Keep detail to about one WorldCover pixel beside narrow roads.
         choices = [(area,line,b-a) for a,b,line,area in sections.replacements(
-            shore,sources,empty,empty,spans,empty,attached=True,confirm=confirmed,
+            shore,sources,empty,empty,spans,empty,attached=True,confirm=confirmed,focus=focus,
             tolerances=(.0001,.00005,0))]
         if not choices:
             continue

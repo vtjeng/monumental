@@ -65,7 +65,7 @@ def paths(data, key):
     return [LineString(zip(p[::2], p[1::2])) for p in data[key]]
 
 
-def draw_lakes(data, structures, towns, lookup):
+def draw_lakes(data, sites, towns, lookup):
     with shapefile.Reader(str(root / 'W09-05_GML.zip'), encoding='cp932') as src:
         bodies = [shape(item) for item in src.iterShapes()]
 
@@ -73,7 +73,6 @@ def draw_lakes(data, structures, towns, lookup):
     rings = [Polygon(zip(row[::2], row[1::2])) for row in lakes]
     roads = paths(data, 'roads')
     protected = paths(data, 'shores')
-    sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
     protected.extend(sites.values())
     for layer in (towns,data['posts'],data['villages'],data['peaks']):
         protected.extend(Point(x,y) for x,y,*_ in layer)
@@ -251,10 +250,10 @@ def anchor_mouths(data, lookup):
         data[key] = [[v / 100000 for xy in line for v in xy] for line in strokes]
 
 
-def coastal_banks(data):
+def coastal_banks(data, sites):
     islands = [Polygon(p) for p in paths(data, 'shores')]
     protected = paths(data, 'rivers') + [Polygon(p) for p in paths(data, 'lakes')]
-    for i,body in coastal_roads.headlands(root,islands,paths(data, 'roads'),protected):
+    for i,body in coastal_roads.headlands(root,islands,paths(data, 'roads'),protected,sites=sites.values()):
         data['shores'][i] = points(body.exterior.coords)
 
 
@@ -343,14 +342,15 @@ data = dict(
 )
 source = Path('japan/monuments.js').read_text()
 structures = ast.literal_eval(source.split('const structures=', 1)[1].split('];', 1)[0] + ']')
+sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
 towns = ast.literal_eval(source.split('const towns=', 1)[1].split('];', 1)[0] + ']')
 data['rivers'].append(nagasaki_river(coast))
 nagasaki_bay(data['shores'])
 lookup = japan_rivers.surveys(root)
-draw_lakes(data, structures, towns, lookup)
+draw_lakes(data, sites, towns, lookup)
 draw_water(data, structures)
 anchor_mouths(data, lookup)
-coastal_banks(data)
+coastal_banks(data, sites)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(
