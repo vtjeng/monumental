@@ -70,18 +70,25 @@ assert(data.peaks.every(p=>p[2]>0&&p[2]<=3776));
 for(const ring of data.shores)assert.deepEqual(ring.slice(0,2),ring.slice(-2));
 // A post stands on a north–south road. The preferred column starts
 // beyond a narrow inlet and would cross both banks on the way in.
-const postName=new Function('geography',fs.readFileSync('shared/zoom.js','utf8')+
- '\nconst east=1,maxScale=10000,h=800,towns=[];\n'+read('layout.js')+
- '\nreturn planNames([],false).names[0]');
+const postNames=new Function('geography',fs.readFileSync('shared/zoom.js','utf8')+
+ '\nconst east=1,maxScale=115000,h=800,towns=[];\n'+read('layout.js')+
+ '\nreturn planNames([],false).names');
 const plain={roads:[[0,-.2,0,.2]],rivers:[],posts:[[0,0,'宿場']],shores:[],lakes:[]};
-const original=postName(plain);
+const [original]=postNames(plain);
 const inlet=[.03,-.2,.05,-.2,.05,.2,.03,.2,.03,-.2];
 assert(original.dx/original.start>.05);
 for(const layer of ['lakes','shores']){
- const beside=postName({...plain,[layer]:[inlet]});
+ const [beside]=postNames({...plain,[layer]:[inlet]});
  assert.equal(beside.start,original.start,'A bank delayed the post name');
  assert(beside.dx<0,'The post name crosses an inlet during zoom')
 }
+// Two route records flank the river at Matsumoto. Keep one inscription
+// there, but preserve a distant namesake and nearby different names.
+const matsumoto=data.posts.filter(p=>p[2]==='松本');
+const posts=[...matsumoto,[138,36,'松本'],[137.97,36.23,'別町']];
+const labels=postNames({...plain,roads:[],posts});
+assert.deepEqual(labels.map(p=>p.name),['松本','松本','別町']);
+assert.equal(labels[1].lon,138);
 assert(data.roads.some(line=>line.some((x,i)=>i%2===0&&Math.abs(x-135.7718)<.001&&Math.abs(line[i+1]-35.009)<.001)),'Tōkaidō reaches Sanjō Bridge');
 // The San’indō and Saigoku Kaidō meet north of Tō-ji. Keep
 // the slight bends on both approaches, even along the city grid.

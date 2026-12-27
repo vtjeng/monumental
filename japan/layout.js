@@ -165,6 +165,21 @@ function fitPostByWater(layout,b,label){
  }
 }
 
+// Several routes can record the same town at different stops. Within
+// one two-character column at district scale (32 px at 3,200 px/degree),
+// use the first stop, which is also where a place search takes the reader.
+function distinctPosts(posts){
+ const byName=new Map();
+ return posts.filter(([lon,lat,name])=>{
+  const nearby=byName.get(name)||[];
+  if(nearby.some(([x,y])=>Math.hypot((x-lon)*east,y-lat)<.01))return false;
+  nearby.push([lon,lat]);
+  byName.set(name,nearby);
+  return true
+ })
+}
+const labelledPosts=distinctPosts(geography.posts);
+
 function planNames(order,small){
  const layout=reservations(1,maxScale),names=[],pins=[];
  const size=small?18:23;
@@ -268,7 +283,7 @@ function planNames(order,small){
   if(!major)columns.push([b,label])
  }
  for(const [lon,lat,name] of towns)nameAt(lon,lat,name,small?19:26,true);
- for(const [lon,lat,name] of geography.posts){
+ for(const [lon,lat,name] of labelledPosts){
   if(name!=='京都'&&!towns.some(t=>t[2]===name))nameAt(lon,lat,name,16,false)
  }
  for(const [b,label] of columns)fitPostByWater(layout,b,label);
