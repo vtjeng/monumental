@@ -19,7 +19,7 @@ def revisions(folder, hills):
     # Layers 7 and 9 are the 1:25,000 and 1:50,000 toponym surveys.
     # A river, headland or island can bear the same name as a hill.
     records = big_coast.windows(folder/'big-places',[(x,y) for _,x,y,_ in wet],
-                                (7,9),.12,extra_fields=('REMARK',))
+                                (7,9),.12,fields=('NAMOBJ','REMARK'))
     peaks = []
     for (layer,key),row in records.items():
         attrs,p = row['attributes'],row['geometry']

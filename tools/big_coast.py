@@ -21,24 +21,27 @@ def request(layer=21,**options):
     return data
 
 
-def windows(cache, locations, layers, radius, *, extra_fields=()):
-    """Read named BIG features around a set of points at each requested scale."""
+def windows(cache, locations, layers, radius, *, fields=('NAMOBJ',), where=''):
+    """Read BIG features around a set of points at each requested scale."""
     cache.mkdir(exist_ok=True)
+    # The original named surveys keyed the cache by additional fields only.
+    signature = (','.join(fields[1:]) if fields[:1]==('NAMOBJ',) and not where
+                 else json.dumps([fields,where]))
 
     def fetch(layer, points, span=radius):
         squares = [box(x-span,y-span,x+span,y+span) for x,y in points]
         rings = [list(p.exterior.coords) for p in get_parts(union_all(squares))]
         geometry = json.dumps({'rings':[[[round(x,6),round(y,6)] for x,y in ring]
                               for ring in rings]},separators=(',',':'))
-        key = sha256((geometry+','.join(extra_fields)).encode()).hexdigest()[:16]
+        key = sha256((geometry+signature).encode()).hexdigest()[:16]
         path = cache/f'{layer}-{key}.json'
         if path.exists():
             data = json.loads(path.read_bytes())
         else:
             data = request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
                            inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
-                           outFields=','.join(('OBJECTID','NAMOBJ',*extra_fields)),maxAllowableOffset=.00004,
-                           geometryPrecision=6)
+                           outFields=','.join(('OBJECTID',*fields)),maxAllowableOffset=.00004,
+                           geometryPrecision=6,where=where or '1=1')
             path.write_text(json.dumps(data,separators=(',',':')))
         if data.get('exceededTransferLimit'):
             half = len(points)//2
@@ -65,7 +68,7 @@ def windows(cache, locations, layers, radius, *, extra_fields=()):
 def settlements(folder, locations):
     # Both toponym layers also name physical features and districts.
     # Only a populated place or its seat can locate a settlement.
-    records = windows(folder/'big-places',locations,(6,9),.08,extra_fields=('REMARK',))
+    records = windows(folder/'big-places',locations,(6,9),.08,fields=('NAMOBJ','REMARK'))
     for row in records.values():
         attrs = row['attributes']
         kind = attrs.get('REMARK') or ''
