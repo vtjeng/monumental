@@ -70,11 +70,11 @@ def paths(lines, stem, end, way):
     return revised,branch,union_all(removed),substring(way,cuts[first],way.length)
 
 
-def proposal(folder, lines, stem, end, way, shore, roads, banks):
+def proposal(lines, stem, end, way, shore, roads, banks, *, overshoot, verify):
     # A shifted coastline can clip the last part of an estuary. Require
     # one crossing, with the whole replacement on the inland side.
     mouth = way.intersection(shore)
-    if not isinstance(mouth,Point) or mouth.is_empty or way.length-way.project(mouth)>.01:
+    if not isinstance(mouth,Point) or mouth.is_empty or way.length-way.project(mouth)>overshoot:
         return
     inland = substring(way,0,way.project(mouth))
     if not isinstance(inland,LineString):
@@ -97,12 +97,15 @@ def proposal(folder, lines, stem, end, way, shore, roads, banks):
             return
     if set(roads.query(old,predicate='intersects'))!=set(roads.query(new,predicate='intersects')):
         return
+    if verify(old,new):
+        return revised,branch,old,new,mouth
+
+
+def observed(folder, old, new):
     area = old.union(new)
     bounds,wet = worldcover.coverage(folder,area)
-    if (area.difference(bounds).length>1e-10 or new.intersection(wet).length<.9*new.length
-            or old.intersection(wet).length>=.5*old.length):
-        return
-    return revised,branch,old,new,mouth
+    return (area.difference(bounds).length<=1e-10 and new.intersection(wet).length>=.9*new.length
+            and old.intersection(wet).length<.5*old.length)
 
 
 def caption(course, p):
@@ -129,6 +132,23 @@ def caption(course, p):
 
 def restore(folder, rivers, shores, banks, network, sea, roads, fixed, captions):
     """Accept one observed outlet per isolated system, preserving its stroke order."""
+    def candidates(tip, shore):
+        for k in network.query(tip,predicate='dwithin',distance=.008):
+            line = network.geometries[k]
+            if not big_rivers.single_outlet(line,sea):
+                continue
+            if len(sea.query(Point(line.coords[0]),predicate='dwithin',distance=.0002)):
+                line = line.reverse()
+            if tip.distance(Point(line.coords[-1]))>.05:
+                continue
+            # Limit the search to the downstream neighbourhood.
+            yield substring(line,max(0,line.project(tip)-.25),line.length)
+    return retrace(rivers,shores,banks,roads,fixed,candidates,overshoot=.01,
+                   verify=lambda old,new:observed(folder,old,new),captions=captions)
+
+
+def retrace(rivers, shores, banks, roads, fixed, candidates, *, overshoot, verify, captions=()):
+    """Require one safe surveyed course per system and preserve its junctions."""
     lines = river_gaps.drawing(rivers)
     islands = STRtree(list(map(coast.polygon,shores)))
     water = STRtree(list(map(coast.polygon,banks)))
@@ -136,17 +156,8 @@ def restore(folder, rivers, shores, banks, network, sea, roads, fixed, captions)
     for group in survey.isolated(islands,water,lines):
         for _,island,j,end,tip in river_gaps.coastal_ends(islands,lines,group):
             shore = islands.geometries[island].exterior
-            for k in network.query(tip,predicate='dwithin',distance=.008):
-                line = network.geometries[k]
-                if not big_rivers.single_outlet(line,sea):
-                    continue
-                if len(sea.query(Point(line.coords[0]),predicate='dwithin',distance=.0002)):
-                    line = line.reverse()
-                if tip.distance(Point(line.coords[-1]))>.05:
-                    continue
-                # Limit the search to the downstream neighbourhood.
-                way = substring(line,max(0,line.project(tip)-.25),line.length)
-                change = proposal(folder,lines,j,end,way,shore,roads,water)
+            for way in candidates(tip,shore):
+                change = proposal(lines,j,end,way,shore,roads,water,overshoot=overshoot,verify=verify)
                 if change:
                     choices[group[0]].append((island,j,end,*change))
     proposals = [items[0] for items in choices.values() if len(items)==1]

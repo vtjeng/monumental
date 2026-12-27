@@ -13,9 +13,7 @@ import json
 import math
 import random
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from zipfile import ZipFile
 
 import shapefile
 from PIL import Image
@@ -23,6 +21,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, nearest_points
 
+import japan_rivers
 import river_order
 import survey
 
@@ -65,19 +64,8 @@ def chikubu():
 
 def nagasaki_river(coast):
     # The 中島川 under Megane Bridge is absent from the national sheet.
-    # JPGIS stores the ends of each reach as references to shared nodes.
-    with ZipFile(root / 'W05-07_42.zip') as archive:
-        xml = ET.parse(archive.open('W05-07_42.xml'))
-    nodes = {p.get('id'): p.findtext('.//DirectPosition.coordinate')
-             for p in xml.iterfind('.//{*}GM_Point')}
-    ids = {r.find('{*}LOC').get('idref') for r in xml.iterfind('.//{*}GB02')
-           if r.findtext('{*}RIC') == '4200720001'}
-    reaches = []
-    for curve in xml.iterfind('.//{*}GM_Curve'):
-        if curve.get('id') in ids:
-            coords = [nodes[p.get('idref')] if p.tag == 'GM_PointRef.point' else p.text
-                      for p in curve.iter() if p.tag in ('GM_PointRef.point', 'DirectPosition.coordinate')]
-            reaches.append(LineString([tuple(map(float, s.split()))[::-1] for s in coords]))
+    reaches = [line for line, code, _ in japan_rivers.read(root / 'W05-07_42.zip')
+               if code == '4200720001']
     river = linemerge(reaches).simplify(.00004)
     # Close the 90 m gap between the two surveys at Nagasaki harbour.
     mouth = Point(river.coords[-1])
@@ -210,7 +198,10 @@ def anchor_mouths(data):
         return [list(map(survey.vertex, zip(line[::2], line[1::2]))) for line in data[key]]
 
     shores, rivers = grid('shores'), grid('rivers')
-    survey.complete_outlets(shores, grid('lakes'), rivers, set(), coast_tolerance=0)
+    lakes = grid('lakes')
+    survey.complete_outlets(shores, lakes, rivers, set(), coast_tolerance=0)
+    routes = STRtree([LineString(zip(line[::2], line[1::2])) for line in data['roads']])
+    japan_rivers.restore(shores, lakes, rivers, routes, japan_rivers.surveys(root))
     for key, paths in [('shores', shores), ('rivers', rivers)]:
         data[key] = [[v / 100000 for xy in line for v in xy] for line in paths]
 
