@@ -68,21 +68,40 @@ function crosses([x,y],[u,v],w,h){
  }
  return start<=end
 }
+function fits(rings,x,y,angle,w,h){
+ const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+ let inside=false;
+ for(const ring of rings){
+  const pts=ring.map(([u,v])=>[(u-x)*c+(v-y)*s,(v-y)*c-(u-x)*s]);
+  for(let i=0;i<pts.length;i++){
+   const a=pts[i],b=pts[(i+1)%pts.length];
+   if((a[1]>0)!==(b[1]>0)&&a[0]-a[1]*(b[0]-a[0])/(b[1]-a[1])>0)inside=!inside;
+   if(crosses(a,b,w/2,h/2))return false
+  }
+ }
+ return inside
+}
+function nearbyFrame(rings,[x,y,...rest]){
+ // Preserve the lettering and angle. Try nearby centres in order of
+ // displacement, up to half the frame's depth in the reference drawing.
+ const moves=[],limit=rest[2]/2;
+ for(let u=-Math.floor(limit);u<=limit;u++)for(let v=-Math.floor(limit);v<=limit;v++)
+  if(Math.hypot(u,v)<=limit)moves.push([u,v]);
+ moves.sort(([a,b],[c,d])=>a*a+b*b-c*c-d*d);
+ for(const [u,v] of moves){
+  const frame=[+(x+u).toFixed(2),+(y+v).toFixed(2),...rest];
+  if(fits(rings,...frame))return frame
+ }
+}
 let frames=0;
 for(const [name,,, ...options] of plan){
  for(const [x,y,angle,w,h,label=name.toUpperCase()] of options){
   assert.equal(label.replaceAll('|',' ').replaceAll('&','AND'),name.toUpperCase());
-  const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
-  let inside=false;
-  for(const ring of regions.get(name)){
-   const pts=ring.map(([u,v])=>[(u-x)*c+(v-y)*s,(v-y)*c-(u-x)*s]);
-   for(let i=0;i<pts.length;i++){
-    const a=pts[i],b=pts[(i+1)%pts.length];
-    if((a[1]>0)!==(b[1]>0)&&a[0]-a[1]*(b[0]-a[0])/(b[1]-a[1])>0)inside=!inside;
-    assert(!crosses(a,b,w/2,h/2),name+' crosses '+[x,y,angle,w,h])
-   }
+  const rings=regions.get(name),frame=[x,y,angle,w,h];
+  if(!fits(rings,...frame)){
+   const alternative=nearbyFrame(rings,frame);
+   assert.fail(name+' exceeds outline at '+frame+(alternative?' · nearest fit on unit grid '+alternative:''))
   }
-  assert(inside,name+' outside outline');
   frames++
  }
 }
