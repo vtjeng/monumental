@@ -17,38 +17,85 @@ def retrace(path):
     return path[0]==path[-1] and MultiPoint(path).convex_hull.area==0
 
 
-def seams(lines, numbers, starts, *, units=1):
+def folded(tail, approach):
+    # A hook runs away from its own approach before turning back.
+    start = approach.distance(Point(tail.coords[0]))
+    return any(approach.distance(Point(p))>start for p in tail.coords[1:])
+
+
+def straighten(lines, pair, arms, tails, folder, units):
+    """Replace a folded seam only where the whole new line fits between the banks."""
+    # Keep the tie and both shoulders on the grid the reader sees.
+    def grid(p):
+        return tuple(round(x,1) if units==1 else round(x) for x in p)
+    x,y = [grid(t.coords[-1]) for t in tails]
+    tie = grid(LineString([x,y]).interpolate(.5,normalized=True).coords[0])
+    chord = LineString([x,tie,y])
+    if chord.length<8*units:
+        return
+    changed = chord.union(tails[0]).union(tails[1])
+    (a,_),(b,_) = pair
+    if any(changed.intersects(LineString(line)) for j,line in enumerate(lines)
+           if j not in (a,b) and len(line)>1):
+        return
+    # Preserve the original coordinates, including integer types for packing.
+    parts = []
+    for (j,end),arm,point in zip(pair,arms,(x,y)):
+        path = lines[j][::-1] if end else lines[j]
+        count = len(substring(arm,8*units,arm.length).coords)-1
+        parts.append([tie,point,*path[-count:]])
+    if not LineString([*reversed(parts[0]),*parts[1][1:]]).is_simple:
+        return
+    scale = 1000*units
+    if covered(folder,LineString([(p/scale,q/scale) for p,q in chord.coords])):
+        for (j,end),part in zip(pair,parts):
+            lines[j][:] = part[::-1] if end else part
+
+
+def seams(lines, numbers, starts, folder, *, units=1):
     """Two loose ends of a single numbered river can straddle a sheet seam."""
     refs = [(j,e) for j,line in enumerate(lines) if len(line)>1 for e in (0,-1)]
     points = [Point(lines[j][e]) for j,e in refs]
     ends = STRtree(points)
     for i,p in enumerate(points):
         hits = ends.query(p,predicate='dwithin',distance=8*units)
-        if len(hits)!=2:
-            continue
-        j = next(k for k in hits if k!=i)
         a,u = refs[i]
+        same = [k for k in hits if k!=i and numbers[refs[k][0]]==numbers[a]]
+        if len(same)!=1:
+            continue
+        j, = same
         b,v = refs[j]
         if j<=i or a==b or p.equals(points[j]):
             continue
-        if not numbers[a] or numbers[a]!=numbers[b] or starts[a]!=starts[b]:
+        if not numbers[a] or starts[a]!=starts[b]:
             continue
-        if len(ends.query(points[j],predicate='dwithin',distance=8*units))!=2:
+        other = ends.query(points[j],predicate='dwithin',distance=8*units)
+        if any(k not in (i,j) and numbers[refs[k][0]]==numbers[a] for k in other):
             continue
         # Reject parallel arms of the same river. The two reaches must
         # approach their shared endpoint from different directions.
         middle = LineString([p,points[j]]).interpolate(.5,normalized=True)
-        left,right = LineString(lines[a]),LineString(lines[b])
-        x,y = [path.interpolate((-15 if e else 15)*units) for path,e in ((left,u),(right,v))]
+        pair = (a,u),(b,v)
+        arms = [LineString(lines[k][::-1] if e else lines[k]) for k,e in pair]
+        x,y = [r.interpolate(15*units) for r in arms]
         if x.distance(y)<.75*(x.distance(middle)+y.distance(middle)):
             continue
+        # Another river nearby rules out the ordinary midpoint join.
+        isolated = len(hits)==len(other)==2
         # A one-segment overrun already supplies a shared bend.
         # Moving both tips to the midpoint would leave a short spur.
-        if len(lines[a])>2 and lines[a][1 if u==0 else -2]==lines[b][v]:
+        if isolated and len(lines[a])>2 and lines[a][1 if u==0 else -2]==lines[b][v]:
             lines[a].pop(u)
             continue
-        if len(lines[b])>2 and lines[b][1 if v==0 else -2]==lines[a][u]:
+        if isolated and len(lines[b])>2 and lines[b][1 if v==0 else -2]==lines[a][u]:
             lines[b].pop(v)
+            continue
+        if min(r.length for r in arms)>=30*units:
+            tails = [substring(r,0,8*units) for r in arms]
+            if folded(tails[0],x) or folded(tails[1],y):
+                straighten(lines,pair,arms,tails,folder,units)
+                continue
+        if not isolated:
             continue
         xy = middle.coords[0]
         lines[a][u] = lines[b][v] = tuple(map(round,xy)) if units>1 else xy

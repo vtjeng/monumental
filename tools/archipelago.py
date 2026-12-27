@@ -107,7 +107,7 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
 # numbered sections before assigning a reveal scale to each reach.
 regional_rivers = out[2].copy()
 regional_starts = [0]*len(regional_rivers)
-confluences.seams(regional_rivers,river_numbers,regional_starts,units=100)
+confluences.seams(regional_rivers,river_numbers,regional_starts,root,units=100)
 confluences.join_over_water(regional_rivers,river_numbers,regional_starts,root,units=100)
 
 road_lines, arterial, ramps = roads.network(root)

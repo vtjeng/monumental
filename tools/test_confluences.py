@@ -56,21 +56,51 @@ class Confluences(unittest.TestCase):
 
     def test_rejoin_a_split_course_only_with_the_same_source_number(self):
         pieces = [[(-100,-50),(0,0)],[(6,0),(40,100)]]
-        confluences.seams(pieces,[1,2],[0,0])
+        confluences.seams(pieces,[1,2],[0,0],None)
         self.assertNotEqual(pieces[0][-1],pieces[1][0])
-        confluences.seams(pieces,[1,1],[0,0])
+        confluences.seams(pieces,[1,1],[0,0],None)
         self.assertEqual(pieces[0][-1],pieces[1][0])
 
     def test_fine_grid_preserves_a_shared_bend(self):
         # The fine grid has 100 units per millidegree. The second pair
         # already meets just inside a short overhang on the first line.
         pieces = [[(-4000,0),(0,0)],[(601,0),(3000,0)]]
-        confluences.seams(pieces,[1,1],[0,0],units=100)
+        confluences.seams(pieces,[1,1],[0,0],None,units=100)
         self.assertEqual(pieces[0][-1],(300,0))
         self.assertEqual(pieces[0][-1],pieces[1][0])
         pieces = [[(-4000,0),(0,0),(30,20)],[(0,0),(3000,0)]]
-        confluences.seams(pieces,[1,1],[0,0],units=100)
+        confluences.seams(pieces,[1,1],[0,0],None,units=100)
         self.assertEqual(pieces,[[(-4000,0),(0,0)],[(0,0),(3000,0)]])
+
+    def test_cut_back_a_hook_in_observed_water(self):
+        # The eastern reach has turned back on itself within the seam.
+        # A different river ends nearby on one plate, clear of both arms.
+        wet = box(-.02,-.005,.02,.005)
+        for u in (1,100):
+            pieces = [[(-60,0),(2,1)],[(60,0),(-2,-1),(0,0)]]
+            if u==1:
+                pieces.append([(0,60),(0,4)])
+            lines = [[(x*u,y*u) for x,y in r] for r in pieces]
+            with patch('worldcover.coverage',return_value=(wet,wet)):
+                confluences.seams(lines,[1,1,2],[0]*len(lines),None,units=u)
+            self.assertEqual(lines[0][-1],lines[1][-1])
+            path = lines[0]+lines[1][-2::-1]
+            self.assertTrue(all(p[0]<q[0] for p,q in zip(path,path[1:])))
+            if u==1:
+                self.assertEqual(lines[2],pieces[2])
+            else:
+                self.assertTrue(all(isinstance(x,int) for p in path for x in p))
+
+    def test_no_shortcut_across_an_island_or_a_junction(self):
+        wet = box(-.02,-.005,.02,.005)
+        island = box(-.001,-.002,.001,.002)
+        for water,end,number in [(wet.difference(island),4,2),(wet.difference(island),20,2),
+                                 (wet,0,2),(wet,4,1)]:
+            lines = [[(-60,0),(2,1)],[(60,0),(-2,-1),(0,0)],[(0,60),(0,end)]]
+            before = [r[:] for r in lines]
+            with patch('worldcover.coverage',return_value=(wet,water)):
+                confluences.seams(lines,[1,1,number],[0,0,0],None)
+            self.assertEqual(lines,before)
 
     def test_follow_a_continuous_water_surface_across_a_longer_gap(self):
         wet = box(-.2,-.002,.2,.002)
@@ -115,7 +145,7 @@ class Confluences(unittest.TestCase):
 
     def test_parallel_channels_can_share_a_river_number(self):
         pieces = [[(0,0),(0,100)],[(6,0),(6,100)]]
-        confluences.seams(pieces,[1,1],[0,0])
+        confluences.seams(pieces,[1,1],[0,0],None)
         self.assertEqual(pieces,[[(0,0),(0,100)],[(6,0),(6,100)]])
 
     def test_keep_a_fork_ambiguous_when_both_surveys_fit(self):
