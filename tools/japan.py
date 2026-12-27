@@ -22,6 +22,7 @@ from shapely.ops import linemerge, nearest_points
 
 import directed_forks
 import japan_rivers
+import lake_rivers
 import named_lakes
 import river_order
 import summits
@@ -58,20 +59,24 @@ def surveyed_peaks():
             for f in records['features']]
 
 
-def draw_lakes(data, structures, towns):
+def draw_lakes(data, structures, towns, lookup):
     with shapefile.Reader(str(root / 'W09-05_GML.zip'), encoding='cp932') as src:
         bodies = [shape(item) for item in src.iterShapes()]
 
     lakes = data['lakes']
     rings = [Polygon(zip(row[::2], row[1::2])) for row in lakes]
-    protected = [LineString(zip(row[::2],row[1::2])) for layer in ('shores','rivers','roads')
+    protected = [LineString(zip(row[::2],row[1::2])) for layer in ('shores','roads')
                  for row in data[layer]]
     sites = {s[0]: Point(s[-1][0][3],s[-1][0][2]) for s in structures}
     protected.extend(sites.values())
     for layer in (towns,data['posts'],data['villages'],data['peaks']):
         protected.extend(Point(x,y) for x,y,*_ in layer)
 
-    for i,body in named_lakes.refine(root,rings,bodies,protected):
+    channels = [LineString(zip(row[::2],row[1::2])) for row in data['rivers']]
+    proposals = named_lakes.refine(root,rings,bodies,protected)
+    for i,body,changes in lake_rivers.connected(proposals,rings,channels,protected,lookup):
+        for j,line in changes.items():
+            data['rivers'][j] = points(line.coords)
         lakes[i] = points(body.exterior.coords)
         lakes.extend(points(island.coords) for island in body.interiors)
 
@@ -211,7 +216,7 @@ def road_scale(code, length):
     return round(55 + 310 / (length + .07))
 
 
-def anchor_mouths(data):
+def anchor_mouths(data, lookup):
     # On the district map even a single grid step can leave a gap.
     # Share an actual vertex before choosing the main stem and its scale.
     def grid(key):
@@ -221,7 +226,6 @@ def anchor_mouths(data):
     lakes = grid('lakes')
     survey.complete_outlets(shores, lakes, rivers, set(), coast_tolerance=0)
     routes = STRtree([LineString(zip(line[::2], line[1::2])) for line in data['roads']])
-    lookup = japan_rivers.surveys(root)
     japan_rivers.restore(shores, lakes, rivers, routes, lookup)
     directed_forks.restore(shores, lakes, rivers, routes, lookup)
     for key, paths in [('shores', shores), ('rivers', rivers)]:
@@ -319,9 +323,10 @@ structures = ast.literal_eval(source.split('const structures=', 1)[1].split('];'
 towns = ast.literal_eval(source.split('const towns=', 1)[1].split('];', 1)[0] + ']')
 data['rivers'].append(nagasaki_river(coast))
 nagasaki_bay(data['shores'])
-draw_lakes(data, structures, towns)
+lookup = japan_rivers.surveys(root)
+draw_lakes(data, structures, towns, lookup)
 draw_water(data, structures)
-anchor_mouths(data)
+anchor_mouths(data, lookup)
 data['roadStarts'] = road_starts
 data['riverStarts'] = river_scales(data)
 Path('japan/geography.js').write_text(
