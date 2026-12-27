@@ -240,6 +240,15 @@ class Geography(unittest.TestCase):
         rows = [dict(mode='places',kind='outside drawn land',region='sheet',xy=(.5,1.5))]
         self.assertEqual(geo.missing_tiles(rows,{}),{'e000n01'})
 
+    def test_request_survey_coverage_even_without_a_drawing_error(self):
+        # A town exactly on the equator and a tile edge needs all four
+        # neighbours. One is cached. A route crosses into a fifth cell.
+        places = [('Port',1,0,'town'),('Temple',-1.5,.3,'monument')]
+        routes = [('railways',LineString([(1.9,.1),(2.3,.1)]))]
+        tiles = {'e001n00e':box(1,0,2,1)}
+        self.assertEqual(geo.missing_tiles([],tiles,places=places,routes=routes),
+                         {'e000s01','e001s01','e000n00','w002n00','e002n00'})
+
     def test_discover_only_missing_tiles_along_home_crossings(self):
         # The crossing spans two tiles. The second uses a different
         # regional suffix. A foreign crossing and a river gap need none.

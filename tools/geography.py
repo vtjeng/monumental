@@ -221,10 +221,14 @@ def water_tiles(folder):
     return {f.stem:survey.tile_bounds(f.stem) for f in files}
 
 
-def missing_tiles(issues, tiles):
+def missing_tiles(issues, tiles, *, places=(), routes=()):
     shapes = [Point(r['xy']) if r['mode']=='places' else LineString(r['path'])
               for r in issues if r['mode']=='places' or
               (r['region']=='home' and r['kind'] in WATER_SPANS)]
+    # Survey the independent samples even when the drawing puts all
+    # of them on land. A clean cache must find the same discrepancies.
+    shapes.extend(Point(x,y) for _,x,y,_ in places)
+    shapes.extend(line for _,line in routes)
     return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
@@ -422,8 +426,7 @@ def report(folder,fetch=False,fetch_bridges=False):
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
         routes = list(home_routes(layers))
-        cells = survey.radar_cells(line for _,line in routes)
-        missing = missing_tiles(data['issues'],tiles) | (cells-{n[:-1] for n in tiles})
+        missing = missing_tiles(data['issues'],tiles,places=data['landPlaces'],routes=routes)
         if missing and fetch:
             folder.mkdir(parents=True,exist_ok=True)
             shore.fetch_tiles(folder,missing)
@@ -478,7 +481,7 @@ if __name__=='__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
     args.add_argument('--fetch-missing',action='store_true',
-                      help='Download missing SWBD tiles and satellite evidence for flagged locations.')
+                      help='Download SWBD tiles for places and crossings, and satellite evidence for findings.')
     args.add_argument('--fetch-bridges',action='store_true',
                       help='Cache OpenStreetMap bridge traces near road and railway crossings.')
     options = args.parse_args()

@@ -385,9 +385,16 @@ def radar_cells(crossings):
     tiles = set()
     for line in crossings:
         west,south,east,north = map(floor,line.bounds)
+        # A point on a seam can be inside a lake only after the two
+        # halves have been joined. Include every touching tile.
+        point = isinstance(line,Point)
+        if point and line.x==west:
+            west -= 1
+        if point and line.y==south:
+            south -= 1
         for x in range(west,east+1):
             for y in range(south,north+1):
-                if line.intersects(box(x,y,x+1,y+1)):
+                if point or line.intersects(box(x,y,x+1,y+1)):
                     tiles.add(f"{'w' if x<0 else 'e'}{abs(x):03}{'s' if y<0 else 'n'}{abs(y):02}")
     return tiles
 
