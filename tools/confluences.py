@@ -58,8 +58,8 @@ def candidates(lines, starts):
             yield i,end,j,tip
 
 
-def asia(folder):
-    path = folder/'HydroRIVERS_v10_as_shp.zip'
+def archive(folder, region):
+    path = folder/f'HydroRIVERS_v10_{region}_shp.zip'
     if not path.exists():
         partial = path.with_suffix('.part')
         urlretrieve('https://data.hydrosheds.org/file/HydroRIVERS/'+path.name,partial)
@@ -67,8 +67,8 @@ def asia(folder):
     return path
 
 
-def network(folder, tips):
-    """Read the HydroRIVERS v1.0 Asia reaches near prospective junctions."""
+def network(folder, tips, region, units, margin):
+    """Read HydroRIVERS near junctions, in the drawing’s units per degree."""
     # Restrict the large survey to cells within reach of the sampled arms.
     def cells(x,y,u,v):
         for i in range(floor(5*x),floor(5*u)+1):
@@ -77,15 +77,15 @@ def network(folder, tips):
 
     search = set()
     for p in tips:
-        x,y = p.x/1000,p.y/1000
-        search.update(cells(x-.35,y-.35,x+.35,y+.35))
+        x,y = p.x/units,p.y/units
+        search.update(cells(x-margin,y-margin,x+margin,y+margin))
     reaches = {}
-    with shapefile.Reader(str(asia(folder))) as src:
+    with shapefile.Reader(str(archive(folder,region))) as src:
         for shape in src.iterShapes():
             if search.isdisjoint(cells(*shape.bbox)):
                 continue
             row = src.record(shape.oid,fields=['HYRIV_ID','NEXT_DOWN','UPLAND_SKM'])
-            course = LineString([(1000*x,1000*y) for x,y in shape.points])
+            course = LineString([(units*x,units*y) for x,y in shape.points])
             reaches[row.HYRIV_ID] = row.NEXT_DOWN,row.UPLAND_SKM,course
     return reaches
 
@@ -147,7 +147,7 @@ def join(lines, starts, folder):
     targets = list(candidates(lines,starts))
     if not targets:
         return set()
-    survey = network(folder,[p for _,_,_,p in targets])
+    survey = network(folder,[p for _,_,_,p in targets],'as',1000,.35)
     upstream = defaultdict(list)
     for key,(down,_,_) in survey.items():
         upstream[down].append(key)

@@ -8,7 +8,7 @@ from shapely.affinity import scale
 from shapely.ops import nearest_points, substring
 
 import worldcover
-from confluences import arm, asia, pin
+from confluences import archive, arm, pin
 
 
 def discover(folder, home, lines, starts, smooth):
@@ -17,7 +17,7 @@ def discover(folder, home, lines, starts, smooth):
     candidates = []
     bounds = tuple(x/1000 for x in home.bounds)
     fields = ['HYRIV_ID','NEXT_DOWN','UPLAND_SKM','DIS_AV_CMS']
-    with shapefile.Reader(str(asia(folder))) as src:
+    with shapefile.Reader(str(archive(folder,'as'))) as src:
         for feature in src.iterShapeRecords(bbox=bounds,fields=fields):
             r = feature.record
             # Stop upstream before the many small headwater streams.

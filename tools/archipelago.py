@@ -2,7 +2,7 @@
 python tools/archipelago.py DIRECTORY [--cached-alternatives]
 Use --cached-alternatives to compare only locally available supplemental SRTM shores.
 Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
-The first run caches BIG coasts, SRTM tiles, World Bank hydrology and Bina Marga roads next to the shapefiles.
+The first run caches BIG coasts, SRTM tiles, World Bank hydrology, HydroRIVERS and Bina Marga roads next to the shapefiles.
 """
 from collections import defaultdict
 import base64, json, math, subprocess
@@ -22,6 +22,8 @@ import named_lakes
 import big_rivers
 import estuaries
 import river_gaps
+import river_seams
+import confluences
 from river_order import reaches, simplify_course, main_stems, river_links, zoom, bank_zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
@@ -130,34 +132,11 @@ def water_batch(layer, fields, offset, path):
     path.write_text(json.dumps(batch))
     return batch
 
-# Keep the original connections until the two pen weights are assigned.
-# Reviewed breaks at survey seams. Each row identifies a World Bank
-# Rivers.shp FID, a dangling endpoint, and a vertex on the receiving
-# feature. HydroRIVERS v1.0 (Australia) was used to check flow direction,
-# not as a new centreline. A nearby headwater is not evidence of a join.
-# Apply before merging, ranking and simplifying so the downstream path
-# has the correct pen, fade and fixed junction from the outset.
-joins = {
-    # Sumatra, in order on the 100.5° seam. Receivers 2036, 2044, 2065.
-    1587: ((100.50001,.39860), (100.50001,.39859)),
-    1599: ((100.50019,.25563), (100.50013,.25580)),
-    1615: ((100.50005,.09959), (100.49998,.09987)),
-    # Landak and southern Java. Restore the next surveyed reach
-    # (7755 and 5496), previously omitted after a 34 m and a 1 m gap.
-    7547: ((109.50010,.07041), (109.50000,.07012)),
-    119: ((110.99944,-8.21672), (110.99943,-8.21672)),
-    # Timor. Mota Baen enters 11934 at a surveyed bend.
-    11924: ((124.82710,-9.55644), (124.82710,-9.55679)),
-    # Two longer inferred links in West Java. HydroRIVERS 50396116
-    # passes between both Ci Legok ends. The Citarum and Citarik
-    # (50385938 and 50385233) feed 50385232 at 107.71875,-6.99375.
-    # Use the nearest actual Citarik vertex (6058), 76 m away.
-    6126: ((106.49972,-7.29944), (106.49973,-7.30562)),
-    6068: ((107.71591,-6.99989), (107.71851,-6.99311)),
-}
+water = water_batch(3,'*',0,root/'water-bodies.json')['features']
+if [row['attributes']['FID'] for row in water] != list(range(1,1519)):
+    raise ValueError('Incomplete World Bank water bodies')
 
-# Numeric values in Nama are codes, not river names.
-rivers = defaultdict(list)
+records = []
 for offset in range(0,12264,2000):
     batch = water_batch(1,'FID,Nama,Orde,NAME_0',offset,root/f'rivers{offset}.json')
     ids = [row['attributes']['FID'] for row in batch['features']]
@@ -166,17 +145,29 @@ for offset in range(0,12264,2000):
     for feature in batch['features']:
         name = feature['attributes']['Nama'].strip()
         for line in feature['geometry']['paths']:
-            points = list(map(tuple,line))
-            fid = feature['attributes']['FID']
-            if fid in joins:
-                source, target = joins[fid]
-                if points[0] == source:
-                    points.insert(0,target)
-                elif points[-1] == source:
-                    points.append(target)
-                else:
-                    raise ValueError(f'Changed survey endpoint for river {fid}')
-            rivers['' if name.isdigit() else name].append(points)
+            # Numeric values in Nama are codes, not river names.
+            records.append(('' if name.isdigit() else name,list(map(tuple,line))))
+
+# Repair survey breaks before selecting channels, assigning pens or
+# simplifying. Count only existing connections to a bank or the coast.
+outlets = {tuple(p) for row in water for ring in row['geometry']['rings'] for p in ring}
+coast = indonesia.boundary
+prepare(coast)
+tips = {p for _,line in records for p in (line[0],line[-1])}
+outlets.update(p for p in tips if coast.dwithin(Point(p),.005))
+
+def flows(tips):
+    return confluences.network(root,tips,'au',1,.03)
+
+joins = river_seams.joins(records,outlets,flows,sheet=.5)
+print('Surveyed river joins:',len(joins))
+rivers = defaultdict(list)
+for name,line in records:
+    if line[0] in joins:
+        line.insert(0,joins[line[0]])
+    if line[-1] in joins:
+        line.append(joins[line[-1]])
+    rivers[name].append(line)
 
 # Use name-merged lengths for coverage and captions only. Keep all
 # endpoints so two unnamed feeders can never count as one long river.
@@ -212,8 +203,12 @@ for name, lines in rivers.items():
 
 shores = [LineString([(x/100000,y/100000) for x,y in line]) for line in out[1]]
 trunks = main_stems(channels,shores,java)
+# Use the same precision as for courses recovered later in river_gaps.
+# Keep the bends on both approaches to a repaired junction.
+repaired = set(joins.values())
 def add_river(group, line):
-    tolerance = .00035 if local.intersects(line) else .0007 if java.intersects(line) else .001
+    fine = line.coords[0] in repaired or line.coords[-1] in repaired or local.intersects(line)
+    tolerance = .00035 if fine else .0007 if java.intersects(line) else .001
     add(group,simplify_course(line,tolerance))
 
 # Keep the short connectors too, all the way to the mouth.
@@ -259,9 +254,6 @@ survey.chart(root, out[0], 'neighbours')
 
 # Extra reaches and the Water_bodies layer from the same World Bank atlas.
 # Broad channels appear there as banks, with no centreline in Rivers.shp.
-water = water_batch(3,'*',0,root/'water-bodies.json')['features']
-if [row['attributes']['FID'] for row in water] != list(range(1,1519)):
-    raise ValueError('Incomplete World Bank water bodies')
 selected = visible | trunks
 major, starts, bodies = river_links(channels,shores,java,local,water,selected,trunks)
 
@@ -401,7 +393,7 @@ Path('indonesia/coasts.js').write_text(
     '// Generated by tools/archipelago.py. Natural Earth, SRTM Water Body Data, BIG Rupabumi Indonesia (coast, land boundary, rivers and arterial roads), USGS Global Islands and World Bank / ESMAP (2017, CC BY 4.0).\n'
     '// Indonesian roads from Ditjen Bina Marga, Road Network National and Jalan Tol Operasi. See tools/roads.py.\n'
     '// Land boundary checks, border roads, city streets, motorway connections, riverside roads, bridge and estuary checks from © OpenStreetMap contributors (https://www.openstreetmap.org/copyright).\n'
-    '// River outlets checked against ESA WorldCover 2021, EC JRC/Google Global Surface Water, Copernicus DEM GLO-30 and HydroRIVERS v1.0.\n'
+    '// River joins and outlets checked against ESA WorldCover 2021, EC JRC/Google Global Surface Water, Copernicus DEM GLO-30 and HydroRIVERS v1.0.\n'
     'const coasts='+json.dumps(encoded,separators=(',',':'))+';\n'
     'const shoreDetail='+detail.strip()+';\n'
     'const riverNames='+json.dumps(captions,separators=(',',':'))+';\n')
