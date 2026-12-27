@@ -11,7 +11,7 @@ def sources(folder, anchors, cached):
     sites = STRtree(anchors)
     pending = survey.radar_cells(anchors)
     tried = set()
-    bounds,edges = [],[]
+    bounds,edges,joined = [],[],[]
     while pending:
         tried.update(pending)
         for name in survey.tiles(folder,pending,cached):
@@ -32,7 +32,9 @@ def sources(folder, anchors, cached):
         for part in pieces:
             if part.disjoint(limit):
                 if len(sites.query(part,predicate='contains')):
-                    yield part
+                    # Tile batches can change the first vertex of a closed
+                    # ring, which changes the bends kept by simplify().
+                    joined.append(part.normalize())
                 continue
             edges.append(part)
             if len(sites.query(part,predicate='covers')):
@@ -40,6 +42,7 @@ def sources(folder, anchors, cached):
                 cut = part.intersection(limit)
                 pending.update(survey.radar_cells([cut.buffer(1e-6)]))
         pending -= tried
+    yield from sorted(joined,key=lambda lake:lake.bounds)
 
 
 def satellite_shore(observed, bounds, anchor, radar):

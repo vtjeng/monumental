@@ -46,9 +46,10 @@ class NamedLakes(unittest.TestCase):
             lake, = named_lakes.sources(folder,anchors,False)
             self.assertTrue(lake.equals(reservoir))
             self.assertEqual([c.args[1] for c in fetch.call_args_list],[{'e001n00'},{'e002n00'}])
-            # A label exactly on the seam still identifies one basin.
-            lake, = named_lakes.sources(folder,[Point(1,.5)],True)
-            self.assertTrue(lake.equals(reservoir))
+            # A label on the seam loads the first two tiles together.
+            # Simplification needs the same starting vertex either way.
+            together, = named_lakes.sources(folder,[Point(1,.5)],True)
+            self.assertTrue(lake.equals_exact(together,0))
 
     def test_stop_at_an_unavailable_edge_without_repeating_other_lakes(self):
         whole = box(.8,.4,1.1,.6)
