@@ -205,6 +205,29 @@ def check_search(page,volume):
         matches=page.evaluate('within.map(s=>s.num)')
         field.fill('Kyoto')
         assert page.evaluate('within.map(s=>s.num)')==matches
+        for query,view in [('京都','kyoto'),('奈良','nara'),('日光','nikko')]:
+            field.fill(query)
+            page.locator('#list .place').click()
+            page.wait_for_function('!motion')
+            assert page.evaluate('[view,markers.length>0]')==[view,True],query
+        for query,rank in [('Tō-ji',16),('Jo-an',37)]:
+            field.fill(query)
+            field.press('Enter')
+            assert page.evaluate('active.num')==rank,query
+            page.locator('#back').click()
+            page.wait_for_url('**/japan/')
+        for query in ('Lotus Hall','東大寺法華堂'):
+            field.fill(query)
+            if query=='Lotus Hall':
+                field.press('Enter')
+            else:
+                page.locator('.row:visible').click()
+            plate=page.locator('#complex[open] article:not([inert]) .plate img')
+            assert 'Lotus Hall' in plate.get_attribute('alt')
+            page.go_back()
+            assert page.locator('#monument').inner_text()=='Tōdai-ji'
+            page.go_back()
+            page.wait_for_url('**/japan/')
         field.fill('54')
         page.locator('#map').press('ArrowRight')
         page.wait_for_function('!motion')
@@ -608,11 +631,20 @@ def check_centred_site(p):
     pin=p.locator('.pin[data-rank="37"]')
     before=pin.bounding_box()
     assert before and pin.locator('canvas').count()==2
-    for reopen in (False,True):
-        if reopen:
+    for action in ('close','pin','escape','history','index','close'):
+        if p.locator('#entry').is_hidden():
             pin.click()
             assert p.locator('#monument').inner_text()=='Jo-an'
-        p.locator('#entry .close').click()
+        if action=='pin':
+            pin.click()
+        elif action=='escape':
+            p.keyboard.press('Escape')
+        elif action=='history':
+            p.go_back()
+        elif action=='index':
+            p.locator('#back').click()
+        else:
+            p.locator('#entry .close').click()
         p.wait_for_url('**/japan/')
         p.wait_for_selector('#map[data-painted]')
         assert pin.bounding_box()==before and pin.locator('canvas').count()==2
@@ -628,6 +660,18 @@ def check_centred_site(p):
     p.locator('#home').click()
     p.wait_for_selector('#map[data-painted]')
     assert p.evaluate('!focusSite')
+    # At Byōdō-in the oval can sit above its drawing to clear the bank.
+    # The tooltip must clear the entire pair.
+    p.locator('.row').nth(1).click()
+    p.locator('#centre').click()
+    p.wait_for_selector('#map[data-painted]')
+    pin=p.locator('.pin[data-rank="2"]')
+    pin.hover()
+    p.wait_for_selector('#tip.visible')
+    tip=p.locator('#tip').bounding_box()
+    assert tip['y']+tip['height']<=pin.bounding_box()['y']
+    p.locator('#back').click()
+    p.wait_for_url('**/japan/')
 
 def check_buildings(p):
     # Moving between buildings should leave the map and the reader in place.
@@ -646,6 +690,16 @@ def check_buildings(p):
     p.locator('.plan-key [aria-pressed=true]').press('ArrowRight')
     plate.wait_for()
     assert 'Great Buddha Hall' in plate.get_attribute('alt')
+    plate.click()
+    p.wait_for_selector('#print[open]')
+    p.go_back()
+    p.wait_for_selector('#print',state='hidden')
+    assert plate.is_visible()
+    p.go_forward()
+    p.wait_for_selector('#print[open]')
+    p.locator('#print .close').click()
+    p.wait_for_function('!history.state?.buildingPhoto')
+    assert plate.is_visible()
     p.go_back()
     p.wait_for_selector('#complex',state='hidden')
     assert p.evaluate(position)==before

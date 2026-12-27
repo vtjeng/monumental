@@ -35,7 +35,7 @@ search.addEventListener('keydown',e=>{
  if(e.key!=='Enter'||e.isComposing)return;
  // Selecting focuses the back button. Do not activate it with this same key.
  e.preventDefault();
- if(within.length){lastFocus=search;select(within[0],true)}
+ if(within.length)chooseSite(within[0],search,true);
  else list.querySelector('.place')?.click()
 });
 // Only a history traversal may restore the departed index. A reload or

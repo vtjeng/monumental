@@ -11,7 +11,7 @@ function buildingRow(site,i,list){
  node('span','',button).textContent=buildingName(site,i);
  return button
 }
-function showBuildings(){
+function showBuildings(query=''){
  if(!active)return;
  const site=active;
  const link=$('#entry .links a:last-child');
@@ -19,12 +19,18 @@ function showBuildings(){
  if(site.buildings.length<2)return;
  const box=node('section','buildings',$('#entry .notes'));
  node('h3','',box).textContent='Explore the buildings';
- site.buildings.forEach((_,i)=>{
+ const title=normal(query);
+ site.buildings.forEach(([name,jp],i)=>{
   const button=buildingRow(site,i,box);
   button.setAttribute('aria-haspopup','dialog');
   button.onclick=()=>{
    history.pushState({complex:site.slug,building:i},'');
    openGuide(site,i)
+  }
+  // An exact building search should land on its own photograph.
+  // A place, a rank or an ordinary visit still opens the whole site.
+  if(title&&[name,jp,buildingName(site,i),complexes[site.num][i].label].some(text=>normal(text)===title)){
+   button.click()
   }
  })
 }
@@ -34,16 +40,29 @@ function showBuildings(){
 guide.addEventListener('close',()=>{
  if(!guide.open&&history.state?.complex)history.back()
 });
+// A photograph opened inside a guide has its own Back step. Keep the
+// parent entry's hash so the general reader doesn't replace the page.
+const buildingViewer=$('#print');
+buildingViewer.addEventListener('beforetoggle',event=>{
+ if(event.newState==='open'&&guide.open&&!history.state?.buildingPhoto){
+  history.pushState({...history.state,buildingPhoto:true},'')
+ }
+});
+buildingViewer.addEventListener('close',()=>{
+ if(!buildingViewer.open&&history.state?.buildingPhoto)history.back()
+});
 function restoreGuide(){
- const {complex,building}=history.state||{};
+ const {complex,building,buildingPhoto}=history.state||{};
  if(!complex){
-  if(guide.open){$('#print').close();guide.close()}
+  if(guide.open){buildingViewer.close();guide.close()}
   return
  }
  const site=sites.find(s=>s.slug===complex);
- if(!site||!complexes[site.num]?.[building]||guide.open)return;
+ if(!site||!complexes[site.num]?.[building])return;
  if(active!==site)select(site);
- openGuide(site,building)
+ if(!guide.open)openGuide(site,building);
+ if(!buildingPhoto)buildingViewer.close();
+ else if(!buildingViewer.open)guide.querySelector('article:not([inert]) .plate').click()
 }
 window.addEventListener('popstate',restoreGuide);
 window.addEventListener('pageshow',restoreGuide);
@@ -60,7 +79,9 @@ function buildingPage(site,i){
  const ref=buildingPhotos[photo]||photographs[photo];
  const file=(buildingPhotos[photo]?'building-':'photo-')+photo+'.webp';
  renderPlate(box,{ref,width:ref.width,height:ref.height,caption:site.buildings[i][0],
-  small:'plates/small/'+file,src:'plates/'+file});
+  small:'plates/small/'+file,src:'plates/'+file},{onReady:()=>{
+   if(history.state?.buildingPhoto&&history.state.building===i&&!buildingViewer.open)restoreGuide()
+  }});
  node('p','',page).textContent=note;
  return page
 }

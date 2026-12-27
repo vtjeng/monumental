@@ -52,6 +52,7 @@ function passClearance(lines){
 }
 const clearRoads=passClearance(geography.roads);
 const clearPasses=passClearance([...geography.roads,...geography.rivers]);
+const clearLakes=passClearance(geography.lakes);
 function planLandscape(){
  const clearBanks=passClearance([...geography.shores,...geography.lakes]);
  const smallestProfile=.62;
@@ -141,22 +142,41 @@ function planNames(order,small){
   const preferred=s.num%3===0?-1:1;
   let choice;
   for(const side of [preferred,-preferred]){
-   const pair=k=>box(s.lon,s.lat,(bw*k+cw)/2+3,Math.max(bh*k,ch)/2+3,side*cw/2);
-   const b=pair(1),early=pair(f);
-   const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
-   let score=label;
-   const water=bank.get(s);
-   if(water&&water.u*side>.24&&water.d*close<bw+cw)score+=2*label;
-   for(let z=Math.max(label,district);z<maxScale;z*=1.2){
-    const lon=s.lon+side*(bw+cw)/(2*z*east);
-    if(clearPasses(lon,s.lat,cw/2,cw/2,ch/2,ch/2,z,z)>z)score+=label*(z<close ? .65 : .14)
+   function candidate(dy){
+    const pair=k=>{
+     const top=Math.min(-bh*k/2,dy-ch/2),bottom=Math.max(bh*k/2,dy+ch/2);
+     return box(s.lon,s.lat,(bw*k+cw)/2+3,(bottom-top)/2+3,side*cw/2,(top+bottom)/2)
+    };
+    const b=pair(1),early=pair(f);
+    const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
+    let score=dy?label*1.3:label;
+    const water=bank.get(s);
+    if(water&&water.u*side>.24&&water.d*close<bw+cw)score+=2*label;
+    // Broad channels are filled like lakes. Beside a bend, try hanging
+    // the oval higher or lower before sacrificing a district label.
+    // Chikubu's shoreline expands with the drawing itself.
+    let wet=false;
+    for(let z=Math.max(label,district);z<maxScale;z*=1.2){
+     const lon=s.lon+side*(bw+cw)/(2*z*east),lat=s.lat-dy/z;
+     if(!island&&clearLakes(lon,lat,cw/2,cw/2,ch/2,ch/2,z,z)>z){
+      score+=label;
+      wet=true
+     }
+     if(clearPasses(lon,lat,cw/2,cw/2,ch/2,ch/2,z,z)>z)score+=label*(z<close ? .65 : .14)
+    }
+    if(!choice||score<choice.score)choice={b,label,side,dy,score};
+    return wet
    }
-   if(!choice||score<choice.score)choice={b,label,side,score}
+   if(candidate(0)){
+    const shift=Math.round(ch*.38);
+    candidate(shift);
+    candidate(-shift)
+   }
   }
   // Measure the zoom where even the full drawing clears the road.
   // Below 1,000 px/degree the sheet is too small to show crossings.
   const roadClearance=clearRoads(s.lon,s.lat,art/2,art/2,height/2,height/2,1000,Infinity);
-  pins.push({s,size,art,bw,bh,cw,ch,start,roadClearance,label:choice.label,side:choice.side});
+  pins.push({s,size,art,bw,bh,cw,ch,start,roadClearance,label:choice.label,side:choice.side,dy:choice.dy});
   layout.reserve(building,start);
   layout.reserve(choice.b,choice.label)
  }

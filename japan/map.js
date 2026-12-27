@@ -359,7 +359,7 @@ function markSites(controls){
   if(ink<.01)continue;
   const opacity=ink*full,point=ink*(1-full);
   const el=s.button;
-  let offset=0;
+  let offset=0,dy=0;
   if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
   if(opacity){
    const {building,label}=stamp(s,size,art);
@@ -378,16 +378,21 @@ function markSites(controls){
    if(el.firstChild!==building.canvas)el.replaceChildren(building.canvas);
    if(point)points.push({s,x,y,point});
    const X=x+side*(bw*factor+cw)/2*growth;
-   const visible=caption*edgeInk(X,y,cw/2*growth,ch/2*growth,controls);
+   const Y=y+pin.dy*growth;
+   const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls);
    if(visible){
     offset=side*cw/2*growth;
-    stamps.push({outline:label.outline,x:X,y,scale:growth,opacity:opacity*visible,pad:rim});
+    dy=pin.dy;
+    stamps.push({outline:label.outline,x:X,y:Y,scale:growth,opacity:opacity*visible,pad:rim});
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
-   }else if(el.lastChild===label.canvas)label.canvas.remove()
+   }else if(el.lastChild===label.canvas)label.canvas.remove();
+   // Centre the button on the oval. Asymmetric margins hold the
+   // drawing at its surveyed position and keep both targets clickable.
+   building.canvas.style.marginBlock=Math.max(0,-2*dy)+'px '+Math.max(0,2*dy)+'px'
   }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
-  el.style.transform='translate('+(x+offset)+'px,'+y+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
+  el.style.transform='translate('+(x+offset)+'px,'+(y+dy*growth)+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
   el.style.opacity=opacity||point;
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})

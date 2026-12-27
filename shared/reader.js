@@ -12,9 +12,10 @@ function showTip(s,mouseTarget=null){
  hover=s;s.button.classList.add('hot');s.row.classList.add('hot');
  const t=s.town+' · '+faithMark(s.faith)+faiths[s.faith];
  tip.innerHTML='<strong>'+s.name+'</strong><em>'+t+'</em>';tip.classList.toggle('mouse-tip',!!mouseTarget);tip.hidden=false;
- const halfHeight=s.button.getBoundingClientRect().height/2;
- const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=m.Y-tip.offsetHeight-halfHeight-10;
- tip.style.left=x+'px';tip.style.top=(y<20?m.Y+halfHeight+12:y)+'px';
+ // A riverside inscription may sit above or below its anchor.
+ const pin=s.button.getBoundingClientRect(),top=frame.getBoundingClientRect().top;
+ const x=Math.max(20,Math.min(w-tip.offsetWidth-20,m.X-tip.offsetWidth/2)),y=pin.top-top-tip.offsetHeight-10;
+ tip.style.left=x+'px';tip.style.top=(y<20?pin.bottom-top+12:y)+'px';
  tip.classList.add('visible')
 }
 function hideTip(){
@@ -84,7 +85,7 @@ frame.addEventListener('pointerleave',()=>pointPin(null));
 function chooseSite(s,source,keyboard){
  if(active===s){back();return}
  if(!active)lastFocus=source;
- select(s,keyboard)
+ select(s,keyboard,source===s.button?'':search.value)
 }
 // Native buttons handle the visible disks and keyboard activation.
 frame.addEventListener('click',event=>{
@@ -145,6 +146,7 @@ function matchesQuery(query){
   return exact.every(term=>words.includes(term))&&terms.every(term=>compact.includes(term))
  }
 }
+let promoted=null;
 function applyFilter(){
  hideTip();
  const match=matchesQuery(search.value);
@@ -152,6 +154,21 @@ function applyFilter(){
   const show=(tradition==='all'||s.faith===tradition)&&match(s);
   s.row.parentElement.hidden=!show;return show;
  });
+ // Put an exact title ahead of loose matches such as the separate
+ // syllables of Tō-ji. Tab, Enter and paging follow the same order.
+ const q=normal(search.value);
+ const hit=q&&within.find(s=>normal(s.name)===q);
+ if(promoted){
+  const next=sites[sites.indexOf(promoted)+1];
+  list.insertBefore(promoted.row.parentElement,next?.row.parentElement??null);
+  promoted=null
+ }
+ if(hit&&hit!==within[0]){
+  within.splice(within.indexOf(hit),1);
+  within.unshift(hit);
+  list.prepend(hit.row.parentElement);
+  promoted=hit
+ }
  $('#count').textContent=within.length===sites.length?'1–'+sites.length:within.length+' of '+sites.length;
  list.querySelector('.empty')?.remove();
  if(!within.length){
@@ -228,7 +245,7 @@ function watchScroll(el){
 }
 watchScroll(list);
 new ResizeObserver(()=>{if(!index.hidden)placeholder()}).observe(search);
-function select(s,focus=false){
+function select(s,focus=false,query=''){
  if(frame.hasAttribute('data-ready'))stopMotion();
  hideTip();
  const opening=!active;
@@ -255,7 +272,7 @@ function select(s,focus=false){
  previous.disabled=pos===0;next.disabled=pos===within.length-1;
  $('.paging span').textContent=(pos+1)+' of '+within.length;
  index.hidden=true;entry.hidden=false;
- frame.dispatchEvent(new Event('monumentchange'));
+ frame.dispatchEvent(new CustomEvent('monumentchange',{detail:{query}}));
  watchScroll(pane);syncEdges(pane);
  if(focus&&opening)$('#back').focus({preventScroll:true});
  else if(wasReading)pane.focus({preventScroll:true});

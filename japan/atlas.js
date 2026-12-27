@@ -107,6 +107,9 @@ function tick(now){
  if(flight)draw()
 }
 function measure(){
+ // A rotation or change in browser chrome can arrive halfway through
+ // a trip. Reframe its destination instead of saving the halfway point.
+ if(flight)position(flight.to,flight.shortcut);
  w=frame.clientWidth;h=frame.clientHeight;
  const ratio=Math.min(2,devicePixelRatio);
  canvas.width=w*ratio;canvas.height=h*ratio;
@@ -160,26 +163,38 @@ function locate({lat,lon}){travel({lat,lon,scale:Math.max(camera.scale,Math.min(
 // Keep the departure point across multiple stops in the same reader.
 let departure=null;
 function centreOnSite(){
- departure??=saveCamera();
+ departure??={...saveCamera(),focusSite};
  focusSite=active;
  locate(active)
 }
 function findPlace(q){
+ for(const button of document.querySelectorAll('#views [data-view]')){
+  const name=button.textContent,shortcut=button.dataset.view;
+  if(shortcut!=='all'&&(q===name||q===normal(button.getAttribute('aria-label')))){
+   return {name:q===name?name:button.getAttribute('aria-label'),shortcut,...destination(shortcut)}
+  }
+ }
  const point=[...towns,...geography.posts].find(p=>normal(p[2])===q);
  if(point)return {lon:point[0],lat:point[1],name:point[2]}
 }
-function showPlace(place){focusSite=null;locate(place)}
+function showPlace(place){
+ if(place.shortcut)go(place.shortcut);
+ else{focusSite=null;locate(place)}
+}
 let focusSite=null;
 frame.addEventListener('monumentchange',event=>{
- // Closing with × keeps the whole view, including the centred drawing's
- // claim on space. Reopening that drawing must not replan it either.
- if(!event.detail?.keepView&&active!==focusSite)focusSite=null;
+ // Reopening and dismissing a pin leaves its priority intact until
+ // another site is chosen or Back actually returns to the departure.
+ if(active&&active!==focusSite)focusSite=null;
  if(!active&&departure){
   // Back retraces the trip. Closing with × leaves the destination open.
-  const {x,y,z,view:name}=departure;
+  const {x,y,z,view:name,focusSite:previous}=departure;
   departure=null;
-  if(!event.detail.keepView)travel(name?destination(name):{lon:x,lat:y,scale:z*base},name)
+  if(!event.detail.keepView){
+   focusSite=previous;
+   travel(name?destination(name):{lon:x,lat:y,scale:z*base},name)
+  }
  }
- showBuildings();
+ showBuildings(event.detail.query);
  if(frame.hasAttribute('data-ready'))draw()
 });

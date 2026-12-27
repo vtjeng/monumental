@@ -19,6 +19,15 @@ async()=>{
  if(!reduceMotion.matches&&target>origin.scale&&!intermediate)throw Error('Zoom jumped');
  position(origin,shortcut);
  paint();
+ // A resize during a long flight must not strand the reader halfway.
+ const castle=sites.find(s=>s.slug==='kochi-castle');
+ locate(castle);
+ await new Promise(requestAnimationFrame);
+ measure();
+ if(Math.hypot(camera.lon-castle.lon,camera.lat-castle.lat)>1e-8||castle.button.hidden)
+  throw Error('Lost destination on resize');
+ position(origin,shortcut);
+ paint();
  // Scroll back before the pending zoom has reached its target.
  if(!reduceMotion.matches&&origin.scale<maxScale/zoomStep){
   stepZoom(zoomStep,x,y);
@@ -72,6 +81,27 @@ async()=>{
   camera=origin
  }
  checkLand();
+ // The upper tip of Menuma's oval used to sit in the broad channel.
+ // Sample the actual rendered label on both sides of the district zoom.
+ function checkBank(){
+  const site=sites.find(s=>s.slug==='menuma-shodenzan'),pen=surface(w,h);
+  const rect=frame.getBoundingClientRect();
+  for(const scale of [2000,2500,2900,4000]){
+   camera={lon:site.lon,lat:site.lat,scale};
+   paint();
+   const [drawing,label]=site.button.children;
+   if(site.button.hidden||!label||+label.style.opacity<.9)throw Error('Lost Menuma cartouche');
+   const art=drawing.getBoundingClientRect(),oval=label.getBoundingClientRect();
+   if(Math.abs(art.y+art.height/2-rect.y-h/2)>.5)throw Error('Moved Menuma drawing');
+   const water=pathOf(lakes,1,true);
+   for(let i=1;i<20;i++){
+    if(pen.isPointInPath(water,oval.x+oval.width/2-rect.x,oval.y+oval.height*i/20-rect.y,'evenodd'))
+     throw Error('Water beneath Menuma cartouche at '+scale)
+   }
+  }
+  camera=origin
+ }
+ checkBank();
  // At district scale a hairline of the Kyoto road used to peek out
  // above the roof of Kiyomizu-dera. Sample the central strip between
  // the finial and the ridge. The full road should emerge farther out.
