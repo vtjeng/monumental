@@ -8,6 +8,7 @@ from shapely import LineString, Point, Polygon, STRtree, union_all
 from shapely.ops import substring
 
 import arterials
+import bridges
 import interchanges
 
 SERVICE = 'https://gisportal.binamarga.pu.go.id/arcgis/rest/services/'
@@ -157,8 +158,36 @@ def trace(lines, major, ramps, local):
             yield 3 if ramp or major[i] else 5,section,section.simplify(tolerance)
 
 
-def restore_bends(source, sketch, islands, water):
-    """Keep shortcuts from inventing a crossing or lengthening an existing one."""
+def align_crossings(folder, sections, islands, water):
+    # Batch just the spans where a shortcut displaced the crossing.
+    # Surveying all roads would include many thousands of dry bends.
+    spans = []
+    result = {}
+    pending = []
+
+    def defer(span):
+        spans.append(span)
+        return False
+
+    for key,(source,sketch) in sections.items():
+        before = len(spans)
+        result[key] = restore_bends(source,sketch,islands,water,defer)
+        if len(spans)>before:
+            pending.append(key)
+    if pending:
+        decks = bridges.survey(folder,spans)['roads']
+
+        def confirmed(span):
+            match = bridges.match(span,decks)
+            return match is not None and match[1].buffer(.00017).covers(span)
+
+        for key in pending:
+            result[key] = restore_bends(*sections[key],islands,water,confirmed)
+    return result
+
+
+def restore_bends(source, sketch, islands, water, confirm=None):
+    """Keep shortcuts from inventing, lengthening or displacing crossings."""
     def crosses(line):
         return len(water.query(line,predicate='crosses')) or len(islands.query(line,predicate='crosses'))
 
@@ -168,10 +197,10 @@ def restore_bends(source, sketch, islands, water):
     def over_water(line):
         parts = islands.geometries[islands.query(line,predicate='intersects')]
         ground = parts[0] if len(parts)==1 else union_all(parts)
-        inland = line.intersection(ground)
-        for j in water.query(inland,predicate='intersects'):
-            inland = inland.difference(water.geometries[j])
-        return line.length-inland.length
+        wet = line.difference(ground)
+        for j in water.query(line,predicate='intersects'):
+            wet = wet.union(line.intersection(water.geometries[j]))
+        return wet
 
     if not crosses(sketch):
         return sketch
@@ -191,11 +220,15 @@ def restore_bends(source, sketch, islands, water):
                 result.extend(bend.coords[:-1])
                 start = end
                 continue
-            # Keep actual bridges. Only undo a shortcut if it adds
-            # appreciably more water than the surveyed route (at least
-            # the 55 m allowance used when fitting the shore).
-            wet = over_water(chord)
-            if wet>.0005 and over_water(section)<min(wet-.0005,.8*wet):
+            # A shortcut can slide a bridge along a river even if it
+            # crosses the same width of water. Retain the survey when
+            # the crossing moves by over one pixel at the closest view.
+            wet = over_water(chord).length
+            actual = over_water(section)
+            displaced = (confirm and wet>.0005 and actual.geom_type=='LineString'
+                         and .0005<actual.length<=wet+.0005
+                         and not chord.buffer(.00017).covers(actual) and confirm(actual))
+            if wet>.0005 and (actual.length<min(wet-.0005,.8*wet) or displaced):
                 result.extend(section.coords[:-1])
                 start = end
                 continue

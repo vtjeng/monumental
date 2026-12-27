@@ -366,6 +366,22 @@ class CoastalSections(unittest.TestCase):
             self.assertEqual(roads.restore_bends(inland,sketch,land,water),inland)
             self.assertEqual(roads.restore_bends(bridge,sketch,land,water),sketch)
 
+    def test_bridge_cannot_slide_along_a_river_when_the_road_is_simplified(self):
+        # Both versions cross the same width of water. Only the survey
+        # follows the bridge, about 45 metres east of the shortcut.
+        bridge = LineString([(.5,.48),(.5004,.499),(.5004,.501),(.5,.52)])
+        sketch = LineString([bridge.coords[0],bridge.coords[-1]])
+        channel = box(.48,.4993,.52,.5007)
+        for land,water in [(STRtree([self.base.difference(channel)]),STRtree([])),
+                           (STRtree([self.base]),STRtree([channel]))]:
+            def draw(decks):
+                with patch('bridges.survey',return_value={'roads':STRtree(decks)}):
+                    return roads.align_crossings(None,{0:(bridge,sketch)},land,water)[0]
+            deck = bridge.intersection(channel)
+            self.assertLess(draw([deck]).intersection(channel).hausdorff_distance(deck),.0001)
+            self.assertEqual(draw([]),sketch)
+            self.assertEqual(draw([sketch.intersection(channel)]),sketch)
+
     def test_restore_the_approach_with_a_real_crossing(self):
         # The shortcut crosses much more of the inlet than the surveyed
         # road, which turns inland before crossing the narrow end.
