@@ -28,6 +28,29 @@ for(const line of [...shores,...lakes,...rivers,...roads]){
  bounds.set(line,[l,t,r,b])
 }
 function inside(x,y,pad=0){return x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad}
+// At street scale the far side of Honshu can be a million pixels away.
+// Clip closed rings to a small apron before filling or stroking them.
+// Keep the intersections with each edge so an island surrounding the
+// entire viewport still fills it, without introducing a visible outline.
+const apron=24;
+function clipRing(ring){
+ for(const [axis,edge,sign] of [[0,-apron,1],[0,w+apron,-1],[1,-apron,1],[1,h+apron,-1]]){
+  if(!ring.length)break;
+  const next=[];
+  let a=ring[ring.length-1],u=(a[axis]-edge)*sign;
+  for(const b of ring){
+   const v=(b[axis]-edge)*sign;
+   if((u<0)!==(v<0)){
+    const t=u/(u-v);
+    next.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])])
+   }
+   if(v>=0)next.push(b);
+   a=b;u=v
+  }
+  ring=next
+ }
+ return ring
+}
 function pathOf(lines,minSize,closed=false,river=lines===rivers){
  const path=new Path2D(),k=camera.scale;
  const dashed=river&&k>1100;
@@ -38,10 +61,18 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
   if(Math.max(t-b,r-l)*k<minSize)continue;
   const [left,top]=project(l,t),[right,bottom]=project(r,b);
   if(right<-15||left>w+15||bottom<-15||top>h+15)continue;
+  // Finish the irregular shoreline before clipping. Panning must
+  // preserve the same pen strokes along the edge of the screen.
+  const ring=closed&&(left<-apron||top<-apron||right>w+apron||bottom>h+apron)?[]:null;
+  function add(x,y,first=false){
+   if(ring)ring.push([x,y]);
+   else if(first)path.moveTo(x,y);
+   else path.lineTo(x,y)
+  }
   let u,v;
   for(let i=0;i<line.length;i+=2){
    const [x,y]=project(line[i],line[i+1]);
-   if(!i){path.moveTo(x,y);u=x;v=y;continue}
+   if(!i){add(x,y,true);u=x;v=y;continue}
    // Collapse subpixel detail and runs wholly beyond one edge. Keep
    // the first and last points so a closed shoreline still winds around
    // the viewport. Preserve the dash origin of larger waterways.
@@ -61,13 +92,19 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
      const weight=1.26*smooth((length-4)/4);
      const m=(a+x)/2+(rand()-.5)*weight,n=(b+y)/2+(rand()-.5)*weight;
      drift(a,b,m,n,length/2,id*2);
-     path.lineTo(m,n);
+     add(m,n);
      drift(m,n,x,y,length/2,id*2+1)
     }
     drift(u,v,x,y,length,1)
    }
-   path.lineTo(x,y);
+   add(x,y);
    u=x;v=y
+  }
+  if(ring){
+   const points=clipRing(ring);
+   if(!points.length)continue;
+   path.moveTo(...points[0]);
+   for(let i=1;i<points.length;i++)path.lineTo(...points[i])
   }
   if(closed)path.closePath()
  }
@@ -79,12 +116,12 @@ function stroke(path,colour,width,pen=c){
 function riverWidth(k){return Math.min(11,Math.sqrt(k/320)+.3)}
 function roadWidth(k){return Math.max(.68,Math.min(6,Math.sqrt(k/285)))}
 function drawRidges(k,pen){
- const growth=reliefScale(k);
- for(const {lon,lat,size,height,seed,start,clearance} of ridges()){
-  const alpha=reveal(k/growth,start,.32);
-  if(!alpha)continue;
+ for(const ridge of ridges()){
+  const {lon,lat,size,height,seed,clearance}=ridge;
   const [x,y]=project(lon,lat);
   if(!inside(x,y,100))continue;
+  const alpha=ridgeInk(k,ridge);
+  if(!alpha)continue;
   pen.globalAlpha=.88*alpha;
   hill(x,y,size,height,seed,ridgeScale(k,clearance),pen)
  }
@@ -210,12 +247,14 @@ function edgeInk(x,y,rx,ry,controls){
  return smooth(gap/12)
 }
 let plan;
-function markSites(controls){
+function planSheet(){
  const small=w<540||h<430;
  if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite){
   const order=focusSite?[focusSite,...within.filter(s=>s!==focusSite)]:within;
   plan={within,focus:focusSite,small,...planNames(order,small)}
  }
+}
+function markSites(controls){
  markers=[];
  const shown=new Set(),points=[];
  const scale=camera.scale;
@@ -267,8 +306,8 @@ function markSites(controls){
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
  c.save();c.globalCompositeOperation='multiply';
- for(const {lon,lat,name,size,start,major} of plan.names){
-  const [x,y]=project(lon,lat);
+ for(const {lon,lat,name,size,start,major,dx} of plan.names){
+  const [anchor,y]=project(lon,lat),x=anchor+dx*growth;
   if(!inside(x,y))continue;
   const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,controls);
   if(!alpha)continue;
@@ -292,7 +331,7 @@ function paint(){
   const box=ctrl.getBoundingClientRect();
   used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
  }
- landscape();markSites(used);
+ planSheet();landscape();markSites(used);
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }

@@ -48,6 +48,57 @@ async()=>{
  }
  camera=origin;
  paint();
+ // The 680× and 705× phone views of Kyoto are inland. Check both
+ // the fill and its bounds. A large path can rasterise correctly
+ // here but overflow on a mobile GPU. Use Wakayama as a coastal control.
+ function checkLand(){
+  const temple=sites[0],land=surface(w,h);
+  for(const scale of [11100,11500,maxScale]){
+   camera={lon:temple.lon,lat:temple.lat,scale};
+   const path=pathOf(shores,1,true);
+   land.clearRect(0,0,w,h);
+   land.fill(path,'evenodd');
+   const pixels=land.getImageData(0,0,w,h).data;
+   for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)throw Error('Sea in Kyoto at '+scale);
+   // All land this far inland must fit inside the clipping margin.
+   for(const [x,y] of [[-50,0],[w+50,0],[0,-50],[0,h+50]]){
+    if(land.isPointInPath(path,x,y,'evenodd'))throw Error('Unbounded coast at '+scale)
+   }
+  }
+  camera={lon:135.08,lat:34.28,scale:1600};
+  const coast=pathOf(shores,1,true);
+  if(land.isPointInPath(coast,...project(135.04,34.28),'evenodd')||
+    !land.isPointInPath(coast,...project(135.12,34.28),'evenodd'))throw Error('Lost coast');
+  camera=origin
+ }
+ checkLand();
+ // Compare the actual ridge ink with the entire building and its
+ // cartouche before the landscape under either stamp has been erased.
+ function checkRidges(){
+  const mask=surface(w,h),temple=sites[0];
+  let hills=false;
+  for(const scale of [5500,8500,11100,11500,12500,16000,25000]){
+   camera={lon:temple.lon,lat:temple.lat,scale};
+   paint();
+   mask.clearRect(0,0,w,h);
+   mask.save();drawRidges(scale,mask);mask.restore();
+   const pixels=mask.getImageData(0,0,w,h).data;
+   const frameBox=frame.getBoundingClientRect();
+   hills ||= pixels.some(value=>value);
+   for(const {s} of markers){
+    const r=s.button.getBoundingClientRect();
+    const left=Math.max(0,Math.floor(r.left-frameBox.left)-3);
+    const top=Math.max(0,Math.floor(r.top-frameBox.top)-3);
+    const right=Math.min(w,r.right-frameBox.left+3),bottom=Math.min(h,r.bottom-frameBox.top+3);
+    for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+     if(pixels[(y*w+x)*4+3])throw Error('Ridge touching '+s.name+' at '+scale)
+    }
+   }
+  }
+  if(!hills)throw Error('Missing Kyoto relief');
+  camera=origin
+ }
+ checkRidges();
  // Compare the finished brush marks against both edges of the inked
  // routes. A gap of two CSS pixels keeps even the pine tips clear.
  function checkPasses(){
@@ -209,10 +260,9 @@ async()=>{
    mark.symbol(id,'building',alpha,0,0,pin.bw*scale,full);
    mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*growth,pin.ch*growth)
   }
-  const g=reliefScale(k);
   for(const [i,r] of hills.entries()){
    const size=ridgeScale(k,r.clearance);
-   mark('hill '+i,reveal(k/g,r.start,.32),0,0,r.size*size,r.height*size)
+   mark('hill '+i,ridgeInk(k,r),0,0,r.size*size,r.height*size)
   }
  });
  if(!sweep.blendSamples)throw Error('No changes of form during zoom');

@@ -63,14 +63,20 @@ function planLandscape(){
   const first=local?620:Math.max(32,220000/value);
   // Include the pine tips, the rear peak and room for the widest pen.
   const margin=14/smallestProfile;
-  const half=Math.max(.525*size,.18*size+27)+margin;
+  const reach=Math.max(.525*size,.18*size+27);
+  const half=reach+margin;
   const clearance=clearPasses(lon,lat,half,half,.26*height+margin,1.26*height+margin,
    first,maxScale/smallestProfile);
   if(!Number.isFinite(clearance))return;
   const start=mountains.clearFrom(spot,Math.max(first,smallestProfile*clearance));
   if(start>=maxScale)return;
   mountains.reserve(spot,start);
-  relief.push({lon,lat,seed,size,height,start,clearance})
+  // The skyline extends farther above the foot than below it.
+  const extent=box(lon,lat,reach+5,.76*height+5,0,-.5*height);
+  relief.push({lon,lat,seed,size,height,start,clearance,extent});
+  // Villages use unscaled camera coordinates. Protect the ridge from
+  // the earliest scale at which both drawings might be visible.
+  houses.reserve(extent,Math.max(550,start*reliefScale(550)))
  }
  for(const [lon,lat,value] of geography.peaks)profile(lon,lat,value,false);
  for(const [lon,lat,value] of geography.ridges)profile(lon,lat,value,true);
@@ -78,7 +84,7 @@ function planLandscape(){
  // apart at the first scale where both villages can be seen.
  const copies=Array.from({length:villageCount},()=>reservations(.2,maxScale));
  for(const [lon,lat] of geography.villages){
-  const place=box(lon,lat,27,15);
+  const place=box(lon,lat,27,19);
   // The widest village spans 48 pixels at full scale. Keep room
   // for the wash and the wandering edge of the road or river.
   const clear=clearPasses(lon,lat,40,40,19,19,550);
@@ -149,11 +155,24 @@ function planNames(order,small){
   if(start<pin.start)layout.reserve(dot,start,pin.start)
  }
  function nameAt(lon,lat,name,size,major){
-  const b=box(lon,lat,size*.67,name.length*size*.5+4);
-  const start=layout.clearFrom(b,major?18:320);
+  let b=box(lon,lat,size*.67,name.length*size*.5+4);
+  let start=layout.clearFrom(b,major?18:320);
   if(start>=maxScale)return;
+  // A post can sit on a bridge or a junction. Choose an adjacent
+  // column once, keeping it on the same side throughout the zoom.
+  if(!major&&clearPasses(lon,lat,b.rx+6,b.rx+6,b.ry+6,b.ry+6,start,start)>start){
+   for(const dx of [2*size,-2*size]){
+    const column=box(lon,lat,b.rx,b.ry,dx);
+    const at=layout.clearFrom(column,start);
+    if(at>start*1.2)continue;
+    const x=lon+dx/(at*east);
+    if(clearPasses(x,lat,b.rx+6,b.rx+6,b.ry+6,b.ry+6,at,at)===at){
+     b=column;start=at;break
+    }
+   }
+  }
   layout.reserve(b,start);
-  names.push({lon,lat,name,size,start,major})
+  names.push({lon,lat,name,size,start,major,dx:b.dx})
  }
  for(const [lon,lat,name] of towns)nameAt(lon,lat,name,small?19:26,true);
  for(const [lon,lat,name] of geography.posts){
@@ -165,7 +184,7 @@ function planNames(order,small){
   const hull=box(lon,lat,width/2,width/3);
   return {lon,lat,drawing,width,start:layout.clearFrom(hull,5)}
  });
- return {pins,names,boats}
+ return {pins,names,boats,clearFrom:layout.clearFrom}
 }
 
 // Keep the dot through the handover. Its own arrival can still be
@@ -189,6 +208,16 @@ function nameScale(scale){
  if(ratio<=1)return .62+.38*Math.sqrt(ratio);
  const limit=Math.max(1,Math.min(1.55,(h-140)/160));
  return Math.min(limit,1+.26*Math.log(ratio))
+}
+// Keep a whole ridge off the sheet until its crest and trees are clear
+// of the inscriptions, even ones that will appear later in the zoom.
+function ridgeInk(k,{start,extent}){
+ const alpha=reveal(k/reliefScale(k),start,.32);
+ if(!alpha)return 0;
+ // A ridge is never scaled larger than the names. Half the starting
+ // scale precedes its first possible appearance in name coordinates.
+ const clear=plan.clearFrom(extent,start/2);
+ return alpha*reveal(k/nameScale(k),clear,.32)
 }
 function reliefScale(scale){return Math.min(1,.44+.56*Math.sqrt(scale/3200))}
 
