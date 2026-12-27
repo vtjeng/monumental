@@ -342,6 +342,7 @@ function edgeInk(x,y,rx,ry,controls){
 let plan;
 function planSheet(){
  const small=w<540||h<430;
+ if(focusSite&&!within.includes(focusSite))focusSite=null;
  if(!plan||plan.within!==within||plan.small!==small||plan.focus!==focusSite){
   const order=focusSite?[focusSite,...within.filter(s=>s!==focusSite)]:within;
   plan={within,focus:focusSite,small,...planNames(order,small)}

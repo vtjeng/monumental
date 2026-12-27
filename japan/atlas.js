@@ -42,6 +42,7 @@ function position(next,shortcut=''){
 // to travel between the two views without racing across the ground.
 function travel(next,shortcut='',step=false){
  hideTip();
+ if(shortcut)focusSite=null;
  const to=bounded(next),from=camera;
  const distance=Math.hypot((from.lon-to.lon)*east,from.lat-to.lat);
  const delta=Math.log(to.scale/from.scale);
@@ -167,10 +168,12 @@ function findPlace(q){
  const point=[...towns,...geography.posts].find(p=>normal(p[2])===q);
  if(point)return {lon:point[0],lat:point[1],name:point[2]}
 }
-function showPlace(place){locate(place)}
+function showPlace(place){focusSite=null;locate(place)}
 let focusSite=null;
 frame.addEventListener('monumentchange',event=>{
- focusSite=null;
+ // Closing with × keeps the whole view, including the centred drawing's
+ // claim on space. Reopening that drawing must not replan it either.
+ if(!event.detail?.keepView&&active!==focusSite)focusSite=null;
  if(!active&&departure){
   // Back retraces the trip. Closing with × leaves the destination open.
   const {x,y,z,view:name}=departure;

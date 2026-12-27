@@ -590,6 +590,35 @@ def visible_ranks(page):
         return +pin.dataset.rank
     })"""))
 
+def check_centred_site(p):
+    # Inuyama Castle normally takes the space needed by Jo-an at this scale.
+    p.locator('.row').nth(36).press('Enter')
+    p.locator('#centre').click()
+    p.wait_for_selector('#map[data-painted]')
+    pin=p.locator('.pin[data-rank="37"]')
+    before=pin.bounding_box()
+    assert before and pin.locator('canvas').count()==2
+    for reopen in (False,True):
+        if reopen:
+            pin.click()
+            assert p.locator('#monument').inner_text()=='Jo-an'
+        p.locator('#entry .close').click()
+        p.wait_for_url('**/japan/')
+        p.wait_for_selector('#map[data-painted]')
+        assert pin.bounding_box()==before and pin.locator('canvas').count()==2
+    p.locator('.filters [data-f="shrine"]').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert pin.is_hidden()
+    p.locator('.filters [data-f="all"]').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert p.evaluate('!focusSite')
+    p.locator('.row').nth(36).press('Enter')
+    p.locator('#centre').click()
+    p.locator('#entry .close').click()
+    p.locator('#home').click()
+    p.wait_for_selector('#map[data-painted]')
+    assert p.evaluate('!focusSite')
+
 def check_buildings(p):
     # Moving between buildings should leave the map and the reader in place.
     p.locator('.row').nth(3).press('Enter')
@@ -664,6 +693,7 @@ def check(browser,url):
                 ranks.add(rank)
             p.locator('#back').click()
             p.wait_for_selector('#index')
+            check_centred_site(p)
             check_buildings(p)
         assert ranks==expected,(volume,'unreachable or unexpected ranks',ranks^expected)
         p.locator('.contents').click()
