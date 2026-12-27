@@ -53,8 +53,8 @@ function passClearance(lines){
 const clearRoads=passClearance(geography.roads);
 const clearPasses=passClearance([...geography.roads,...geography.rivers]);
 const clearLakes=passClearance(geography.lakes);
+const clearBanks=passClearance([...geography.shores,...geography.lakes]);
 function planLandscape(){
- const clearBanks=passClearance([...geography.shores,...geography.lakes]);
  const smallestProfile=.62;
  const mountains=reservations(.08,maxScale),houses=reservations(.07,maxScale);
  const relief=[],settlements=[];
@@ -113,6 +113,57 @@ function planLandscape(){
 // At first the drawing occupies half its normal size. Keep its growth
 // below the rate of zoom so it never swells relative to the paper.
 function buildingSize(ratio){return Math.min(1,.5*ratio**.75)}
+
+function postOffsets(size,ry){
+ const x=size*2,y=ry+size;
+ return [[x,0],[-x,0],[0,-y],[0,y],[-x,-y],[x,y],[x,-y],[-x,y]]
+}
+
+// Keep the name and its post on the same bank. A column clear at
+// first sight can still cross an inlet as it approaches the post.
+// Only move it if every other name can keep its original zoom range.
+function fitPostByWater(layout,b,label){
+ const {lon,lat,rx,ry,start}=b;
+ // Keep at least a pixel around the post. The rectangle spanning it
+ // and the column covers every intermediate position during zoom.
+ function clearance(dx,dy,rx,ry){
+  return clearBanks(lon,lat,Math.max(1,rx-dx),Math.max(1,rx+dx),
+                    Math.max(1,ry+dy),Math.max(1,ry-dy),start)
+ }
+ const original=clearance(b.dx,b.dy,rx,ry);
+ if(original===start)return;
+ // Sample from halfway through the fade. Check roads and rivers
+ // separately at the first two steps when the name is still new.
+ function crossings(dx,dy){
+  let count=0,early=0;
+  const end=maxScale/nameScale(maxScale);
+  for(let z=start*1.09;z<=end;z*=1.2){
+   const x=lon+dx/(z*east),y=lat-dy/z;
+   if(clearPasses(x,y,rx,rx,ry,ry,z,z)>z){
+    count++;
+    if(z<start*1.5)early++
+   }
+  }
+  return {count,early}
+ }
+ const {size}=label;
+ const offsets=[[size,0],[-size,0],...postOffsets(size,ry)];
+ const choices=offsets.map(([dx,dy])=>({dx,dy,score:clearance(dx,dy,rx,ry)}));
+ let limit;
+ for(const {dx,dy,score} of choices.sort((a,b)=>a.score-b.score)){
+  if(score>=original)break;
+  const next=box(lon,lat,rx,ry,dx,dy);
+  if(!layout.relocate(b,next,()=>{
+   // Even on a narrow spit the centre must stay on the post’s side.
+   if(clearance(dx,dy,0,0)>start)return false;
+   limit??=crossings(b.dx,b.dy);
+   const hits=crossings(dx,dy);
+   return hits.count<=limit.count&&hits.early<=limit.early
+  }))continue;
+  label.dx=dx;label.dy=dy;
+  break
+ }
+}
 
 function planNames(order,small){
  const layout=reservations(1,maxScale),names=[],pins=[];
@@ -187,6 +238,7 @@ function planNames(order,small){
   pin.dot=start;
   if(start<pin.start)layout.reserve(dot,start,pin.start)
  }
+ const columns=[];
  function nameAt(lon,lat,name,size,major){
   let b=box(lon,lat,size*.67,name.length*size*.5+4);
   let start=layout.clearFrom(b,major?18:320);
@@ -194,10 +246,8 @@ function planNames(order,small){
   // A post can sit on a bridge or a junction. Choose an adjacent
   // column once, keeping it on the same side throughout the zoom.
   if(!major&&clearPasses(lon,lat,b.rx+6,b.rx+6,b.ry+6,b.ry+6,start,start)>start){
-   const xStep=2*size,yStep=b.ry+size;
    let best=Infinity;
-   for(const [dx,dy] of [[xStep,0],[-xStep,0],[0,-yStep],[0,yStep],
-     [-xStep,-yStep],[xStep,yStep],[xStep,-yStep],[-xStep,yStep]]){
+   for(const [dx,dy] of postOffsets(size,b.ry)){
     const column=box(lon,lat,b.rx,b.ry,dx,dy);
     let at=layout.clearFrom(column,start);
     // For a post on a junction, wait for a clear patch on the side
@@ -213,12 +263,15 @@ function planNames(order,small){
    if(best<Infinity)start=best
   }
   layout.reserve(b,start);
-  names.push({lon,lat,name,size,start,major,dx:b.dx,dy:b.dy})
+  const label={lon,lat,name,size,start,major,dx:b.dx,dy:b.dy};
+  names.push(label);
+  if(!major)columns.push([b,label])
  }
  for(const [lon,lat,name] of towns)nameAt(lon,lat,name,small?19:26,true);
  for(const [lon,lat,name] of geography.posts){
   if(name!=='京都'&&!towns.some(t=>t[2]===name))nameAt(lon,lat,name,16,false)
  }
+ for(const [b,label] of columns)fitPostByWater(layout,b,label);
  // Fit the boats around the inscriptions, including ones just out of view.
  const width=small?48:84;
  const boats=[[133,40.8],[146.5,36.8],[141.7,31.2],[132,27.7]].map(([lon,lat],drawing)=>{
