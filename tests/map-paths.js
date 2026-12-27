@@ -45,9 +45,10 @@ function index(lines,tolerance,polygons=true){
 function outlines(paths){
  const rings=[];
  for(const piece of paths){
-  const ring=rings.at(-1);
-  if(ring&&ring.points.at(-2)===piece[0]&&ring.points.at(-1)===piece[1])
-   ring.points.push(...piece.slice(2));
+  const last=rings.at(-1)?.points;
+  const open=last&&(last.at(-2)!==last[0]||last.at(-1)!==last[1]);
+  if(open&&last.at(-2)===piece[0]&&last.at(-1)===piece[1])
+   last.push(...piece.slice(2));
   else rings.push({points:[...piece]})
  }
  return rings

@@ -5,6 +5,11 @@ const {drawing,outlines}=require('./map-paths.js');
 
 const {defect}=require('../tools/outline-check.js');
 
+// Two islands touch at their starting point. Only the first is split
+// into drawing chunks. Completing that ring must end the first island.
+const touching=outlines([[0,0, 2,0, 2,2], [2,2, 0,0], [0,0, -2,0, -2,-2, 0,0]]);
+assert.deepEqual(touching.map(o=>o.points),[[0,0, 2,0, 2,2, 0,0],[0,0, -2,0, -2,-2, 0,0]]);
+
 assert.equal(defect([0,0, 4,4, 0,4, 4,0, 0,0]).reason,'crosses itself');
 assert.equal(defect([0,0, 0,0]).reason,'encloses no area');
 assert.equal(defect([0,0, 4,0, 3,1, 4,0, 4,4, 0,0]).reason,'retraces an edge');
