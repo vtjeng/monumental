@@ -29,7 +29,11 @@ function inkStamp(item){
  stamps.set(word,{color,stamp});
  return stamp
 }
-let borders,banks,channels;
+let borders,banks,network;
+function chartNetwork(){
+ const roads=Object.entries(roadStarts).flatMap(([pen,start])=>paths[pen].map(({points})=>({points,start})));
+ return borderIndex([...paths[2],...paths[4],...roads])
+}
 function chartBorders(){
  return borderIndex([...paths[0],...paths[1]].map(line=>({points:line.samples,stride:3,start:line.start})))
 }
@@ -50,7 +54,7 @@ function coversFineSign(box){
  return fineSigns.clearFrom(box,nameFade.lastStart)>nameFade.lastStart
 }
 // The planner visits names in batches. Before switching sides for a
-// river, leave space for one similar name near the proposed position
+// road or river, leave space for one similar name near the proposed position
 // when the last villages appear. Include anchors still waiting to print.
 let neighbours;
 function crowded(b,word){
@@ -103,7 +107,7 @@ function planNames(p){
  // through a word. On small islands keep a readable fallback when
  // waiting for a completely clear position would lose the name.
  function place(word,boxes,at,color,{end=chartLimit,site=null,dot=0,village=false,feature=null,region=false}={}){
-  let score=Infinity,waterEnd=Infinity,crossesRiver=false,start,choice;
+  let score=Infinity,waterEnd=Infinity,crossesLine=false,start,choice;
   for(const b of boxes){
    const s=clearFrom(b,at,score,end);
    if(s>score||s>=end)continue;
@@ -138,15 +142,14 @@ function planNames(p){
     if(village&&coversFineSign(b))cost=Math.max(cost,s*shortWait)
    }
    if(cost>score||cost===score&&wetUntil>waterEnd)continue;
-   // A single river stroke matters only when it crosses the letters.
+   // A road or river matters here only if it crosses the letters.
    // Break a tie if the alternative stays clear throughout the zoom.
    const tied=cost===score&&wetUntil===waterEnd;
-   if(tied&&!crossesRiver)continue;
-   const crosses=dot&&!b.leader&&borderContacts(b,word,show,end,
-    channels??=borderIndex([...paths[2],...paths[4]]),0).length>0;
+   if(tied&&!crossesLine)continue;
+   const crosses=dot&&!b.leader&&borderContacts(b,word,show,end,network??=chartNetwork(),0).length>0;
    if(tied&&(crosses||b.leader||crowded(b,word)))continue;
-   choice=b;start=show;score=cost;waterEnd=wetUntil;crossesRiver=crosses;
-   if(cost===at&&!wetUntil&&!crossesRiver)break
+   choice=b;start=show;score=cost;waterEnd=wetUntil;crossesLine=crosses;
+   if(cost===at&&!wetUntil&&!crossesLine)break
   }
   if(!choice||start>=end||region&&start>base&&start*1.4>=end)return;
   if(dot)reserve(block(choice.x,-choice.y,0,0,dot+1,dot+1),start);

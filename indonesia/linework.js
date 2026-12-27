@@ -112,8 +112,8 @@ function* readLines(data,group,shores){
    if(group<2)for(const i of shoreDetail[group][line.index]||[])
     line.samples[3*i+2]=-Math.abs(line.samples[3*i+2]);
    // Share the surveyed vertices with the label planner. It can
-   // index the river without building every curve on the sheet.
-   if(group===2||group===4)line.points=coords.subarray(start*2,stop*2);
+   // index roads and rivers without building every curve on the sheet.
+   if(group>=2&&group<=5)line.points=coords.subarray(start*2,stop*2);
    if(group===6){
     // Let the label planner inspect the banks without tracing every
     // inland curve or allocating a second set of coordinates.

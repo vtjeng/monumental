@@ -16,8 +16,8 @@ const src=[read('monuments'),read('coasts'),read('river-links'),read('river-bank
            paper.slice(paper.indexOf('const shorePen=')),read('linework'),
            fs.readFileSync('shared/zoom.js','utf8')].join('\n');
 const paint=chart.slice(chart.indexOf('function paintLand('),chart.indexOf('function paintWater('));
-const {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
-  '\nreturn {chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
+const {roadStarts,chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter}=new Function('Path2D',src+
+  '\nreturn {roadStarts,chartLimit,paths,sites,bend,atScale,strokeLayers,shorePen,linePens,painter:(c,paths)=>{'+paint+'return paintLand}}')(Path);
 const coast=paths[1];
 // Choosing a label position should not trace inland pen paths.
 // Request the simplified road first, then zoom in and back out.
@@ -239,7 +239,7 @@ assert.deepEqual(shores(offset,label,10,60),{first:11,last:38});
 // bank that will only be drawn after the word has cleared it.
 const planLabel=new Function('paths','word','chartLimit','local','feature','fine','otherTowns',zoom+
  '\n'+lettering.slice(0,lettering.indexOf('// Small pen signs'))+`
- const chartBase=60;
+ const chartBase=60,roadStarts=${JSON.stringify(roadStarts)};
  const towns=feature?[]:[['Town',0,0]],cities=local?[]:towns,detailTowns=local?towns.concat(otherTowns||[]):[];
  const labels=[],coastalNames=[],peaks=[],riverNames=[];
  const lettering=()=>word,note=()=>null;
@@ -271,6 +271,18 @@ for(const pen of [2,4]){
  const loop=[-.01,-.01,.01,-.01,.01,.01,-.01,.01,-.01,-.01];
  assert.equal(byRiver(100,loop).start,late.start)
 }
+
+// Each road pen has its own threshold. The word clears a road at
+// scale 260 on this drawing, between the two reveal scales.
+function byRoad(pen,y){
+ const paths=[[],[],[],[],[],[],[]];
+ paths[pen].push({points:[-.1,y,.1,y]});
+ return planLabel(paths,label,chartLimit,true)
+}
+const highway=byRoad(3,-.05),lane=byRoad(5,-.05);
+assert(highway.dy>0&&lane.dy<0,'road timing did not match the visible pen');
+assert(byRoad(5,-.01).dy>0,'label ignored a later local road');
+assert.equal(highway.start,lane.start,'village waited for a road to clear');
 
 // Keep the ordinary order in a crowded neighbourhood. Before moving
 // the word to the south, leave room for a later village at close range.
