@@ -21,6 +21,20 @@ function fixture(){
    return {items:composeNames(),landmarks,markers,pinBase,unit:base/plateScale,relativeToPlate,maxT,
     channels:new Map(waterways.map(([name,branches])=>[name,branches.map(channelPoints)]))};
   }
+  function checkFrontier(assert){
+   // A segment drawn only on the national outline must enter the
+   // lettering index just like a shore. Pen lifts mark shared coasts.
+   const word={angle:0,a:2,b:2,margin:0,width:1,height:1};
+   for(const {points,flags} of segments.get(frontier)){
+    for(let i=1;i<flags.length;i++){
+     if(flags[i]&1)continue;
+     const x=(points[2*i]+points[2*i-2])*.93/2000;
+     const y=-(points[2*i+1]+points[2*i-1])/2000;
+     assert.equal(lastContact({x,y,dx:0,dy:0},word,100,1000,nameEdges),1000,
+      'national boundary missing from lettering index at '+[x,y])
+    }
+   }
+  }
   function villageBesideShore(side){
    // Use open water, away from real towns. A short vertical shore on
    // either side sweeps through the name as the map expands.
@@ -31,8 +45,8 @@ function fixture(){
    const r=.009; // About five pixels at full zoom on the sheet below.
    const shore=borderIndex([{points:side?[x,-v-1,x,-v+1]:
     [x-r,-v,x,-v-r,x+r,-v,x,-v+r,x-r,-v]}]);
-   nameShores.clear();
-   for(const [key,runs] of shore)nameShores.set(key,runs);
+   nameEdges.clear();
+   for(const [key,runs] of shore)nameEdges.set(key,runs);
    return compose(1000,850).items.find(n=>n.minor)
   }
   function neighbours(assert){
@@ -50,12 +64,13 @@ function fixture(){
    landmarks.push(requestedLandmark);
    assert.deepEqual(names(200,350),['Wood']);
   }
-  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,neighbours}
+  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,neighbours,checkFrontier}
  }
 const setup=new Function('document','Path2D','localTowns',src+'\nreturn ('+fixture+')()');
 const doc={querySelector:()=>({getContext:()=>ctx})};
 class Path2D{moveTo(){}lineTo(){}closePath(){}}
-const {regions,plan,compose}=setup(doc,Path2D);
+const {regions,plan,compose,checkFrontier}=setup(doc,Path2D);
+checkFrontier(assert);
 
 // Transform each state boundary into the axes of each fitted rectangle.
 // Clip every segment against the box, including holes and disconnected parts.
