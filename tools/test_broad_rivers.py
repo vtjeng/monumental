@@ -62,7 +62,7 @@ class BroadRivers(unittest.TestCase):
         with patch('bridges.survey',return_value={'roads':STRtree([crossing])}):
             self.assertTrue(estuaries.verified_bridges(None,self.water,STRtree([crossing])))
 
-    def restore(self, *, places=(), wet=True, reverse=False, other=None):
+    def restore(self, *, places=(), wet=True, reverse=False, other=None, cover_inlet=False, dry=False):
         # One connected area runs from well upstream to the sea.
         # Neither end of the drawn river currently touches water.
         old = [(0,.18),(0,.1)]
@@ -76,12 +76,34 @@ class BroadRivers(unittest.TestCase):
         sea = [LineString([(-1,-.001),(1,-.001)])]
         network = STRtree([course] if other is None else [course,other])
         water = self.water if wet else Polygon()
+        bounds = self.land
+        if cover_inlet:
+            # The drawn shore cuts across a shallow bay. The sea survey
+            # shares both lips with the river bank, 100 m farther inland.
+            groups[1] = [coast.grid(box(-1,-.002,1,1).exterior)]
+            sea = [LineString([(-1,-.003),(-.01,-.003),(-.001,-.001),
+                               (.001,-.001),(.01,-.003),(1,-.003)])]
+            bounds = box(-1,-1,1,1)
+            if not dry:
+                water = water.union(box(-1,-1,1,-.001))
         with patch('big_coast.coastlines',return_value=sea), \
              patch('big_rivers.windows',return_value={}), \
              patch('big_rivers.areas',return_value=[self.water]), \
-             patch('worldcover.coverage',return_value=(self.land,water)):
+             patch('worldcover.coverage',return_value=(bounds,water)):
             count = broad.restore(None,groups,scales,holes,set(),STRtree(places),self.empty,network)
         return count,groups,scales,holes
+
+    def test_reopen_a_surveyed_inlet_hidden_by_the_shore(self):
+        count,groups,_,_ = self.restore(cover_inlet=True)
+        self.assertEqual(count,1)
+        self.assertEqual(len(river_gaps.bank_contacts(groups[1],groups[6])),2)
+        self.assertFalse(coast.polygon(groups[1][0]).covers(Point(0,-.0015)))
+
+    def test_keep_the_shore_if_the_bay_is_dry_or_occupied(self):
+        for kwargs in ({'dry':True},{'places':[Point(.002,-.0018)]}):
+            count,groups,_,_ = self.restore(cover_inlet=True,**kwargs)
+            self.assertEqual(count,0)
+            self.assertTrue(coast.polygon(groups[1][0]).covers(Point(0,-.0015)))
 
     def test_restore_the_bank_from_either_direction(self):
         for reverse in (True,False):

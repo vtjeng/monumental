@@ -1,8 +1,11 @@
 """Restore broad lower courses absent from the chart's river network."""
-from collections import defaultdict
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
 from itertools import groupby
 
-from shapely import LineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely import Geometry, LineString, Point, Polygon, STRtree, get_parts, set_precision
 from shapely.ops import split, substring
 
 import big_coast
@@ -85,6 +88,32 @@ def lower_bank(body, course, tip, island):
             return bank,head
 
 
+def reopen(folder, body, course, tip, island, sea, pins, neighbours, roads, obstacles):
+    """Recover the bay when the drawn shore covers a surveyed opening."""
+    mouth = Point(course.coords[-1])
+    if not island.contains(mouth):
+        return
+    for ring,lip in estuaries.shore_changes(island,body,sea,mouth,pins,neighbours,roads):
+        proposed = coast.polygon(ring)
+        lower = lower_bank(body,course,tip,proposed)
+        if not lower:
+            continue
+        bank,head = lower
+        if not set(lip).issubset(set(ring).intersection(coast.grid(bank.exterior))):
+            continue
+        # Only cut back a coast. Allow tiny slivers from rounding the
+        # two crossings, but leave headland recovery to the land survey.
+        bay = island.difference(proposed)
+        if bay.is_empty or proposed.difference(island).area>.01*bay.area:
+            continue
+        change = island.symmetric_difference(proposed)
+        if any(len(t.query(change,predicate='intersects')) for t in (roads,*obstacles)):
+            continue
+        bounds,water = worldcover.coverage(folder,bay)
+        if bay.difference(bounds).area<=1e-10 and bay.intersection(water).area>=.9*bay.area:
+            yield bank,head,ring,change
+
+
 def approach(old, course, head, network, body):
     """Keep the old river up to its last crossing of the incoming survey."""
     tip = Point(old.coords[-1])
@@ -141,6 +170,16 @@ def verified(folder, bank, course, roads):
             and estuaries.verified_bridges(folder,bank,roads))
 
 
+@dataclass
+class Proposal:
+    river: int
+    path: list
+    bank: Polygon
+    footprint: Geometry
+    island: int
+    revised_shore: list | None
+
+
 def restore(folder, groups, scales, holes, fixed, places, roads, network):
     """Attach each missing lower course once, with a shared shore opening."""
     rivers = [line for k in (2,4) for line,z in zip(groups[k],scales[k]) if z]
@@ -155,6 +194,7 @@ def restore(folder, groups, scales, holes, fixed, places, roads, network):
     mouths = [w.coords[-1] for _,_,_,_,w in targets]
     bodies = STRtree(list(big_rivers.areas(big_rivers.windows(folder,mouths,(598,707)))))
     choices = defaultdict(list)
+    neighbours = list(map(coast.polygon,groups[0]))
     for group,j,end,tip,course in targets:
         i = land.nearest(tip)
         island = land.geometries[i]
@@ -164,9 +204,17 @@ def restore(folder, groups, scales, holes, fixed, places, roads, network):
         for k in bodies.query(course.interpolate(course.project(tip)+SECTION),predicate='within'):
             body = bodies.geometries[k]
             lower = lower_bank(body,course,tip,island)
-            if not lower:
-                continue
-            bank,head = lower
+            ring = groups[1][i]
+            coast_change = Polygon()
+            if lower:
+                bank,head = lower
+            else:
+                others = STRtree([*neighbours,*(g for n,g in enumerate(land.geometries) if n!=i)])
+                options = list(reopen(folder,body,course,tip,island,sea,fixed.intersection(ring),
+                                      others,roads,(banks,places,lines)))
+                if len(options)!=1:
+                    continue
+                bank,head,ring,coast_change = options[0]
             if any(len(t.query(bank,predicate='intersects')) for t in (banks,places,lines)):
                 continue
             change = approach(old,course,head,network,body)
@@ -184,28 +232,38 @@ def restore(folder, groups, scales, holes, fixed, places, roads, network):
                 continue
             drawn = river_gaps.drawing([path]).geometries[0]
             if (not fixed.intersection(rivers[j][1:-1]).issubset(path)
-                    or not drawn.is_simple or not island.covers(drawn)
+                    or not drawn.is_simple or not coast.polygon(ring).covers(drawn)
                     or not drawn.intersection(bank).equals(head)):
                 continue
             # Check that the renderer can remove the coastal stroke
             # across the mouth after both surveys round to the chart grid.
-            shore,outline = groups[1][i][:],coast.grid(bank.exterior)
+            shore,outline = ring[:],coast.grid(bank.exterior)
             if not river_gaps.bank_contacts([shore],[outline]):
                 continue
             tail = substring(course,course.project(head),course.length)
             if verified(folder,bank,tail,roads):
-                choices[group].append((j,path if end else path[::-1],bank,added))
+                footprint = bank.union(added).union(coast_change)
+                revised = None if coast_change.is_empty else ring
+                choices[group].append(Proposal(j,path if end else path[::-1],bank,footprint,i,revised))
 
     # Treat overlapping proposals symmetrically, independent of the
     # order of survey features and the order of the rivers on the plate.
     proposals = [items[0] for items in choices.values() if len(items)==1]
-    footprints = STRtree([bank.union(added) for _,_,bank,added in proposals])
+    footprints = STRtree([p.footprint for p in proposals])
+    revised = Counter(p.island for p in proposals if p.revised_shore is not None)
     accepted = 0
-    for (j,path,bank,_),area in zip(proposals,footprints.geometries):
-        if len(footprints.query(area,predicate='intersects'))!=1:
+    for proposal in proposals:
+        if len(footprints.query(proposal.footprint,predicate='intersects'))!=1:
             continue
+        if proposal.revised_shore is not None:
+            # Two independent edits of the same original ring would
+            # overwrite each other. Leave competing revisions for review.
+            if revised[proposal.island]!=1:
+                continue
+            groups[1][proposal.island][:] = proposal.revised_shore
         accepted += 1
-        rivers[j][:] = path
+        path,bank = proposal.path,proposal.bank
+        rivers[proposal.river][:] = path
         fixed.update((path[0],path[-1]))
         if bank.interiors:
             holes[len(groups[6])] = water_edges.island_paths(bank)
