@@ -110,6 +110,98 @@ def upstream_matches(line, index, sea, offshore):
                 yield trim,substring(course,offsets[tie],0),True
 
 
+def approach(course, samples, span, survey=None):
+    # Compare both position and progress upstream to reject nearby
+    # parallel channels and the opposite bank of a folded river.
+    tip = samples[0]
+    offsets = line_locate_point(course,samples)
+    errors = distance(course,samples)
+    if (span>=.006 and offsets[-1]-offsets[0]>.6*span
+            and errors.mean()<=.002 and max(errors)<.004):
+        tie = min(range(2,21),key=lambda k:errors[k])
+        if errors[tie]<=.0015:
+            return errors.mean(),span*tie/20,substring(course,offsets[tie],0)
+    elif (survey is not None and errors[0]<=.001 and .001<offsets[0]<.012
+          and course.length-offsets[0]>.001
+          and len(survey.query(tip,predicate='dwithin',distance=.002))==1):
+        # A tributary can end at the side of a short tidal channel.
+        # Require a unique receiver and an interior point of contact.
+        return .002+errors[0],0,substring(course,offsets[0],0)
+
+
+def split_course(line, samples, span, survey, sea):
+    """Trace a surveyed mouth inland through forks to the mapped approach."""
+    if span<.006:
+        return
+    tip = samples[0]
+    paths = []
+    # A mouth alone proves nothing. Search from it so that side streams
+    # which enter the same channel cannot look like competing outlets.
+    for j in survey.query(tip,predicate='dwithin',distance=.03):
+        reach = survey.geometries[j]
+        for course in (reach,reach.reverse()):
+            mouth = Point(course.coords[0])
+            if tip.distance(mouth)<.03 and len(sea.query(mouth,predicate='dwithin',distance=.0002)):
+                paths.append((course,{j}))
+
+    matches = {}
+    # Abandon dense braids if we cannot check every path economically.
+    # Never choose the first path encountered.
+    examined = 0
+    while paths:
+        examined += 1
+        if examined>256:
+            return
+        course,used = paths.pop()
+        end = Point(course.coords[-1])
+        # A bank outline can follow the river before returning to sea.
+        if len(sea.query(end,predicate='dwithin',distance=.0002)):
+            continue
+        if len(used)>1:
+            fit = approach(course,samples,span)
+            if fit:
+                _,trim,way = fit
+                mouth = Point(course.coords[0])
+                if trim*.5<way.length<=3*(trim+tip.distance(mouth)):
+                    matches[way] = min(trim,matches.get(way,trim))
+                continue
+
+        # Follow only shared survey endpoints. Stop at the edge of the
+        # sampled approach or after a long detour through a channel.
+        if end.distance(tip)>.03 or course.length>.08:
+            continue
+        for k in survey.query(end,predicate='intersects'):
+            if k in used:
+                continue
+            part = survey.geometries[k]
+            for a in (part,part.reverse()):
+                if course.coords[-1]!=a.coords[0]:
+                    continue
+                extended = LineString([*course.coords,*a.coords[1:]])
+                if extended.is_simple:
+                    paths.append((extended,used|{k}))
+    if len(matches)==1:
+        way,trim = next(iter(matches.items()))
+        return trim,way,True
+    if not matches:
+        return
+    # If tributaries disagree above the fork, stop there. Keep only
+    # the surveyed vertices that every possible approach shares.
+    common = []
+    for points in zip(*(list(way.coords)[::-1] for way in matches)):
+        if len(set(points))!=1:
+            break
+        common.append(points[0])
+    if len(common)<2:
+        return
+    way = LineString(common[::-1])
+    at = Point(way.coords[0])
+    trim = line.length-line.project(at)
+    if (span/2<=trim<=span and at.distance(line)<=.0015
+            and trim*.5<way.length<=3*(trim+tip.distance(Point(way.coords[-1])))):
+        return trim,way,True
+
+
 def match(line, survey, sea, banks, *, offshore=False):
     """Return a single supported downstream course, oriented towards the mouth."""
     tip = Point(line.coords[-1])
@@ -133,28 +225,10 @@ def match(line, survey, sea, banks, *, offshore=False):
                 if downstream is None:
                     continue
             course = reach if not end else reach.reverse()
-            offsets = line_locate_point(course,samples)
-            errors = distance(course,samples)
-            # Allow meanders and a systematic displacement between surveys,
-            # but require progress upstream along the same surveyed line.
-            if (span>=.006 and offsets[-1]-offsets[0]>.6*span
-                    and errors.mean()<=.002 and max(errors)<.004):
-                tie = min(range(2,21),key=lambda k:errors[k])
-                if errors[tie]>.0015:
-                    continue
-                trim = span*tie/20
-                score = errors.mean()
-            elif (errors[0]<=.001 and .001<offsets[0]<.012
-                  and course.length-offsets[0]>.001
-                  and len(survey.query(tip,predicate='dwithin',distance=.002))==1):
-                # A tributary can end at the side of a short tidal channel.
-                # Require a unique receiver and an interior point of contact.
-                tie = 0
-                trim = 0
-                score = .002+errors[0]
-            else:
+            fit = approach(course,samples,span,survey)
+            if not fit:
                 continue
-            way = substring(course,offsets[tie],0)
+            score,trim,way = fit
             if downstream is not None:
                 if not trim or not isinstance(way,LineString):
                     continue
@@ -171,6 +245,8 @@ def match(line, survey, sea, banks, *, offshore=False):
         upstream = list(upstream_matches(line,survey,sea,offshore))
         if upstream:
             return upstream[0] if len(upstream)==1 else None
+        if not joined and not offshore:
+            return split_course(line,samples,span,survey,sea)
         candidates = joined
     candidates.sort(key=lambda v:v[0])
     if candidates and (len(candidates)==1 or candidates[1][0]>candidates[0][0]+.0005):

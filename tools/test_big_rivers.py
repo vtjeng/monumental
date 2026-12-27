@@ -53,6 +53,54 @@ class RiverSurvey(unittest.TestCase):
         self.assertIsNone(self.match(approach,LineString(lower),fork))
         self.assertIsNone(self.match(approach,LineString([(.5,.003),(.51,.001)])))
 
+    def test_recognise_one_approach_across_multiple_survey_records(self):
+        # No single record covers the last two kilometres. The fork
+        # divides the surveyed trunk but both side arms turn inland.
+        upper = LineString([(.5,.016),(.5,.06)])
+        mid = LineString([(.5,.016),(.5,.011)])
+        lower = LineString([(.503,0),(.502,.005),(.5,.011)])
+        branch = LineString([(.5,.011),(.53,.02)])
+        other = LineString([(.5,.016),(.46,.015)])
+        ways = [upper,branch,lower,mid,other]
+        for records in (ways,[way.reverse() for way in reversed(ways)]):
+            result = self.match(*records)
+            self.assertIsNotNone(result)
+            _,path,coastal = result
+            self.assertTrue(coastal)
+            self.assertEqual(path.coords[-1],(.503,0))
+            self.assertIn((.502,.005),list(path.coords))
+        # A second mouth is ambiguous even where the upstream segments
+        # coincide. No bridge across a missing survey record either.
+        rival = LineString([(.5,.011),(.501,.004),(.502,0)])
+        self.assertIsNone(self.match(*ways,rival))
+        self.assertIsNone(self.match(upper,lower,branch,other))
+
+    def test_reject_a_split_outline_returning_to_the_sea(self):
+        # A bank can run inland along the mapped reach and return to a
+        # second mouth outside the local search window.
+        lower = LineString([(.503,0),(.502,.005),(.5,.011)])
+        loop = LineString([(.5,.011),(.5,.06),(.58,0)])
+        self.assertIsNone(self.match(lower,loop))
+
+    def test_keep_only_the_common_course_below_a_fork(self):
+        # The last two kilometres fit either upstream arm. Both agree
+        # on the same channel from the junction to the sea.
+        fork = (.5006,.019)
+        lower = LineString([(.503,0),(.502,.005),fork])
+        left = LineString([fork,(.499,.023),(.499,.05)])
+        right = LineString([fork,(.5001,.024),(.501,.05)])
+        for ways in ((left,right,lower),(lower,right,left)):
+            result = self.match(*ways)
+            self.assertIsNotNone(result)
+            trim,path,_ = result
+            self.assertAlmostEqual(trim,.014)
+            self.assertTrue(path.equals_exact(lower.reverse(),1e-10))
+
+    def test_do_not_turn_an_interior_crossing_into_a_survey_junction(self):
+        upper = LineString([(.5,.013),(.5,.06)])
+        cross = LineString([(.499,.013),(.501,.013),(.502,.005),(.503,0)])
+        self.assertIsNone(self.match(upper,cross))
+
     def test_distant_confluence_needs_upstream_agreement(self):
         # Both surveys cross the river near its outlet and follow
         # the approach. Only one agrees across the preceding valley.
