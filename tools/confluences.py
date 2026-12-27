@@ -5,6 +5,7 @@ from math import dist, floor
 from urllib.request import urlretrieve
 
 import shapefile
+import river_forks
 import worldcover
 from shapely import LineString, MultiPoint, Point, STRtree, distance, line_interpolate_point
 from shapely import MultiLineString, get_parts, line_merge, maximum_inscribed_circle
@@ -17,6 +18,13 @@ from coastal_sections import vertices
 def retrace(path):
     """A closed stroke collapsed to a point or a straight line by rounding."""
     return path[0]==path[-1] and MultiPoint(path).convex_hull.area==0
+
+
+def connect_sections(lines, numbers, starts, folder, *, units=1):
+    """Reconnect numbered river sections before assigning local tributaries."""
+    seams(lines,numbers,starts,folder,units=units)
+    join_over_water(lines,numbers,starts,folder,units=units)
+    river_forks.restore(lines,numbers,starts,folder,units=units)
 
 
 def folded(tail, approach):

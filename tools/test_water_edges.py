@@ -12,6 +12,22 @@ import water_edges
 
 
 class RiverDrawing(unittest.TestCase):
+    def test_prefer_the_broad_channel_to_a_longer_delta_branch(self):
+        # The narrow branch is the longest and would appear first on
+        # its own. Both sides of the main stem must already be visible.
+        lines = [[(-80000,0),(0,0)],[(0,0),(60000,0)],[(0,120000),(0,0)]]
+        wet = box(-1,-.004,1,.004).union(box(-.001,0,.001,2))
+        with patch('worldcover.coverage',return_value=(box(-2,-2,2,2),wet)):
+            a,b,c = river_order.regional_scales(lines,None)
+        self.assertTrue(a>0 and b>0 and c<0)
+        self.assertEqual(a,b)
+        self.assertLessEqual(a,abs(c))
+
+    def test_a_loop_cannot_take_both_heavy_strokes_at_a_fork(self):
+        branch = [(0,0),(50000,0),(0,50000),(0,0)]
+        a,b = river_order.regional_scales([branch,[(-60000,0),(0,0)]],None)
+        self.assertTrue(a<0<b)
+
     def test_paint_a_repeated_stroke_once_at_the_first_reveal(self):
         # A later trunk traces the same path in reverse. Negative starts
         # switch the pen, so the trunk is stored in the tributary group.

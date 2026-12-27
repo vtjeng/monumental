@@ -43,8 +43,8 @@ def land_borders(folder, windows):
     return get_parts(line_merge(MultiLineString(lines)))
 
 
-def river_surveys(folder, x, y):
-    bounds = ','.join(f'{v:.2f}' for v in (y-.1,x-.1,y+.1,x+.1))
+def river_surveys(folder, x, y, *, radius=.1):
+    bounds = ','.join(f'{v:.2f}' for v in (y-radius,x-radius,y+radius,x+radius))
     data = fetch(folder,'river',f'way["waterway"="river"]({bounds});')
     for r in data:
         width = r.get('tags',{}).get('width','')
@@ -52,5 +52,5 @@ def river_surveys(folder, x, y):
         yield LineString([(p['lon'],p['lat']) for p in r['geometry']]),int(width) if width.isdecimal() else 0
 
 
-def rivers(folder, x, y):
-    return [way for way,_ in river_surveys(folder,x,y)]
+def rivers(folder, x, y, *, radius=.1):
+    return [way for way,_ in river_surveys(folder,x,y,radius=radius)]

@@ -2,8 +2,12 @@
 from collections import defaultdict
 from heapq import heappop, heappush
 from math import hypot, inf
+from statistics import median
 
-from shapely import LineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely import LineString, MultiLineString, Point, Polygon, STRtree, get_parts, set_precision
+from shapely.ops import substring
+
+import worldcover
 
 # Chart distances in degrees, as in the rest of the linework generator.
 DETAIL_LIMIT = .28
@@ -213,6 +217,43 @@ def zoom(length, major):
     # Length is in chart degrees. A continuous curve avoids a wave of
     # unrelated rivers all appearing when the reader crosses one scale.
     return round(15 + 24/(length + .06) if major else 85 + 32/(length + .022))
+
+
+def regional_scales(lines, folder):
+    """Keep at most two heavy strokes at a fork on the regional plate."""
+    courses = [LineString([(x/1e5,y/1e5) for x,y in line]) for line in lines]
+    starts = [zoom(r.length,True) for r in courses]
+    ends = defaultdict(list)
+    for i,r in enumerate(courses):
+        for e in (0,-1):
+            ends[r.coords[e]].append((i,e))
+    for refs in ends.values():
+        if len(refs)<3:
+            continue
+        # A long distributary may carry less water than a short one.
+        # Sample clearance to the nearest bank over the first 1–5 km
+        # beyond the junction. Break ties by the original reveal order.
+        arms = {i:substring(courses[i].reverse() if e else courses[i],0,.05) for i,e in refs
+                if not courses[i].is_closed}
+        for i,e in refs:
+            if i not in arms:
+                starts[i] = -abs(starts[i])
+        if len(arms)<3:
+            continue
+        _,wet = worldcover.coverage(folder,MultiLineString(list(arms.values())))
+        banks = wet.boundary
+        def rank(i):
+            points = (arms[i].interpolate(d/1000) for d in range(10,51,5))
+            clearance = median(p.distance(banks) if wet.covers(p) else 0 for p in points)
+            return clearance,-abs(starts[i])
+        a,b,*branches = sorted(arms,key=rank,reverse=True)
+        first = min(abs(starts[i]) for i in arms)
+        for i in (a,b):
+            if starts[i]>0:
+                starts[i] = first
+        for i in branches:
+            starts[i] = -abs(starts[i])
+    return starts
 
 
 def bank_zoom(body):

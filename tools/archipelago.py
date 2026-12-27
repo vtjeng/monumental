@@ -28,7 +28,7 @@ import river_gaps
 import river_courses
 import river_seams
 import confluences
-from river_order import reaches, simplify_course, main_stems, river_links, zoom, bank_zoom, final_reveals
+from river_order import reaches, simplify_course, main_stems, river_links, regional_scales, bank_zoom, final_reveals
 from shapely import LineString, MultiLineString, MultiPoint, Point, box, line_merge, prepare, STRtree
 from shapely.geometry import shape
 
@@ -107,8 +107,7 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
 # numbered sections before assigning a reveal scale to each reach.
 regional_rivers = out[2].copy()
 regional_starts = [0]*len(regional_rivers)
-confluences.seams(regional_rivers,river_numbers,regional_starts,root,units=100)
-confluences.join_over_water(regional_rivers,river_numbers,regional_starts,root,units=100)
+confluences.connect_sections(regional_rivers,river_numbers,regional_starts,root,units=100)
 
 road_lines, arterial, ramps = roads.network(root)
 # Rank the approaches together. A short connector at the frontier
@@ -291,7 +290,7 @@ counts = {k: len(out[k]) for k in (2,4)}
 scales = {2: [], 4: [], 6: []}
 for group, ids in [(2, sorted(trunks)), (4, sorted(selected-trunks))]:
     prefix = counts[group]-len(ids)
-    scales[group].extend(zoom(LineString(line).length/100000,True) for line in out[group][:prefix])
+    scales[group].extend(regional_scales(out[group][:prefix],root))
     scales[group].extend(starts[i] if (i in major) == (group == 2) else -starts[i] for i in ids)
 for i in sorted(starts.keys()-selected):
     line = channels[i][1]
