@@ -10,6 +10,33 @@ import named_lakes
 
 
 class NamedLakes(unittest.TestCase):
+    def test_refine_isolated_lake_with_its_island(self):
+        old = box(0,0,1,1)
+        updated = box(.5,0,1.5,1).difference(box(.8,.2,.9,.3))
+        bounds = box(-1,-1,2,2)
+
+        def refine(*, wet=updated, coverage=bounds, protected=(), more=()):
+            with patch('worldcover.coverage',return_value=(coverage,wet)):
+                return dict(named_lakes.refine(None,[old],[updated,*more],protected))
+
+        self.assertTrue(refine()[0].equals(updated))
+        self.assertTrue(refine(protected=[Point(.2,.5)])[0].equals(updated))
+        self.assertFalse(refine(wet=old))
+        self.assertFalse(refine(coverage=old))
+        self.assertFalse(refine(more=[box(.05,.05,.15,.2)]))
+        # Keep a river reaching the old bank, a road on the new bank
+        # and a settlement on what would become lake bed.
+        for item in (LineString([(-1,.5),(0,.5)]),
+                     LineString([(1.5,0),(1.5,1)]),Point(1.4,.5)):
+            self.assertFalse(refine(protected=[item]))
+
+    def test_refinement_preserves_a_neighbouring_ring(self):
+        old = box(0,0,1,1)
+        updated = box(0,0,1.5,1)
+        for ring in (box(1.2,0,1.4,.5), box(.1,.1,.2,.3)):
+            with patch('worldcover.coverage',return_value=(updated,updated)):
+                self.assertFalse(list(named_lakes.refine(None,[old,ring],[updated],[])))
+
     def test_join_tile_seams_but_never_draw_the_edge_of_coverage(self):
         # Only the first lake closes inside the two surveyed cells.
         whole = box(.96,.4,1.05,.6)

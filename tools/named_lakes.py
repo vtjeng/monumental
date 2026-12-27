@@ -5,6 +5,47 @@ import survey
 import worldcover
 
 
+def refine(folder, rings, bodies, protected):
+    """Replace isolated lake outlines only where independent water evidence improves."""
+    chart = STRtree(rings)
+    survey_lakes = STRtree(bodies)
+    barriers = STRtree(protected)
+    for i,old in enumerate(rings):
+        if not old.is_valid or old.interiors:
+            continue
+        hits = survey_lakes.query(old, predicate='intersects')
+        if len(hits)!=1:
+            continue
+        basin = bodies[hits[0]]
+        if not isinstance(basin, Polygon) or not basin.is_valid or not old.intersection(basin).area:
+            continue
+        # Test the simplified outline on the final coordinate grid.
+        new = set_precision(basin.simplify(.00006), .00001)
+        if (not isinstance(new, Polygon) or new.is_empty
+                or len(new.interiors)!=len(basin.interiors)):
+            continue
+        area = old.union(new)
+        # Preserve adjacent lakes, existing islands and points of contact
+        # with other features, including the tolerance for a river outlet.
+        if (len(chart.query(area,predicate='intersects'))!=1
+                or len(survey_lakes.query(area,predicate='intersects'))!=1):
+            continue
+        # Allow the revision to uncover an existing land marker.
+        close = barriers.query(area,predicate='dwithin',distance=.0002)
+        if any(not isinstance(g,Point) or new.covers(g) for g in barriers.geometries[close]):
+            continue
+        bounds,water = worldcover.coverage(folder,area)
+        if not bounds.buffer(1e-8).covers(area):
+            continue
+        # A partly drained reservoir can look better simply by shrinking.
+        # Require water across most of the candidate and less disagreement
+        # counting both lost water and newly submerged ground.
+        observed = area.intersection(water)
+        if (new.intersection(observed).area > new.area/2
+                and new.symmetric_difference(observed).area < old.symmetric_difference(observed).area):
+            yield i,new
+
+
 def sources(folder, anchors, cached):
     # Follow only named basins across seams. The label can be on the
     # seam itself, so require a strict interior point only after joining.
