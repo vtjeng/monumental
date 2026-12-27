@@ -740,6 +740,42 @@ def complete_outlets(coasts, banks, rivers, fixed, *, coast_tolerance=.0002):
             line[end] = pin(coasts[i],Point(mouth.x*1e5,mouth.y*1e5),fixed)
 
 
+def coastal_tails(islands, rivers, protected):
+    """Stop at the first coastal bend when a terminal segment repeats the shore."""
+    edges = STRtree([LineString(ring) for ring in islands])
+    streams = STRtree([LineString(r) for r in rivers])
+    barriers = STRtree(protected)
+    for j,line in enumerate(rivers):
+        for end in (0,-1):
+            if len(line)<3:
+                break
+            a,b,c = line[:3] if end==0 else line[-1:-4:-1]
+            # Independently rounded contours can fall on either side
+            # of each other by one grid step, even over a long stretch.
+            hits = edges.query(Point(a),predicate='dwithin',distance=1)
+            if len(hits)!=1:
+                continue
+            i, = hits
+            tail = LineString([a,b])
+            edge = LineString(islands[i])
+            if edge.distance(Point(b))>1:
+                continue
+            local = edge.intersection(tail.envelope.buffer(2))
+            if not local.buffer(1).covers(tail):
+                continue
+            if (len(barriers.query(tail,predicate='dwithin',distance=1))
+                    or set(streams.query(tail,predicate='dwithin',distance=1))!={j}
+                    or set(edges.query(tail,predicate='dwithin',distance=1))!={i}):
+                continue
+            ring = islands[i].copy()
+            pin(ring,Point(b),set(),tolerance=1)
+            ground = Polygon(ring)
+            if not ground.is_valid or not ground.contains(Point(c)) or not ground.covers(LineString([b,c])):
+                continue
+            islands[i][:] = ring
+            line.pop(end)
+
+
 def outlet(island, other, tip):
     # Only trim short overhangs (up to about 330 m). Leave ambiguous
     # channels and reaches ending inland for geographic review.

@@ -224,6 +224,8 @@ def anchor_mouths(data, lookup):
 
     shores, rivers = grid('shores'), grid('rivers')
     lakes = grid('lakes')
+    protected = [Polygon(r) for r in lakes] + [LineString(r) for r in grid('roads')]
+    survey.coastal_tails(shores, rivers, protected)
     survey.complete_outlets(shores, lakes, rivers, set(), coast_tolerance=0)
     routes = STRtree([LineString(zip(line[::2], line[1::2])) for line in data['roads']])
     japan_rivers.restore(shores, lakes, rivers, routes, lookup)

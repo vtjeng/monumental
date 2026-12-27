@@ -490,6 +490,27 @@ class CoastalSections(unittest.TestCase):
         survey.trim_outlets([island],[river],set())
         self.assertEqual(river[-1],(21000,100100))
 
+    def test_river_stops_where_it_first_follows_the_coast(self):
+        # Rounding puts one copy of the shore just inside, one just outside.
+        island = [(0,0),(1000,0),(1000,1001),(0,1000),(0,0)]
+        west = [(100,500),(100,1001),(200,1000)]
+        east = [(800,1001),(900,1000),(900,500)]
+        survey.coastal_tails([island],[west,east],[])
+        self.assertEqual(west,[(100,500),(100,1001)])
+        self.assertEqual(east,[(900,1000),(900,500)])
+        self.assertIn(west[-1],island)
+        self.assertIn(east[0],island)
+
+    def test_do_not_cut_across_an_inlet_or_past_another_feature(self):
+        shore = [(0,0),(1000,0),(1000,1000),(600,1000),(500,900),(400,1000),(0,1000),(0,0)]
+        for start,end,other,obstacles in [
+                (400,600,[],[]),
+                (100,300,[[(200,500),(200,1000)]],[]),
+                (700,900,[],[LineString([(800,990),(800,1010)])])]:
+            river = [(start,500),(start,1000),(end,1000)]
+            survey.coastal_tails([shore],[river,*other],obstacles)
+            self.assertEqual(len(river),3)
+
     def test_two_outlets_on_one_sloping_edge(self):
         # The first rounded mouth shifts the edge under the second.
         island = [(0,0),(1000,0),(1000,1001),(0,1000),(0,0)]
