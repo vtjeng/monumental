@@ -257,17 +257,17 @@ def follow_highways(folder, lines, ways):
     apply_edits(lines,edits,paths)
 
 
-def apply_edits(lines, edits, paths):
+def apply_edits(lines, edits, paths, *, precision=4):
     for i,options in edits.items():
         revised = transport.revise(lines[i],options,paths,i)
         if revised:
-            rounded = LineString([(round(x,4),round(y,4)) for x,y in revised.coords])
+            rounded = LineString([(round(x,precision),round(y,precision)) for x,y in revised.coords])
             if rounded.is_simple:
                 lines[i] = rounded
                 paths = STRtree(lines)
 
 
-def numbered_highways(folder, gaps):
+def highways(folder, gaps, *, key='ref'):
     # Include the approaches and batch overlapping windows together.
     # Each response can include complete ways from adjacent windows.
     areas = union_all([p.envelope.buffer(.12).envelope for p in gaps])
@@ -277,11 +277,66 @@ def numbered_highways(folder, gaps):
         query = '('+''.join(clauses[j:j+10])+');'
         for way in openstreetmap.fetch(folder,'arterials',query,delay=8 if j else 0):
             ways[way['id']] = way
-    roads,bridges = groups(ways.values(),'ref')
-    # Stop at forks and changes of route number.
+    roads,bridges = groups(ways.values(),key)
+    # Stop at forks and changes of route number or road class.
     network = STRtree([r for parts in roads.values() for r in get_parts(line_merge(MultiLineString(parts)))])
     decks = STRtree([d for parts in bridges.values() for d in parts])
     return network,decks
+
+
+def bank_gaps(folder, lines, water):
+    # A road clipping a bend can return along the same bank. A short
+    # walk along that bank rules out most crossings to the far side.
+    for i,line in enumerate(lines):
+        if not line.is_simple or line.is_closed:
+            continue
+        for j in sorted(water.query(line,predicate='crosses')):
+            body = water.geometries[j]
+            bank = body.exterior
+            for gap in water_edges.spans(line,body):
+                if gap.length<.0009 or any(p.distance(bank)>1e-9 for p in gap.boundary.geoms):
+                    continue
+                a,b = (bank.project(p) for p in gap.boundary.geoms)
+                if min(abs(a-b),bank.length-abs(a-b))>2*gap.length:
+                    continue
+                bounds,observed = worldcover.water(folder,gap)
+                if bounds.covers(gap) and gap.intersection(observed).length>.0005:
+                    yield i,gap,bounds,observed
+
+
+def follow_banks(folder, lines, land, water):
+    gaps = list(bank_gaps(folder,lines,water))
+    if not gaps:
+        return
+    network,decks = highways(folder,[gap for _,gap,_,_ in gaps],key='highway')
+    edits = defaultdict(list)
+    for i,gap,bounds,observed in gaps:
+        line = lines[i]
+        a,b = sorted(line.project(p) for p in gap.boundary.geoms)
+        for j in sorted(network.query(gap,predicate='dwithin',distance=.0005)):
+            route = network.geometries[j]
+            if not route.is_simple or route.is_closed:
+                continue
+            # Tie into the existing drawing on both dry approaches.
+            # Allow small survey offsets, never a diversion or a bridge.
+            ties = sorted((line.project(p),route.project(p)) for p in get_parts(line.intersection(route))
+                          if isinstance(p,Point) and bounds.contains(p) and p.disjoint(observed))
+            left = [(d,t) for d,t in ties if d<a-.001]
+            right = [(d,t) for d,t in ties if d>b+.001]
+            if not left or not right:
+                continue
+            (start,x),(end,y) = left[-1],right[0]
+            before = substring(line,start,end)
+            bend = substring(route,x,y).simplify(.00008)
+            if (not bounds.covers(before) or not bounds.covers(bend)
+                    or before.hausdorff_distance(bend)>.0005 or not .9<bend.length/before.length<1.1
+                    or len(decks.query(before,predicate='dwithin',distance=.0005))
+                    or not len(land.query(bend,predicate='within'))
+                    or len(water.query(bend,predicate='intersects'))
+                    or bend.intersection(observed).length>.0001):
+                continue
+            edits[i].append((start,end,bend))
+    apply_edits(lines,edits,STRtree(lines),precision=5)
 
 
 def restore_bridges(folder, lines, coast, mainland):
@@ -319,5 +374,5 @@ def restore(folder, lines, coast, home):
     mainland = max((Polygon(r) for r in home.geoms if len(r.coords)>3),key=lambda p:p.area).buffer(0)
     restore_bridges(folder,lines,coast,mainland)
     paths = STRtree(lines)
-    edits = transport.surveyed_edits(folder,paths,mainland,numbered_highways,cached=False)
+    edits = transport.surveyed_edits(folder,paths,mainland,highways,cached=False)
     apply_edits(lines,edits,paths)

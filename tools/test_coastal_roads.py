@@ -27,6 +27,38 @@ class BridgeCrossings(unittest.TestCase):
             if coastal_roads.confirmed(substring(self.old,a,b),new,deck,bounds or self.bounds,water or self.water):
                 return change
 
+    def test_follow_a_highway_around_the_same_bank(self):
+        # Both approaches meet the finer road. Its shallow bend clears
+        # a bank that the straight national road crosses for 200 m.
+        road = LineString([(-.04,0),(.04,0)])
+        bank = box(-.001,-.03,.001,.0001)
+        trace = LineString([(-.02,-.0002),(-.005,.0003),(.005,.0003),(.02,-.0002)])
+        def draw(route, *, decks=(), bounds=self.bounds, satellite=bank, branches=()):
+            lines = [road,*branches]
+            with patch('worldcover.water',return_value=(bounds,satellite)), \
+                 patch('coastal_roads.highways',return_value=(STRtree([route]),STRtree(decks))):
+                coastal_roads.follow_banks(None,lines,STRtree([bounds]),STRtree([bank]))
+            return lines[0]
+        for route in (trace,trace.reverse()):
+            revised = draw(route)
+            self.assertTrue(revised.disjoint(bank))
+            self.assertTrue(road.boundary.equals(revised.boundary))
+        self.assertEqual(draw(trace,decks=[road.intersection(bank)]),road)
+        self.assertEqual(draw(trace,bounds=box(-.003,-.03,.003,.03)),road)
+        self.assertEqual(draw(trace,satellite=box(-.001,-.03,.001,.001)),road)
+        self.assertEqual(draw(trace,branches=[LineString([(.004,0),(.004,.02)])]),road)
+        self.assertEqual(draw(LineString(trace.coords[:-1])),road)
+        # A bypass connects the same two approaches farther inland.
+        self.assertEqual(draw(LineString([(-.02,-.001),(0,.003),(.02,-.001)])),road)
+
+    def test_a_crossing_to_the_far_bank_needs_no_riverside_road_search(self):
+        channel = box(-.001,-.03,.001,.03)
+        crossing = LineString([(-.04,0),(.04,0)])
+        with patch('worldcover.water') as observe:
+            gaps = coastal_roads.bank_gaps(None,[crossing],STRtree([channel]))
+            self.assertEqual(list(gaps),[])
+            observe.assert_not_called()
+
     def test_retrace_both_approaches_and_protect_junctions(self):
         branch = LineString([(-.02,.009),(-.02,.06)])
         for road in (self.highway,self.highway.reverse()):
