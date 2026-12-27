@@ -1,8 +1,23 @@
-"""Reference geometry and shared checks for coastal transport routes."""
-from shapely import LineString
+"""Reference geometry and shared checks for transport routes."""
+from shapely import LineString, get_parts, line_merge
 from shapely.ops import nearest_points, substring
 
 import coastal_sections as sections
+import survey
+
+
+LONG_SPAN = 1000  # metres, also the threshold for priority review
+
+
+def surveyed_spans(paths, tiles, folder):
+    # Measure each unbroken stretch within radar water. A route running
+    # exactly along a bank has no measurable length inside the water.
+    for i,water in survey.water_hits(paths,tiles,folder):
+        wet = paths.geometries[i].intersection(water).difference(water.boundary)
+        for part in get_parts(line_merge(wet)):
+            size = round(survey.length(part.coords))
+            if size>=LONG_SPAN:
+                yield i,part,size,water
 
 
 def terminus(line, track, sea, *, inland=.08, corridor=.02, tolerance=.003):

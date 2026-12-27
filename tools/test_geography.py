@@ -115,6 +115,53 @@ class Geography(unittest.TestCase):
             geo.compare(issue,tiles,None)
             self.assertEqual(issue['survey'],'100% on land')
 
+    def test_find_hidden_crossings_on_both_sides_of_a_tile_seam(self):
+        # Neither tile alone shows a kilometre. The existing lake on
+        # the right and the foreign part of the road are out of scope.
+        tiles = {'west':box(0,0,1,1),'east':box(1,0,2,1)}
+        land = box(.5,0,1.02,1)
+        lake = box(1.006,0,1.008,1)
+        lines = [LineString([(.98,y),(1.1,y)]) for y in (.2,.5)]
+        layers = dict(home=rings(land),land=rings(box(0,0,2,1)),lakes=rings(lake),
+                      roads=STRtree(lines[:1]),railways=STRtree(lines[1:]))
+        def tile(folder,name,code):
+            wet = box(.994,0,1.009,1).union(box(1.03,0,1.06,1)).intersection(tiles[name])
+            if code=='BA040':
+                return tiles[name]
+            return wet
+        with patch.object(geo.survey,'tile',tile):
+            routes = list(geo.home_routes(layers))
+            rows = list(geo.surveyed_routes(routes,tiles,None))
+            self.assertFalse(list(geo.surveyed_routes(routes,{'west':tiles['west']},None)))
+        self.assertEqual([row['mode'] for row in rows],['roads','railways'])
+        for row in rows:
+            self.assertEqual(row['kind'],'survey crossing')
+            self.assertEqual(row['metres'],1334)
+            self.assertAlmostEqual(row['xy'][0],1)
+            self.assertAlmostEqual(row['path'][-1][0],1.006)
+        geo.join_crossings(rows)
+        self.assertNotEqual(rows[0]['crossing'],rows[1]['crossing'])
+
+    def test_do_not_turn_a_road_along_a_bank_into_a_water_crossing(self):
+        tile = box(0,0,1,1)
+        routes = [('roads',LineString([(.1,.5),(.9,.5)]))]
+        with patch('survey.tile',side_effect=lambda f,n,k:tile if k=='BA040' else box(.2,.5,.8,.8)):
+            self.assertFalse(list(geo.surveyed_routes(routes,{'west':tile},None)))
+
+    def test_a_second_survey_requires_complete_local_coverage(self):
+        path = [(1.09,1.02),(1.11,1.02)]
+        row = dict(mode='roads',kind='survey crossing',path=path)
+        with tempfile.TemporaryDirectory() as tmp, patch('worldcover.window') as load:
+            geo.route_water(row,Path(tmp),False)
+            load.assert_not_called()
+            self.assertNotIn('waterMetres',row)
+            load.return_value = (box(1,1,1.1,1.1),box(1,1,1.1,1.1))
+            geo.route_water(row,Path(tmp),True)
+            self.assertNotIn('waterMetres',row)
+            load.return_value = (box(1,1,1.2,1.1),box(1,1,1.1,1.1))
+            geo.route_water(row,Path(tmp),True)
+            self.assertEqual(row['waterMetres'],1112)
+
     def test_places_on_drawn_land_can_still_be_in_surveyed_water(self):
         tiles = {'west':box(0,0,1,1),'east':box(1,0,2,1)}
         def tile(folder,name,code):

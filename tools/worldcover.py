@@ -6,6 +6,10 @@ from shapely import box, from_wkb, get_parts, union_all
 from shapely.geometry import shape
 
 
+def window_file(folder, x, y):
+    return folder/'worldcover-2021'/f'{x:.2f}_{y:.2f}.wkb'
+
+
 @lru_cache(maxsize=32)
 def window(folder, x, y):
     # The COGs use a three-degree grid. Never treat a tile boundary
@@ -13,9 +17,8 @@ def window(folder, x, y):
     west,south = floor(x/3)*3,floor(y/3)*3
     tile = f'{"S" if south<0 else "N"}{abs(south):02}{"W" if west<0 else "E"}{abs(west):03}'
     bounds = box(x-.05,y-.05,x+.05,y+.05).intersection(box(west,south,west+3,south+3))
-    cache = folder/'worldcover-2021'
-    cache.mkdir(exist_ok=True)
-    file = cache/f'{x:.2f}_{y:.2f}.wkb'
+    file = window_file(folder,x,y)
+    file.parent.mkdir(exist_ok=True)
     if file.exists():
         return bounds,from_wkb(file.read_bytes())
 
@@ -50,13 +53,14 @@ def along(folder, reach):
     return union_all([a for a,_ in tiles]),union_all([b for _,b in tiles])
 
 
-def coverage(folder, region):
+def coverage(folder, region, *, fetch=True):
     """Cover a coastal revision with adjacent windows, omitting empty cells."""
     west,south,east,north = region.bounds
-    tiles = [window(folder,(i+.5)/10,(j+.5)/10)
+    cells = [((i+.5)/10,(j+.5)/10)
              for i in range(floor(west*10),floor(east*10)+1)
              for j in range(floor(south*10),floor(north*10)+1)
              if region.intersects(box(i/10,j/10,(i+1)/10,(j+1)/10))]
+    tiles = [window(folder,x,y) for x,y in cells if fetch or window_file(folder,x,y).exists()]
     return union_all([b for b,_ in tiles]),union_all([w for _,w in tiles])
 
 

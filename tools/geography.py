@@ -2,7 +2,6 @@
 import argparse
 import csv
 import json
-from math import cos, hypot, radians
 from pathlib import Path
 import subprocess
 
@@ -14,23 +13,14 @@ import global_water
 import shore
 import shapefile
 import survey
+from survey import distance, length, metres
+from transport import LONG_SPAN, surveyed_spans
+import worldcover
 
-WATER_SPANS = ('open water','inland water','offshore span','offshore end')
+ROUTE_SPANS = ('open water','inland water','survey crossing')
+WATER_SPANS = (*ROUTE_SPANS,'offshore span','offshore end')
 RESULTS = Path('test-results')
 HERE = Path(__file__).parent
-
-
-def metres(lat):
-    return 111195*cos(radians(lat)),111195
-
-
-def distance(a,b):
-    x,y = metres((a[1]+b[1])/2)
-    return hypot(x*(a[0]-b[0]),y*(a[1]-b[1]))
-
-
-def length(path):
-    return sum(distance(a,b) for a,b in zip(path,path[1:]))
 
 
 def shapes(paths):
@@ -97,7 +87,7 @@ def join_crossings(rows):
     # each arm but give connected spans one reference and one local scope.
     ends = {}
     for i,row in enumerate(rows):
-        if row['kind'] in ('open water','inland water'):
+        if row['kind'] in ROUTE_SPANS:
             for pt in (row['path'][0],row['path'][-1]):
                 ends.setdefault((row['mode'],row['kind'],tuple(pt)),[]).append(i)
     number = 0
@@ -164,7 +154,6 @@ def analyse(data):
             issue['xy'] = LineString(path).interpolate(.5,normalized=True).coords[0]
         else:
             issue['xy'] = path[0]
-    join_crossings(data['issues'])
     return layers
 
 def priority(issue):
@@ -173,7 +162,7 @@ def priority(issue):
         return 4
     if issue['mode']=='places' or kind in ('early','late'):
         return 3
-    if kind in WATER_SPANS and issue['metres']>=1000:
+    if kind in WATER_SPANS and issue['metres']>=LONG_SPAN:
         return 2
     return 1
 
@@ -239,29 +228,54 @@ def missing_tiles(issues, tiles):
     return survey.radar_cells(shapes) - {n[:-1] for n in tiles}
 
 
+def home_routes(layers):
+    # Check the part drawn on dry land. Existing coast and lake
+    # crossings already have their own measurements and bridge checks.
+    for mode in ('roads','railways'):
+        if mode not in layers:
+            continue
+        for line in layers[mode].geometries:
+            if line.length*111195<LONG_SPAN:
+                continue
+            home = mask(line,layers['home'])
+            if home.is_empty:
+                continue
+            reach = line.intersection(home)
+            if reach.is_empty:
+                continue
+            reach = reach.intersection(mask(reach,layers['land']))
+            dry = reach.difference(mask(reach,layers['lakes']))
+            for part in get_parts(line_merge(dry)):
+                if part.length*111195>=LONG_SPAN:
+                    yield mode,part
+
+
+def surveyed_routes(routes, tiles, folder):
+    # Restrict the additional review to long spans. At small streams
+    # an ordinary bridge can be longer than the river is wide.
+    tree = STRtree([line for _,line in routes])
+    for i,part,size,_ in surveyed_spans(tree,tiles,folder):
+        mode,_ = routes[i]
+        yield dict(mode=mode,kind='survey crossing',metres=size,path=list(part.coords),
+                   xy=part.interpolate(.5,normalized=True).coords[0],region='home')
+
+
+def route_water(row, folder, fetch):
+    if row['kind']!='survey crossing':
+        return
+    line = LineString(row['path'])
+    bounds,water = worldcover.coverage(folder,line,fetch=fetch)
+    if bounds.buffer(1e-8).covers(line):
+        row['waterMetres'] = round(sum(length(list(p.coords)) for p in
+                                       get_parts(line_merge(line.intersection(water)))))
+
+
 def surveyed_places(places, issues, tiles, folder):
     """Find terrestrial features on radar water even if drawn on land."""
     reported = {(r['name'],*r['xy'],r['type']) for r in issues if r['mode']=='places'}
     anchors = [p for p in places if tuple(p) not in reported]
     points = STRtree([Point(x,y) for _,x,y,_ in anchors])
-    wet = {}
-    for name,bounds in tiles.items():
-        ids = points.query(bounds,predicate='covers')
-        if not len(ids):
-            continue
-        for code in ('BA040','BH080','BH140'):
-            shape = survey.tile(folder,name,code)
-            # BA040 is returned as land. Only its complement within
-            # the surveyed cell counts as sea.
-            if code=='BA040':
-                shape = bounds.difference(shape)
-            for i in points.query(shape,predicate='covers'):
-                wet.setdefault(i,[]).append(shape)
-
-    for i in sorted(wet):
-        # Join neighbouring cells before checking the interior. A single
-        # cell ending at the point is insufficient evidence at a seam.
-        area = union_all(wet[i])
+    for i,area in survey.water_hits(points,tiles,folder):
         site = points.geometries[i]
         if not area.contains(site):
             continue
@@ -290,7 +304,7 @@ def compare(issue,tiles,folder):
         issue['survey'] = 'land' if ground.covers(shape) else 'water'
     else:
         ratio = ground.intersection(shape).length/shape.length
-        value = '100%' if ground.covers(shape) else '0%' if not ratio else f'{ratio:.1%}'
+        value = '100%' if ground.covers(shape) else '0%' if ratio<1e-8 else f'{ratio:.1%}'
         issue['survey'] = value+' on land'
 
 
@@ -399,18 +413,23 @@ def report(folder,fetch=False,fetch_bridges=False):
     for volume in registry:
         data = json.loads(subprocess.check_output(['node',HERE/'geography.cjs',volume]))
         layers = analyse(data)
-        missing = missing_tiles(data['issues'],tiles)
+        routes = list(home_routes(layers))
+        cells = survey.radar_cells(line for _,line in routes)
+        missing = missing_tiles(data['issues'],tiles) | (cells-{n[:-1] for n in tiles})
         if missing and fetch:
             folder.mkdir(parents=True,exist_ok=True)
             shore.fetch_tiles(folder,missing)
             tiles = water_tiles(folder)
-            missing = missing_tiles(data['issues'],tiles)
+            missing -= {n[:-1] for n in tiles}
         if missing:
             print(volume,'missing SWBD cells:',*sorted(missing),flush=True)
         data['issues'].extend(surveyed_places(data['landPlaces'],data['issues'],tiles,folder))
+        data['issues'].extend(surveyed_routes(routes,tiles,folder))
+        join_crossings(data['issues'])
         decks = bridges.decks(folder,data['issues'],fetch_bridges)
         for row in data['issues']:
             water_history(row,folder,fetch)
+            route_water(row,folder,fetch)
             if 'crossing' in row:
                 match = bridges.match(LineString(row['path']),decks[row['mode']])
                 if match:
@@ -429,7 +448,7 @@ def write(cases,folder):
     with (folder/'geography.csv').open('w',newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['area','volume','vicinity','scope','layer','issue','name','type','longitude','latitude',
-                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %',
+                         'metres','SWBD at location','visible from','joined at','units','stroke count','path lon lat','crossing in volume','OSM bridge overlap %','WorldCover 2021 water metres',
                          'Water frequency 1984–2024 %','Minimum in 5×5 pixels %','Maximum in 5×5 pixels %'])
         for i,case in enumerate(cases,1):
             for row in case['rows']:
@@ -438,7 +457,7 @@ def write(cases,folder):
                                  row['metres'],row.get('survey',''),row.get('at',''),row.get('until',''),
                                  case['units'],len(row.get('group',[])) or '',
                                  ' '.join(f'{x:.6f},{y:.6f}' for x,y in row['path']),
-                                 row.get('crossing',''),row.get('overlap',''),*row.get('occurrence',['','',''])])
+                                 row.get('crossing',''),row.get('overlap',''),row.get('waterMetres',''),*row.get('occurrence',['','',''])])
     for case in cases:
         for row in case['rows']:
             del row['path']
@@ -451,7 +470,7 @@ if __name__=='__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('survey',type=Path,nargs='?',default=RESULTS/'survey')
     args.add_argument('--fetch-missing',action='store_true',
-                      help='Download missing SWBD tiles and long-term water frequency for flagged places.')
+                      help='Download missing SWBD tiles and satellite evidence for flagged locations.')
     args.add_argument('--fetch-bridges',action='store_true',
                       help='Cache OpenStreetMap bridge traces near road and railway crossings.')
     options = args.parse_args()

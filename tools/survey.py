@@ -5,7 +5,7 @@ for a coastal arc, the two crossings with the base drawing. These points
 select shapes only. Gazetteer coordinates are never moved.
 """
 from functools import lru_cache
-from math import floor
+from math import cos, floor, hypot, radians
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -21,6 +21,19 @@ import big_coast
 import shared_islands
 import coastal_sections
 from coastal_sections import grid, polygon, vertex
+
+
+def metres(lat):
+    return 111195*cos(radians(lat)),111195
+
+
+def distance(a,b):
+    x,y = metres((a[1]+b[1])/2)
+    return hypot(x*(a[0]-b[0]),y*(a[1]-b[1]))
+
+
+def length(path):
+    return sum(distance(a,b) for a,b in zip(path,path[1:]))
 
 
 def tile_bounds(name):
@@ -46,6 +59,24 @@ def tile(folder, name, code):
             water.append(set_precision(build_area(node(rings)),1e-7))
     body = union_all(water)
     return tile_bounds(name).difference(body) if code=='BA040' else body
+
+
+def water_hits(tree, tiles, folder):
+    # Collect the polygons touching each feature before clipping. A tile
+    # edge through the middle of a channel is not a bank.
+    wet = {}
+    for name,bounds in tiles.items():
+        if not len(tree.query(bounds,predicate='intersects')):
+            continue
+        for code in ('BA040','BH080','BH140'):
+            shape = tile(folder,name,code)
+            if code=='BA040':
+                shape = bounds.difference(shape)
+            for body in get_parts(shape):
+                for i in tree.query(body,predicate='intersects'):
+                    wet.setdefault(i,[]).append(body)
+    for i in sorted(wet):
+        yield i,union_all(wet[i])
 
 
 def features(folder, volume):
