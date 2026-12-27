@@ -12,7 +12,7 @@ function reveal(scale,start,width=.18,end=Infinity){
 // extend to the camera limit so later collisions remain visible to the planner.
 function labelFade(limit,width=.18){
  return {
-  lastStart:limit/(1+width),
+  width,lastStart:limit/(1+width),
   opacity:(scale,start,end=Infinity)=>reveal(scale,start,width,end)
  }
 }

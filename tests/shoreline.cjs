@@ -324,6 +324,14 @@ const settled={x:0,y:0,dx:shoreTown.dx,dy:shoreTown.dy};
 assert(inletTest(settled,label,shoreTown.start,chartLimit).last<chartLimit,
        'village kept a permanent bank crossing despite a clear alternative');
 
+// This wider inlet clears before full zoom but crosses the letters
+// for most of the approach. The south side clears during one fade.
+const wideInlet=[-.006,.004,-.006,-.006,.006,-.006,.006,.004];
+const opposite=[{samples:[-1,.145,1,1,.145,1]}];
+const besideBend=planLabel([opposite,[],[],[],[],[],[{bank:wideInlet,start:90}]],label,chartLimit,true);
+assert(besideBend.dy>0&&besideBend.start>inlandTown.start,
+       'village chose a prolonged bank crossing over a short wait');
+
 // The village has a clear choice on either side. Keep space for a
 // later lake sign 24 pixels away at full zoom, in either direction.
 for(const side of [-1,1]){

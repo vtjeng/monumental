@@ -57,11 +57,11 @@ function coversFineSign(box){
 // road or river, leave space for one similar name near the proposed position
 // when the last villages appear. Include anchors still waiting to print.
 let neighbours;
-function crowded(b,word){
+function crowded(b,word,scale=nameFade.lastStart){
  neighbours??=[...detailTowns,...chartLandmarks,...localLandmarks].sort((a,b)=>a[1]-b[1]);
  const room=2*word.width;
- const rx=(word.width+Math.abs(b.dx)+room)/nameFade.lastStart;
- const ry=(word.height+Math.abs(b.dy)+room)/nameFade.lastStart;
+ const rx=(word.width+Math.abs(b.dx)+room)/scale;
+ const ry=(word.height+Math.abs(b.dy)+room)/scale;
  let lo=0,hi=neighbours.length;
  while(lo<hi){
   const mid=(lo+hi)>>1;
@@ -133,6 +133,13 @@ function planNames(p){
     if(last>show)wetUntil=last;
     banks??=borderIndex(paths[6].map(line=>({points:line.bank,start:line.start})));
     wetUntil=Math.max(wetUntil,lastContact(b,word,show,end,banks));
+    // Allow one fade's worth of zoom to avoid a persistent bank
+    // through the letters. Leave crowded sites their earliest slot
+    // so the next batch of small signs still has room.
+    if(village&&wetUntil>show*shortWait&&wetUntil<end&&!crowded(b,word,fineScale)){
+     const ink=lastContact(b,{...word,margin:0},show,end,banks);
+     if(ink>show*shortWait)cost=Math.max(cost,s*(1+nameFade.width))
+    }
     // Give a permanent inland crossing the same weight as a coast.
     // Only the score changes. Even a crowded name can keep its slot.
     if(wetUntil>=end){
