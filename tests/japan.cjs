@@ -40,6 +40,8 @@ for(const site of sites){
    assert(photo===site.num||buildingPhotos[photo],name)
   })
  }
+ assert(site.why&&site.look&&site.why!==site.look,site.name);
+ assert.equal(new URL(site.url).protocol,'https:',site.name);
  assert.match(site.slug,/^[a-z0-9-]+$/);
  assert.match(site.jp,/^[ぁ-ヿ一-龯]+$/);
  for(const [name,jp,lat,lon] of site.buildings){

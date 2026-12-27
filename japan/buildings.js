@@ -3,47 +3,47 @@
 // Schematic positions in percent, north up. Separate close neighbours for legibility.
 const complexes={
  3:[
-  {"photo":101,"drawing":[5,43,246,170],"label":"金堂","x":40,"y":35,"note":"Look under the two tiers of eaves. The upper gallery is set back, leaving the lower roof visible on all four sides."},
-  {"photo":102,"drawing":[314,5,140,246],"label":"五重塔","x":21,"y":72,"note":"Count the five roofs from the bottom up. Each projects a little less than the one below."},
-  {"photo":103,"drawing":[517,34,246,188],"label":"夢殿","x":79,"y":30,"note":"Follow the railing around the octagonal hall. Each change of direction lines up with a ridge in the roof."}
+  {"photo":101,"drawing":[5,43,246,170],"label":"金堂","x":40,"y":35,"note":"The hall shelters a bronze group of the Buddha and two attendants beneath a canopy. Outside, the upper gallery steps back, exposing the roof over the lower one."},
+  {"photo":102,"drawing":[314,5,140,246],"label":"五重塔","x":21,"y":72,"note":"The five roofs taper towards the spire, but some of the oldest work is at ground level. Clay figures made in 711 tell stories from the life of the Buddha."},
+  {"photo":103,"drawing":[517,34,246,188],"label":"夢殿","x":79,"y":30,"note":"The octagonal hall stands on the site of Prince Shōtoku’s private palace. Monks still hold services here in his memory."}
  ],
  4:[
-  {"photo":4,"drawing":[773,46,246,164],"label":"大仏殿","x":27,"y":29,"note":"Two gold ornaments turn up at the ends of the ridge. Below them, a curved canopy marks the central entrance."},
-  {"photo":104,"drawing":[1029,47,246,162],"label":"南大門","x":27,"y":76,"note":"Look up through the three openings. The horizontal beams pass through the great columns, leaving the frame exposed."},
-  {"photo":105,"drawing":[5,304,246,160],"label":"二月堂","x":74,"y":23,"note":"The veranda runs along the hillside. Look beneath the floor to see the posts that carry it over the slope."},
-  {"photo":106,"drawing":[261,322,246,124],"label":"法華堂","x":71,"y":65,"note":"Compare the white panels on the long side with the dark wooden doors at the front. A single roof covers both parts of the hall."}
+  {"photo":4,"drawing":[773,46,246,164],"label":"大仏殿","x":27,"y":29,"note":"The hall has twice burnt down since Emperor Shōmu commissioned the Great Buddha. Above the central doors, a small window opens at the level of the Buddha’s face."},
+  {"photo":104,"drawing":[1029,47,246,162],"label":"南大門","x":27,"y":76,"note":"The gate had to accommodate two colossal wooden guardians. Temple records credit the sculptors with finishing the pair in just 69 days."},
+  {"photo":105,"drawing":[5,304,246,160],"label":"二月堂","x":74,"y":23,"note":"Each March, monks carry torches along the veranda during rites of repentance that the temple traces back to 752."},
+  {"photo":106,"drawing":[261,322,246,124],"label":"法華堂","x":71,"y":65,"note":"Tōdai-ji’s oldest building takes its name from the Lotus Sutra ceremony once held here in the third month of the year."}
  ],
  6:[
-  {"photo":6,"drawing":[517,287,246,193],"label":"陽明門","x":46,"y":73,"note":"Look for the white columns beneath the deep band of carvings. The curved gable marks the passage through the gate."},
-  {"photo":107,"drawing":[773,321,246,126],"label":"本殿","x":55,"y":26,"note":"The Karamon gate frames the approach to the worship hall. Behind it, a connecting chamber leads to the main sanctuary."}
+  {"photo":6,"drawing":[517,287,246,193],"label":"陽明門","x":46,"y":73,"note":"More than 500 figures cover the gate. Look among the sages and mythical beasts for children at play."},
+  {"photo":107,"drawing":[773,321,246,126],"label":"本殿","x":55,"y":26,"note":"The sanctuary enshrines Tokugawa Ieyasu as a deity. A short room joins it to the worship hall, bringing three buildings under a continuous roof."}
  ],
  8:[
-  {"photo":108,"drawing":[1029,330,246,108],"label":"古書院","x":25,"y":41,"note":"The white sliding panels meet at a right angle. Follow the line under them to see how the rooms stand above the garden."},
-  {"photo":109,"drawing":[5,566,246,148],"label":"松琴亭","x":75,"y":57,"note":"The thatch comes down almost to the top of the openings. Thin posts leave the corner open to the garden."}
+  {"photo":108,"drawing":[1029,330,246,108],"label":"古書院","x":25,"y":41,"note":"A bamboo platform extends out from the veranda. When the screens slide back, the room opens towards the pond for moon viewing."},
+  {"photo":109,"drawing":[5,566,246,148],"label":"松琴亭","x":75,"y":57,"note":"Tea guests entered through a low opening. From inside they could see the prince’s residence across the pond, framed by the pavilion itself."}
  ],
  11:[
-  {"photo":11,"drawing":[261,565,246,150],"label":"銀閣","x":28,"y":68,"note":"Compare the straight lines of the lower shutters with the curved window heads upstairs."},
-  {"photo":110,"drawing":[517,563,246,153],"label":"東求堂","x":72,"y":30,"note":"A small gable rises above the broad sweep of the roof. Look for the narrow veranda along the garden side."}
+  {"photo":11,"drawing":[261,565,246,150],"label":"銀閣","x":28,"y":68,"note":"The two storeys had different uses. The lower floor has the proportions of a residence, while the upper floor houses a shrine to Kannon."},
+  {"photo":110,"drawing":[517,563,246,153],"label":"東求堂","x":72,"y":30,"note":"Yoshimasa kept an image of Amida Buddha in this private chapel. Its low roof gives few clues to the rooms tucked behind the sliding screens."}
  ],
  12:[
-  {"photo":111,"drawing":[773,575,246,129],"label":"大広間","x":30,"y":28,"note":"The audience hall faces the garden. A high triangular gable rises above a much lower line of eaves."},
-  {"photo":12,"drawing":[1029,575,246,129],"label":"唐門","x":70,"y":71,"note":"Trace the wave of the central gable. The opening beneath it frames the approach to the palace."}
+  {"photo":111,"drawing":[773,575,246,129],"label":"大広間","x":30,"y":28,"note":"Here in 1867 the last shogun consulted men from forty domains about returning power to the emperor. A change in floor level set his seat above his visitors."},
+  {"photo":12,"drawing":[1029,575,246,129],"label":"唐門","x":70,"y":71,"note":"The Karamon announced the entrance to the shogun’s palace. Look beneath the curved gable for the carved animals that guard the approach."}
  ],
  15:[
-  {"photo":15,"drawing":[5,802,246,188],"label":"大天守","x":30,"y":35,"note":"Narrow openings break up the dark walls. Compare them with the white plaster around the gables."},
-  {"photo":112,"drawing":[261,793,246,206],"label":"月見櫓","x":72,"y":67,"note":"The red railing runs around the open corner. Compare the width of the openings with the narrow windows of the keep."}
+  {"photo":15,"drawing":[5,802,246,188],"label":"大天守","x":30,"y":35,"note":"Five tiers of roofs conceal six floors. The castle’s defenders could cover the full width of the moat with matchlock fire."},
+  {"photo":112,"drawing":[261,793,246,206],"label":"月見櫓","x":72,"y":67,"note":"The builders left out the firing ports. Attendants could remove the sliding shutters so that guests seated on the mats could see the moon rise in the east."}
  ],
  23:[
-  {"photo":23,"drawing":[555,773,169,246],"label":"五重塔","x":72,"y":68,"note":"Follow the corners of the five roofs up to the metal spire. The lowest roof spreads well beyond the entrance."},
-  {"photo":115,"drawing":[773,839,246,114],"label":"表書院","x":28,"y":29,"note":"The veranda stretches along the edge of the pond. This early photograph shows the gable projecting towards the garden."}
+  {"photo":23,"drawing":[555,773,169,246],"label":"五重塔","x":72,"y":68,"note":"The imperial family commissioned the pagoda in memory of Emperor Daigo. Completed in 951, it is the oldest wooden building in Kyoto."},
+  {"photo":115,"drawing":[773,839,246,114],"label":"表書院","x":28,"y":29,"note":"The room overlooks the garden Toyotomi Hideyoshi designed for his cherry-blossom gathering in 1598. Open shutters turn the long side of the room into a viewing stand."}
  ],
  51:[
-  {"photo":51,"drawing":[1042,773,220,246],"label":"多宝塔","x":64,"y":26,"note":"The lower storey is square. Look between the roofs for the white curve where the tower changes shape."},
-  {"photo":113,"drawing":[5,1060,246,184],"label":"本堂","x":33,"y":72,"note":"The floor projects out over the rocks. Look below the veranda for the frame of timber posts supporting it."}
+  {"photo":51,"drawing":[1042,773,220,246],"label":"多宝塔","x":64,"y":26,"note":"This is Japan’s oldest surviving example of a tahōtō. A rounded upper storey rests on a square lower one, each with its own roof."},
+  {"photo":113,"drawing":[5,1060,246,184],"label":"本堂","x":33,"y":72,"note":"Legend has it that Murasaki Shikibu conceived The Tale of Genji here while looking at the full moon. The main hall stands high above the rocks that give the temple its name."}
  ],
  55:[
-  {"photo":55,"drawing":[261,1083,246,137],"label":"飛雲閣","x":72,"y":68,"note":"The upper rooms sit off centre. Follow the changes in roof height from the water’s edge to the top floor."},
-  {"photo":114,"drawing":[517,1085,246,134],"label":"御影堂","x":28,"y":30,"note":"Look along the row of posts supporting the eaves. The open gallery wraps around the corner of the hall."}
+  {"photo":55,"drawing":[261,1083,246,137],"label":"飛雲閣","x":72,"y":68,"note":"The pavilion takes its name from the way its roofs seem to float above one another. On the first storey two unlike gables sit side by side above the water."},
+  {"photo":114,"drawing":[517,1085,246,134],"label":"御影堂","x":28,"y":30,"note":"The temple holds its major ceremonies here before a wooden image of Shinran. The great roof shelters a congregation spread across a single broad floor."}
  ]
 };
 
