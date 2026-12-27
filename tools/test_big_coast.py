@@ -26,6 +26,22 @@ class SurveyWindows(unittest.TestCase):
                 self.assertEqual(set(records),{(7,i) for i in range(5)})
             self.assertEqual(requests.call_count,5)
 
+    def test_retry_failed_groups_without_accepting_partial_results(self):
+        # A disjoint group can fail even when both local queries work.
+        # A failed single query must still stop the build.
+        points = [(0,0),(2,2)]
+        error = json.dumps({'error':{'code':500,'message':'Error performing query operation'}})
+        def result(i):
+            return json.dumps({'features':[{'attributes':{'OBJECTID':i}}]})
+        with TemporaryDirectory() as tmp, patch('subprocess.check_output',
+                side_effect=[error,result(1),error,error,result(2)]) as requests:
+            with self.assertRaises(ValueError):
+                big_coast.windows(Path(tmp),points,(9,),.1)
+            for _ in range(2):
+                rows = big_coast.windows(Path(tmp),points,(9,),.1)
+                self.assertEqual(set(rows),{(9,1),(9,2)})
+            self.assertEqual(requests.call_count,5)
+
     def test_distinguish_filtered_road_windows(self):
         def fetch(layer,where,outFields,**kwargs):
             self.assertEqual(outFields,'OBJECTID,FGSRJL')

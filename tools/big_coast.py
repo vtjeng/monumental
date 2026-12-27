@@ -12,11 +12,17 @@ from shapely import LineString, MultiLineString, box, get_parts, line_merge, uni
 SERVICE = 'https://geoservices.big.go.id/rbi/rest/services/BASEMAP/Rupabumi_Indonesia/MapServer'
 
 
+class ServerError(ValueError):
+    """A failed query on the BIG server."""
+
+
 def request(layer=21,**options):
     url = f'{SERVICE}/{layer}/query?'+urlencode(dict(**options,f='json'))
     raw = subprocess.check_output(['curl','--compressed','-fsS','--retry','2','--max-time','120',url])
     data = json.loads(raw)
     if 'error' in data:
+        if data['error'].get('code')==500:
+            raise ServerError(data['error'])
         raise ValueError(data['error'])
     return data
 
@@ -38,10 +44,18 @@ def windows(cache, locations, layers, radius, *, fields=('NAMOBJ',), where=''):
         if path.exists():
             data = json.loads(path.read_bytes())
         else:
-            data = request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
-                           inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
-                           outFields=','.join(('OBJECTID',*fields)),maxAllowableOffset=.00004,
-                           geometryPrecision=6,where=where or '1=1')
+            try:
+                data = request(layer,geometry=geometry,geometryType='esriGeometryPolygon',
+                               inSR=4326,spatialRel='esriSpatialRelIntersects',outSR=4326,
+                               outFields=','.join(('OBJECTID',*fields)),maxAllowableOffset=.00004,
+                               geometryPrecision=6,where=where or '1=1')
+            except ServerError:
+                # Some disjoint searches fail as a group. Cache the
+                # combined result only after every part has succeeded.
+                half = len(points)//2
+                if not half:
+                    raise
+                data = {'features':fetch(layer,points[:half],span)+fetch(layer,points[half:],span)}
             path.write_text(json.dumps(data,separators=(',',':')))
         if data.get('exceededTransferLimit'):
             half = len(points)//2
