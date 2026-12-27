@@ -65,13 +65,14 @@ function findPlace(q){
  const matches=landmarks.filter(named);
  if(matches.length===1){
   const [name,lon,lat]=matches[0];
-  return {name,lon,lat,detail:true}
+  return {name,lon,lat,landmark:matches[0]}
  }
 }
-function showPlace({lon,lat,detail}){
+function showPlace({lon,lat,landmark}){
  stopMotion();zoomAnchor=null;
+ requestedLandmark=landmark;
  // Small landmarks have later label thresholds than the main towns.
- const z=detail?plateLimit:Math.min(plateLimit,Math.max(9,180/base));
+ const z=landmark?plateLimit:Math.min(plateLimit,Math.max(9,180/base));
  goal=limitCamera(...conic(lon,lat),z);
  motion=requestAnimationFrame(tick)
 }

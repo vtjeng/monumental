@@ -178,6 +178,14 @@ def check_search(page,volume):
         for query, label in [('Kawar Lake', 'Kawar Lake'), ('Bad Reserved Forest', 'Bād Reserved Forest')]:
             field.fill(query)
             assert page.get_by_role('button',name=f'Show {label} on map').is_visible()
+        # Two island forts can compete for a single label on a narrow map.
+        # A search must reveal the chosen name as well as centre the camera.
+        for fort in ('Janjīra Fort','Kansa Fort'):
+            field.fill(fort)
+            page.get_by_role('button',name=f'Show {fort} on map').click()
+            page.wait_for_function("""name=>!motion && !words.pending && words.some(i=>
+                i.feature && i.str===name && i.t<=level/ratio &&
+                Math.hypot(i.x*layoutZoom+tx-w/2,i.y*layoutZoom+ty-h/2)<1)""",arg=fort)
     elif volume=='indonesia':
         queries={'Jawa Tengah':1,'Candi Borobudur':1,'Jogja':2}
         city='Medan'

@@ -35,7 +35,22 @@ function fixture(){
    for(const [key,runs] of shore)nameShores.set(key,runs);
    return compose(1000,850).items.find(n=>n.minor)
   }
-  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore}
+  function neighbours(assert){
+   // Two island forts about four kilometres apart. Only the wider
+   // sheet has room for both signs, with the names facing outwards.
+   landmarks.splice(0,landmarks.length,['Outer',87,12,'fort'],['Inner',86.968,11.978,'fort']);
+   const names=(w,h)=>compose(w,h).items.filter(i=>i.feature).map(i=>i.str).sort();
+   assert.deepEqual(names(1000,850),['Inner','Outer']);
+   assert.deepEqual(names(390,456),['Outer']);
+   requestedLandmark=landmarks[1];
+   assert.deepEqual(names(390,456),['Inner']);
+   assert.deepEqual(names(1000,850),['Inner','Outer']);
+   // The narrowest sheet never reaches the usual scale for a wood.
+   requestedLandmark=['Wood',87,12,'wood'];
+   landmarks.push(requestedLandmark);
+   assert.deepEqual(names(200,350),['Wood']);
+  }
+  return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,neighbours}
  }
 const setup=new Function('document','Path2D','localTowns',src+'\nreturn ('+fixture+')()');
 const doc={querySelector:()=>({getContext:()=>ctx})};
@@ -154,6 +169,7 @@ for(const [W,H] of [[320,338],[390,456],[412,495],[568,390],[650,768],[705,720],
  }
 }
 const villages=[];
+setup(doc,Path2D).neighbours(assert);
 const {villageBesideShore}=setup(doc,Path2D,villages);
 villages.push(['Village',87,12]);
 const east=villageBesideShore(1),west=villageBesideShore(-1);

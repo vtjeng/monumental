@@ -118,7 +118,7 @@ function shoreUntil(x,y,dx,dy,width,height,t,margin){
  const last=lastContact(b,word,t*base,maxT*base,nameShores);
  return last===maxT*base?maxT:last/base
 }
-function composeNames(inBatches=false){
+function composeNames(inBatches=false,priority=null){
  const placed=[],metrics=new Map();
  previousType.clear();
  for(const word of words)if(word.bitmap&&!word.minor)previousType.set(word.str,word);
@@ -348,6 +348,7 @@ function composeNames(inBatches=false){
   return band(text,x,y,span*base,angle*rad,rise*base,size*(small?.9:1),kind,min)
  }
  c.save();c.resetTransform();c.textAlign='center';c.textBaseline='middle';c.letterSpacing='0px';
+ if(priority)landmark(priority);
  cities.slice(0,22).forEach(t=>town(t,0));
  letteringPlan.forEach(province);
  for(const [name,lo,la,len,angle,bow,size] of [
@@ -546,18 +547,37 @@ function composeNames(inBatches=false){
  }
  // Give water, terrain and historic landmarks a place before fitting
  // villages. Keep the sign and its name together as the map scales.
- for(const [str,lon,lat,feature] of landmarks){
+ function landmark(row){
+  const [str,lon,lat,feature]=row;
   const [x,y]=planPoint(lon,lat),fs=10.8,font=fontOf('italic',fs),W=sizeOf(str,font);
-  const first=Math.max(5,(feature==='fort'||feature==='lake'?104:132)/base);
-  let best;
+  const usual=Math.max(5,(feature==='fort'||feature==='lake'?104:132)/base);
+  const first=row===priority?Math.min(usual,nameFade.lastStart):usual;
+  // A neighbouring sign can fit beside the lettering even when the
+  // rectangle enclosing both would block it. Reserve the ink separately.
+  const sign=box(x,y,0,0,12,12),on=startFor(sign,first);
+  if(on>=maxT)return;
+  let best,waterEnd=Infinity;
   for(const [a,b] of [[1,0],[-1,0],[0,-1],[0,1]]){
    const dx=a*(W/2+8),dy=b*(fs/2+7);
-   const bounds=box(x,y,a*(W/2+1),b*fs/2,W+(a?20:6),fs+(a?7:17));
-   const t=startFor(bounds,first,best?.t??maxT);
-   if(t<(best?.t??maxT))best={x,y,dx,dy,str,W,fs,font,sx:1,sy:1,t,b:bounds,dot:5,feature,fill:signs[feature].ink,halo:1.65};
-   if(t===first)break
+   const label=box(x,y,dx,dy,W+4,fs+3);
+   const t=startFor(label,on,best?.t??maxT);
+   if(t>=maxT||best&&t>best.t)continue;
+   const last=shoreUntil(x,y,dx,dy,W,fs,t);
+   if(best&&t===best.t&&last>=waterEnd)continue;
+   waterEnd=last;
+   best={x,y,dx,dy,str,W,fs,font,sx:1,sy:1,t,rects:[sign,label],dot:5,feature,fill:signs[feature].ink,halo:1.65};
+   if(t===on&&!last)break
   }
-  if(best)add(best,[best.b],best.t)
+  if(best)return add(best,best.rects,best.t)
+ }
+ for(const row of landmarks){
+  if(row===priority)continue;
+  const fitted=landmark(row);
+  if(fitted||row!==requestedLandmark)continue;
+  // Keep the ordinary layout when both names fit. If a search result
+  // lost its place, reserve it first on a single retry before fitting villages.
+  c.restore();
+  return composeNames(inBatches,row)
  }
  // Small settlements take free space only after sites, states and towns.
  // Each combined box includes both the dot and the label. Its starting

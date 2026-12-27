@@ -13,6 +13,7 @@ const planProjected=(u,v)=>[w/2+(u-centreLon())*base*.93,h/2+(principal-v)*base]
 const planPoint=(lon,lat)=>planProjected(...conic(lon,lat));
 const inkRatio=z=>1+.38*(1-Math.pow(z,-.7));
 let ratio=1, tx=0,ty=0, pinBase,layoutKey='',words=[],readyToPrint=false;
+let requestedLandmark=null;
 let resizePlan=null,layoutZoom=1;
 const screen=(u,v)=>[w/2+(u-cx)*scale*.93,h/2+(cy-v)*scale];
 const project=(lon,lat)=>screen(...conic(lon,lat));
@@ -113,7 +114,8 @@ function planSheet(){
  if(resizePlan){pinSize=pinBase*ratio;return}
  pinBase=Math.min(21,Math.max(small?(base<8.2?14:base<10.2?16:17):16,Math.round(11.8+base*.18)));
  pinSize=pinBase*ratio;
- const key=[w,h,within.map(s=>s.num).join('.')].join('/');
+ if(within.length)requestedLandmark=null;
+ const key=[w,h,within.map(s=>s.num).join('.'),requestedLandmark?.[0]].join('/');
  if(layoutKey===key)return;
  layout();
  fitRuler();
