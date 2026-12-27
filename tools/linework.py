@@ -372,10 +372,8 @@ for keys,files,tol,limit in [
     def count():
         return sum(len(l) for l in lines(group))
     if 'rivers' in group:
-        # The two Yamuna reaches already meet. Drop a zero-area retrace
-        # between them, leaving the mapped loops of real channels intact.
-        streams = group['rivers'][2]
-        streams.remove([(77223,28694),(77223,28689),(77223,28695),(77223,28694)])
+        for layer in group['rivers']:
+            layer[:] = [line for line in layer if not confluences.retrace(line)]
         starts,names,numbers,captions = river_timing(group['rivers'],data['waterways'])
     if 'railPaths' in group:
         tracks = [(tier,line) for tier,layer in enumerate(group['railPaths']) for line in layer]

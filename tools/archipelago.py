@@ -51,6 +51,14 @@ def parts(g):
         for member in g.geoms: yield from parts(member)
     else: yield g
 
+def vertices(line):
+    points = []
+    for x,y,*_ in line.coords:
+        pt = round(x*100000),round(y*100000)
+        if not points or points[-1] != pt:
+            points.append(pt)
+    return points
+
 def add(group, path, tolerance=0):
     # One grid unit is 0.05 CSS pixels at the closest view. Never run an
     # overview simplification on a boundary that readers can zoom into.
@@ -58,11 +66,7 @@ def add(group, path, tolerance=0):
         path = path.simplify(tolerance, preserve_topology=False)
     for piece in parts(path):
         line = piece.exterior if group < 2 else piece
-        points = []
-        for x,y,*_ in line.coords:
-            pt = round(x*100000),round(y*100000)
-            if not points or points[-1] != pt:
-                points.append(pt)
+        points = vertices(line)
         if len(points) >= (4 if group < 2 else 2):
             out[group].append(points)
 
@@ -94,8 +98,10 @@ for name in ['admin_0_countries','rivers_lake_centerlines','roads']:
                 elif name == 'roads':
                     regional_roads.append((3 if record.record['scalerank']<=6 else 5,part))
                 elif part.length > .32 and not indonesia.contains(part.representative_point()):
-                    add(2,part)
-                    river_numbers.append(record.record['rivernum'])
+                    line = vertices(part)
+                    if not confluences.retrace(line):
+                        out[2].append(line)
+                        river_numbers.append(record.record['rivernum'])
 
 # The regional rivers come from the same survey as India's. Join
 # numbered sections before assigning a reveal scale to each reach.

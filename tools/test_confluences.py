@@ -43,6 +43,17 @@ class Confluences(unittest.TestCase):
         other = [(-240,-2),(240,-2)]
         self.assertFalse(confluences.join([self.branch,self.trunk,other],[1,0,0],None))
 
+    def test_only_drop_closed_retraces_at_drawing_precision(self):
+        # Rounding can collapse a narrow channel loop to a point or
+        # leave a stroke running back and forth along the same line.
+        for path in [[(1,1),(1,1)],[(1,1),(-3,-3),(2,2),(1,1)]]:
+            self.assertTrue(confluences.retrace(path))
+        # Open channels, narrow islands and figure eights survive.
+        # Signed area alone cannot distinguish the last from a retrace.
+        for path in [[(1,1),(2,2)],[(0,0),(1,50),(1,51),(0,0)],
+                     [(0,0),(2,2),(0,2),(2,0),(0,0)]]:
+            self.assertFalse(confluences.retrace(path))
+
     def test_rejoin_a_split_course_only_with_the_same_source_number(self):
         pieces = [[(-100,-50),(0,0)],[(6,0),(40,100)]]
         confluences.seams(pieces,[1,2],[0,0])

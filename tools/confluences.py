@@ -5,10 +5,15 @@ from math import dist, floor
 from urllib.request import urlretrieve
 
 import shapefile
-from shapely import LineString, Point, STRtree, distance, line_interpolate_point
+from shapely import LineString, MultiPoint, Point, STRtree, distance, line_interpolate_point
 from shapely.ops import substring
 
 from coastal_sections import vertices
+
+
+def retrace(path):
+    """A closed stroke collapsed to a point or a straight line by rounding."""
+    return path[0]==path[-1] and MultiPoint(path).convex_hull.area==0
 
 
 def seams(lines, numbers, starts, *, units=1):
