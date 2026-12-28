@@ -294,12 +294,22 @@ regionToggle.onclick=()=>{
  try{localStorage.setItem(regionKey,regionPreference)}catch{}
  draw()
 };
-// Only offer the inset when it adds sites and leaves the drawing clear.
-function drawRegion(obstacles,artwork){
+function drawRegion(controls){
  const enabled=regionPreference??String(!plan.small);
  if(regionToggle.ariaPressed!==enabled)regionToggle.ariaPressed=enabled;
- region.hidden=true;
- if(flight||enabled!=='true')return;
+ if(enabled!=='true'){region.hidden=true;return}
+ // Anchor to the upper right. Only the map dimensions and fixed controls
+ // determine the footprint, even while the camera is moving.
+ const [toolbar,zoom]=controls;
+ const width=Math.min(120,Math.max(72,Math.floor(Math.min(w,h)*.22)))+8;
+ const height=Math.round((width-8)*h/w)+8;
+ const left=w-width-10;
+ const top=left>toolbar.x+toolbar.dx+6?10:Math.ceil(toolbar.y+toolbar.dy+8);
+ if(top+height+6>zoom.y-zoom.dy){region.hidden=true;return}
+ // Keep the inset steady in transit. Once the map settles, give a site
+ // in this corner its tap target instead of moving the inset elsewhere.
+ const moving=!!(flight||panTimer)&&!reduceMotion.matches;
+ if(moving&&region.hidden)return;
  // One more map on each side. At street scale keep roughly 18 km
  // across, enough to see the neighbouring districts of Kyoto.
  const scale=Math.max(base,Math.min(camera.scale/3,Math.max(w,h)/.16));
@@ -307,41 +317,26 @@ function drawRegion(obstacles,artwork){
  const points=[];
  for(const site of within){
   const [u,v]=project(site.lon,site.lat);
-  if(inside(u,v))continue;
+  if(inside(u,v)){
+   if(!moving&&u>left-20&&v>top-20&&v<top+height+20){region.hidden=true;return}
+   continue
+  }
   const x=(u-w/2)*ratio,y=(v-h/2)*ratio;
   if(inside(w/2+x,h/2+y))points.push({x,y})
  }
- if(!points.length)return;
- const size=Math.min(120,Math.max(84,Math.floor(Math.min(w,h)*.245)));
- const occupied=obstacles.concat(artwork);
- // Try a smaller inset on a crowded sheet. Allow 8px for its border and padding.
- for(const width of [size,72]){
-  const height=Math.round(width*h/w)+8;
-  const dx=(width+8)/2,left=dx+10,right=w-left;
-  const dy=height/2,top=obstacles[0].y+obstacles[0].dy+dy+8,bottom=h-dy-10;
-  // Try the corners first. In Kyoto there can be a clear margin
-  // between the two lakeside temples even when every corner is occupied.
-  const positions=[[left,bottom],[left,top],[right,top],[right,bottom]];
-  for(let y=top+12;y<bottom;y+=12)positions.push([left,y],[right,y]);
-  const place=positions.find(([x,y])=>edgeInk(x,y,dx,dy,occupied)>0);
-  if(!place)continue;
-  const [x,y]=place;
-  obstacles.push({x,y,dx,dy});
-  region.style.left=x-dx+'px';region.style.top=y-dy+'px';
-  region.style.width=2*dx+'px';region.style.height=height+'px';
-  drawDistrict(scale,points);
-  region.classList.toggle('right',x===right);
-  region.classList.toggle('top',y<h/2);
-  region.setAttribute('aria-label','Zoom out for '+groupSize(points.length));
-  region.hidden=false;
-  region.onclick=event=>{
-   if(event.detail&&dragged)return;
-   region.classList.remove('hint');
-   frame.focus({preventScroll:true});
-   travel({...camera,scale})
-  };
-  return
- }
+ region.hidden=!moving&&!points.length;
+ if(region.hidden)return;
+ controls.push({x:left+width/2,y:top+height/2,dx:width/2,dy:height/2});
+ region.style.left=left+'px';region.style.top=top+'px';
+ region.style.width=width+'px';region.style.height=height+'px';
+ drawDistrict(scale,points);
+ region.setAttribute('aria-label',points.length?'Zoom out for '+groupSize(points.length):'Zoom out');
+ region.onclick=event=>{
+  if(event.detail&&dragged)return;
+  region.classList.remove('hint');
+  frame.focus({preventScroll:true});
+  travel({...camera,scale})
+ };
 }
 function drawDistrict(scale,points){
  const pen=inset,ratio=pen.canvas.width/w,k=ratio*scale;

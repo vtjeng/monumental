@@ -19,6 +19,7 @@ async()=>{
   return visible
  }
  let counts=countOffsets();
+ const insetStart=region.hidden?null:region.getBoundingClientRect();
  let intermediate=0;
  const target=Math.min(maxScale,origin.scale*zoomStep**2);
  stepZoom(zoomStep,x,y);
@@ -27,6 +28,13 @@ async()=>{
   await new Promise(requestAnimationFrame);
   const [u,v]=project(lon,lat);
   if(Math.hypot(x-u,y-v)>.1)throw Error('Zoom drifted from pointer');
+  // The inset can yield to a site at the destination, but must not
+  // disappear in flight or find another corner as the map moves.
+  if(insetStart&&(flight||!region.hidden)){
+   const box=region.getBoundingClientRect();
+   if(['x','y','width','height'].some(key=>box[key]!==insetStart[key]))
+    throw Error('Minimap moved during zoom')
+  }
   if(flight){
    const next=countOffsets();
    for(const [site,[dx,dy]] of next){

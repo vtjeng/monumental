@@ -475,7 +475,6 @@ function markSites(controls){
  c.restore()
  syncLocation();
  const obstacles=controls.concat([...stops.values()]);
- drawRegion(obstacles,artwork);
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
@@ -502,7 +501,7 @@ function paint(){
   const box=ctrl.getBoundingClientRect();
   used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
  }
- planSheet();markSites(used);
+ planSheet();drawRegion(used);markSites(used);
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }
