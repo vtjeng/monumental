@@ -437,10 +437,18 @@ async()=>{
  // Capture the actual strokes handed to the pen before viewport clipping.
  // A staged data file alone cannot catch drawing the whole network at once.
  function checkNetworks(){
+  // At the Kansai scale, hold back at least a quarter of the reaches
+  // that would otherwise compete with the small cartouches. Keep the
+  // national and close-up views on their original schedules.
+  for(const k of [85,550,2400]){
+   const expected=geography.riverStarts.filter(start=>start<k).length;
+   const shown=drainage.reduce((n,[start,lines])=>n+(start<k?lines.length:0),0);
+   if(k===550?shown>.75*expected:shown!==expected)throw Error('River detail at '+k)
+  }
   const projectPath=pathOf;
   pathOf=lines=>lines;
   try{
-   for(const [groups,lines,starts] of [[drainage,rivers,geography.riverStarts],[highways,roads,geography.roadStarts]]){
+   for(const [groups,lines,starts] of [[drainage,rivers,riverStarts],[highways,roads,geography.roadStarts]]){
     for(const k of [base,85,220,620,1900,maxScale]){
      const seen=new Map();
      for(const {path,alpha} of routePaths(groups,k))for(const line of path){

@@ -181,7 +181,13 @@ function stamp(site,size,art){
 function dotStamp(site){
  if(!site.dot){
   const ctx=surface(66,66);
-  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,4,7.5,washes[site.faith],brush(site.num),true);
+  ctx.scale(3,3);ctx.translate(11,11);
+  // A fine paper rim separates the ink from a road or river. Keep
+  // the centre translucent so neighbouring impressions can build up.
+  const rx=5.3,ry=8;
+  ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,2*Math.PI);
+  ctx.strokeStyle='#fff8dfbb';ctx.lineWidth=4;ctx.stroke();
+  oval(ctx,rx,ry,washes[site.faith],brush(site.num),true);
   ctx.canvas.style.width=ctx.canvas.style.height='22px';
   site.dot=ctx.canvas
  }

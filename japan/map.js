@@ -239,7 +239,12 @@ function network(lines,starts){
  }
  return [...groups].sort(([a],[b])=>a-b)
 }
-const drainage=network(rivers,geography.riverStarts);
+// Leave the main rivers on the country sheet. Spread the next
+// branches over three times the zoom range, then halve the spacing
+// to catch up at district scale. Preserve downstream order throughout.
+const riverStarts=geography.riverStarts.map(start=>
+ start+Math.max(0,Math.min(2*(start-90),(1500-start)/2)));
+const drainage=network(rivers,riverStarts);
 const highways=network(roads,geography.roadStarts);
 function routeFade(k,start){return reveal(k,start,.6)}
 function routePaths(groups,k){

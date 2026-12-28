@@ -330,7 +330,7 @@ function inscription(z,{s,bw,bh,start,dot,label}){
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
 // All sites start with the same oval. As the overview boats retire,
 // individual pins grow to fill their 22px buttons ahead of the roofs.
-const smallDot=7;
+const smallDot=8;
 function dotRadius(scale){return smallDot+(11-smallDot)*reveal(scale,125,1)}
 // Beyond district scale, let the smaller buildings resolve without
 // overwhelming the other inscriptions. Reserve 140 px for
