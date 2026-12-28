@@ -64,8 +64,8 @@ function updateCount(){
   $('#unit').textContent=local===1?'site':'sites'
  }
 }
-function moreSites(count){
- return count+' more '+(count===1?'site':'sites')
+function groupSize(count,unnumbered){
+ return count+(unnumbered?' ':' more ')+(count===1?'site':'sites')
 }
 // A direct hit on a dot wins over a nearby pin's extended hit area.
 let inkDots=[],pointedCount=null;
@@ -112,7 +112,7 @@ function groupButton(nodeInfo){
   const members=nodeInfo.group.hidden;
   const states=[...new Set(members.map(s=>s.state))];
   const title=states.slice(0,2).join(' · ')+(states.length>2?' …':'');
-  const detail=moreSites(members.length)+' · Zoom in';
+  const detail=groupSize(members.length,nodeInfo.unnumbered)+' · Zoom in';
   tip.replaceChildren();
   node('strong','',tip).textContent=title;
   node('em','',tip).textContent=detail;
@@ -194,10 +194,11 @@ function showCounts(stops){
   }
   const count=group.hidden.length;
   n.offset=stop.offset;
-  button.firstChild.style.translate=n.offset;
-  if(n.group?.hidden.length!==count||n.group.hidden[0]!==group.hidden[0]){
-   button.firstChild.textContent='+'+count;
-   button.setAttribute('aria-label','Zoom in to see '+moreSites(count)+' near '+group.hidden[0].town)
+  button.firstChild.style.translate=n.offset??'';
+  if(n.group?.hidden.length!==count||n.group.hidden[0]!==group.hidden[0]||n.unnumbered!==stop.unnumbered){
+   n.unnumbered=stop.unnumbered;
+   button.firstChild.textContent=n.unnumbered?'':'+'+count;
+   button.setAttribute('aria-label','Zoom in to see '+groupSize(count,n.unnumbered)+' near '+group.hidden[0].town)
   }
   n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
  }
@@ -321,7 +322,7 @@ function drawRegion(obstacles,artwork){
   inset.canvas.hidden=height===32;
   if(!inset.canvas.hidden)drawDistrict(scale,points);
   extraCount.textContent='+'+extra;
-  region.setAttribute('aria-label','Zoom out to include '+moreSites(extra)+' nearby');
+  region.setAttribute('aria-label','Zoom out to include '+groupSize(extra)+' nearby');
   region.hidden=false;
   region.onclick=event=>{
    if(event.detail&&dragged)return;

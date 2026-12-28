@@ -11,7 +11,7 @@ async()=>{
  function countOffsets(){
   const visible=new Map(),sheet=frame.getBoundingClientRect();
   for(const {site,button} of groupNodes){
-   if(!button||button.hidden||+getComputedStyle(button).opacity<.25)continue;
+   if(!button||button.hidden||!button.textContent||+getComputedStyle(button).opacity<.25)continue;
    // The lettering can slide within its hit area to stay on land.
    const r=button.firstChild.getBoundingClientRect(),[u,v]=project(site.lon,site.lat);
    visible.set(site,[r.x+r.width/2-sheet.x-u,r.y+r.height/2-sheet.y-v])
@@ -321,6 +321,11 @@ async()=>{
   for(const scale of [low,split,high,split,low]){
    camera={lon:site.lon,lat:site.lat,scale};
    paint();
+   // The country sheet prints grouped cartouches on the map canvas.
+   if(rank===52&&!pinAvailable(site)&&scale<2*base){
+    if(!inkDots.some(d=>d.x===w/2&&d.y===h/2))throw Error('Lost Murakami House before group split');
+    continue
+   }
    if(!pinAvailable(site)||(button.firstChild===site.dot)!==(rank===52)||+button.style.opacity<.98)
     throw Error('Changed site symbol at group split '+site.name+' at '+scale);
    if(rank===1&&!(+button.children[1]?.style.opacity>=.98))

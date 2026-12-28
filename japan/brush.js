@@ -37,7 +37,7 @@ function paperGrain(){
 const grain=paperGrain();
 // The pigment creeps past the edge of the ink. Retrace the oval with
 // fresh pressure and slightly different centres for every pass.
-function oval(ctx,rx,ry,colour,rand){
+function oval(ctx,rx,ry,colour,rand,taper=.08){
  const slope=(rand()-.5)*.11;
  for(let i=0;i<12;i++){
   const dx=(rand()-.5)*2,dy=(rand()-.5)*2;
@@ -45,7 +45,7 @@ function oval(ctx,rx,ry,colour,rand){
   ctx.beginPath();
   for(let j=0;j<=50;j++){
    const a=j*Math.PI/25;
-   const y=Math.sin(a),x=Math.cos(a)*(1+.08*y);
+   const y=Math.sin(a),x=Math.cos(a)*(1+taper*y);
    const r=1+Math.sin(a*3+slope*27)*.026+rand()*.034;
    const b=edge?1:.86+rand()*.19;
    ctx.lineTo(x*rx*r*b+dx+slope*ry*y,y*ry*r*b+dy)
@@ -177,7 +177,7 @@ function stamp(site,size,art){
 function dotStamp(site){
  if(!site.dot){
   const ctx=surface(66,66);
-  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,5,7,washes[site.faith],brush(site.num));
+  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,4,7.5,washes[site.faith],brush(site.num),0);
   ctx.canvas.style.width=ctx.canvas.style.height='22px';
   site.dot=ctx.canvas
  }

@@ -1,5 +1,5 @@
 ()=>{
- // Follow every count from the country view. A split can bring other
+ // Follow every group from the country view. A split can bring other
  // sites into the frame, so only pursue members of the parent group.
  const found=new Set(),rect=frame.getBoundingClientRect();
  // The national view should leave the straits visible, even when
@@ -11,9 +11,21 @@
   if(Math.abs(oval.width-2*smallDot)>.1||Math.abs(oval.height-2*smallDot)>.1)
    throw Error('Site oval differs from grouped ovals at '+s.name)
  }
- // The Kyoto count used to float offshore. Measure the lettering,
- // since the 40px button extends beyond it to keep a generous target.
  const kyoto=groupNodes.find(n=>n.site.slug==='kiyomizu-dera');
+ if(!kyoto.button||kyoto.button.hidden||groupNodes.some(n=>n.button&&!n.button.hidden&&n.button.textContent))
+  throw Error('Expected unnumbered groups on the national view');
+ // Even the sites under Kyoto's leading mark should contribute ink.
+ for(const s of within.filter(s=>s.town==='Kyoto')){
+  const [x,y]=project(s.lon,s.lat);
+  if(!inkDots.some(d=>d.x===x&&d.y===y&&d.button===kyoto.button))
+   throw Error('Missing cartouche at '+s.name)
+ }
+ const home=camera,shortcut=view;
+ // At twice the fitted scale, counts return. The Kyoto count used to
+ // float offshore. Measure its lettering inside the 40px hit area.
+ camera={lon:kyoto.site.lon,lat:kyoto.site.lat,scale:2*base};
+ paint();
+ if(!kyoto.button.textContent||kyoto.button.hidden)throw Error('Missing Kyoto count after zoom');
  const pin=kyoto.site.button.firstElementChild.getBoundingClientRect();
  const label=kyoto.button.firstChild.getBoundingClientRect(),target=kyoto.button.getBoundingClientRect();
  const centre=[label.left+label.width/2-rect.left,label.top+label.height/2-rect.top];
@@ -23,11 +35,12 @@
  if(Math.max(pin.left-label.right,label.left-pin.right,pin.top-label.bottom,label.top-pin.bottom)>8)
   throw Error('Count detached from the Kyoto dot');
  if(target.width<40||target.height<40)throw Error('Shrunken count target');
+ position(home,shortcut);
+ paint();
  // Test an exposed dot on the fitted sheet, away from the buttons.
  // The dot and count must take the reader to the same group.
  const dot=inkDots.find(({x,y})=>document.elementFromPoint(rect.x+x,rect.y+y)===canvas);
  if(!dot)throw Error('No exposed site dots');
- const home=camera,shortcut=view;
  const {group}=groupNodes.find(n=>n.button===dot.button);
  if(!group.sites.some(s=>{
   const [x,y]=project(s.lon,s.lat);
@@ -58,8 +71,9 @@
    const r=button?.getBoundingClientRect();
    if(!r||button.hidden||button.inert||!button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
     throw Error('Unreachable count at '+n.site.name);
-   const label=hidden.length+' more '+(hidden.length===1?'site':'sites');
-   if(button.textContent!=='+'+hidden.length||!button.getAttribute('aria-label').includes(label))
+   const overview=camera.scale<2*base;
+   const label=hidden.length+(overview?' ':' more ')+(hidden.length===1?'site':'sites');
+   if(button.textContent!==(overview?'':'+'+hidden.length)||!button.getAttribute('aria-label').includes(label))
     throw Error('Incorrect count at '+n.site.name);
    button.click();
    paint();

@@ -354,6 +354,7 @@ function markSites(controls){
  const radius=dotRadius(scale),dotScale=radius/11;
  const z=scale/growth;
  const stops=groupStops(),artwork=[];
+ const overview=scale<2*base;
  for(const pin of plan.pins){
   const {s,size,art,side,bw,bh,cw,ch}=pin;
   const [x,y]=project(s.lon,s.lat);
@@ -361,6 +362,9 @@ function markSites(controls){
   const {alpha,full,size:factor,caption}=inscription(z,pin);
   const stop=stops.get(s);
   const many=stop?.group.sites.length>1;
+  // On the country sheet the entire group zooms in. Print its
+  // cartouches together below, including the leading site.
+  if(overview&&(!stop||many))continue;
   const ink=edgeInk(x,y,0,0,controls);
   const opacity=ink*alpha*full,point=ink*alpha*(1-full);
   if(opacity+point<.01)continue;
@@ -422,7 +426,17 @@ function markSites(controls){
   if(group.sites.length<2)continue;
   group.hidden=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
   if(!group.hidden.length)continue;
-  placeCount(stop,controls,occupied,onLand);
+  if(overview){
+   // A pan can put the leading site under the toolbar. Anchor the
+   // keyboard and pointer target on a visible cartouche instead.
+   stop.unnumbered=true;
+   stop.ink=0;
+   for(const s of group.hidden){
+    const [x,y]=project(s.lon,s.lat),ink=edgeInk(x,y,3,3,controls);
+    if(ink>stop.ink)Object.assign(stop,{x,y,ink});
+    if(ink===1)break
+   }
+  }else placeCount(stop,controls,occupied,onLand);
  }
  showCounts(stops);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
@@ -434,7 +448,7 @@ function markSites(controls){
    const [x,y]=project(s.lon,s.lat);
    // Keep ink off the roofs and labels as they grow past nearby dots.
    let ink=edgeInk(x,y,3,3,controls);
-   for(const b of artwork){
+   if(!overview)for(const b of artwork){
     const gap=Math.max(Math.abs(x-b.x)-b.dx,Math.abs(y-b.y)-b.dy);
     ink=Math.min(ink,smooth(gap/4))
    }
