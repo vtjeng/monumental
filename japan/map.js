@@ -351,6 +351,7 @@ function markSites(controls){
  const shown=new Set(),points=[],stamps=[];
  const scale=camera.scale;
  const growth=nameScale(scale);
+ const radius=dotRadius(scale),dotScale=radius/11;
  const z=scale/growth;
  const stops=groupStops(),artwork=[];
  for(const pin of plan.pins){
@@ -361,11 +362,11 @@ function markSites(controls){
   const stop=stops.get(s);
   const many=stop?.group.sites.length>1;
   const ink=edgeInk(x,y,0,0,controls);
-  const opacity=ink*alpha*full,point=stop&&!many?ink*alpha*(1-full):0;
+  const opacity=ink*alpha*full,point=ink*alpha*(1-full);
   if(opacity+point<.01)continue;
   const el=s.button;
   let offset=0,dy=0;
-  if(point)stamps.push({outline:dotOutline,x,y,scale:1,opacity:point,pad:3});
+  if(point)stamps.push({outline:dotOutline,x,y,scale:dotScale,opacity:point,pad:3});
   if(opacity){
    const {building,label}=stamp(s,size,art);
    // The button and its lettering follow the map scale. Only the
@@ -396,7 +397,11 @@ function markSites(controls){
    // Centre the button on the oval. Asymmetric margins hold the
    // drawing at its surveyed position and keep both targets clickable.
    building.canvas.style.marginBlock=Math.max(0,-2*dy)+'px '+Math.max(0,2*dy)+'px'
-  }else if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
+  }else{
+   // Shrink the ink on the country sheet, keeping the 22px button.
+   if(el.firstChild!==dotStamp(s))el.replaceChildren(s.dot);
+   s.dot.style.scale=dotScale
+  }
   el.style.transform='translate('+(x+offset)+'px,'+(y+dy*growth)+'px) translate(-50%,-50%) scale('+(opacity?growth:1)+')';
   el.style.opacity=opacity||point;
   // Keep painting the fade without making blank paper clickable.
@@ -435,12 +440,12 @@ function markSites(controls){
    }
    if(!ink)continue;
    c.globalAlpha=ink;
-   c.drawImage(dotStamp(s),x-6,y-5,12,10);
+   c.drawImage(dotStamp(s),x-smallDot,y-smallDot,2*smallDot,2*smallDot);
    if(n.button&&c.globalAlpha>.5)inkDots.push({x,y,button:n.button})
   }
  }
  for(const {s,x,y,point} of points){
-  c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)
+  c.globalAlpha=point;c.drawImage(dotStamp(s),x-radius,y-radius,2*radius,2*radius)
  }
  c.restore()
  syncLocation();

@@ -53,7 +53,8 @@ function passClearance(lines){
 const clearRoads=passClearance(geography.roads);
 const clearPasses=passClearance([...geography.roads,...geography.rivers]);
 const clearLakes=passClearance(geography.lakes);
-const clearBanks=passClearance([...geography.shores,...geography.lakes]);
+const clearCoast=passClearance(geography.shores);
+function clearBanks(...args){return Math.max(clearCoast(...args),clearLakes(...args))}
 function planLandscape(){
  const smallestProfile=.62;
  const mountains=reservations(.08,maxScale),houses=reservations(.07,maxScale);
@@ -195,16 +196,18 @@ function planNames(order,small){
   const building=box(s.lon,s.lat,rx,ry);
   const initial=buildingSize(1);
   const miniature=box(s.lon,s.lat,rx*initial,ry*initial);
-  // A miniature must fit now, and its full size must fit by the time
-  // the map has doubled. The drawing grows more slowly than the map.
+  // Keep the country view at dot scale. Allow a miniature once a
+  // projected degree spans 300 drawing units, then wait for the
+  // coast to clear its footprint. It grows more slowly than the map.
+  const inland=clearCoast(s.lon,s.lat,miniature.rx,miniature.rx,miniature.ry,miniature.ry,300);
   // On Chikubu the island can grow only as far as the lake allows.
   // Wait for land under the miniature, then the wider oval to its west.
   const island=s===hogon;
-  const start=Math.max(layout.clearFrom(miniature,5),initial*layout.clearFrom(building,5),
+  const start=Math.max(layout.clearFrom(miniature,inland),initial*layout.clearFrom(building,inland),
    island?Math.max(1200,bw*17):0);
-  // Reserve the full oval beside a growing building. Only the
-  // building is smaller when the inscription first appears.
-  const first=Math.max(1.20*start,island?bw*56:0),f=buildingSize(first/start);
+  // Wait until district scale for the full oval, even if there is
+  // space beside an isolated building on the regional sheet.
+  const first=Math.max(550,1.20*start,island?bw*56:0),f=buildingSize(first/start);
   const preferred=s.num%3===0?-1:1;
   let choice;
   for(const side of [preferred,-preferred]){
@@ -214,7 +217,10 @@ function planNames(order,small){
      return box(s.lon,s.lat,(bw*k+cw)/2+3,(bottom-top)/2+3,side*cw/2,(top+bottom)/2)
     };
     const b=pair(1),early=pair(f);
-    const label=layout.clearFrom(early,first)===first?first:layout.clearFrom(b,first);
+    // Test the full sweep from the site to the outer edge of the
+    // cartouche, so the name cannot land across a strait.
+    const dry=clearCoast(s.lon,s.lat,b.rx-b.dx,b.rx+b.dx,b.ry+b.dy,b.ry-b.dy,first);
+    const label=dry===first&&layout.clearFrom(early,first)===first?first:layout.clearFrom(b,dry);
     let score=dy?label*1.3:label;
     const water=bank.get(s);
     if(water&&water.u*side>.24&&water.d*close<bw+cw)score+=2*label;
@@ -247,8 +253,10 @@ function planNames(order,small){
   layout.reserve(choice.b,choice.label)
  }
  // Dots may precede a full cartouche, but must not displace one.
+ // At the smallest name scale (.62), leave 32px between centres
+ // for the 22px buttons and some space beside them for counts.
  for(const pin of pins){
-  const dot=box(pin.s.lon,pin.s.lat,18,18);
+  const dot=box(pin.s.lon,pin.s.lat,26,26);
   const start=layout.clearFrom(dot,5,pin.start,pin.start);
   pin.dot=start;
   if(start<pin.start)layout.reserve(dot,start,pin.start)
@@ -320,6 +328,10 @@ function inscription(z,{s,bw,bh,start,dot,label}){
  return {alpha,full,size,caption}
 }
 function boatInk(z,start){return reveal(z,start,.18,125/nameScale(125))}
+// All sites start with the same oval. As the overview boats retire,
+// individual pins grow to fill their 22px buttons ahead of the roofs.
+const smallDot=7;
+function dotRadius(scale){return smallDot+(11-smallDot)*reveal(scale,125,1)}
 // Beyond district scale, let the smaller buildings resolve without
 // overwhelming the other inscriptions. Reserve 140 px for
 // controls and clearance around the tallest cartouche (160 px).

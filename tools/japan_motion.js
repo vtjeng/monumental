@@ -65,12 +65,33 @@ async()=>{
   position(origin,shortcut);
   paint()
  }
+ // Cross each transition in both directions. The inland temple can
+ // open at regional scale. The shrine must wait for its island to
+ // clear the miniature and then the larger cartouche.
+ for(const [site,scales] of [[sites[0],[100,300,650]],[sites[6],[1700,6200,16000]]]){
+  for(const step of [0,1,2,1,0]){
+   camera={lon:site.lon,lat:site.lat,scale:scales[step]};
+   paint();
+   const [image,label]=site.button.children;
+   if(!pinAvailable(site)||(image===site.dot)!==(step===0)||!!label!==(step===2))
+    throw Error('Wrong zoom stage at '+site.name+' at '+camera.scale);
+   if(!step)continue;
+   const land=pathOf(shores,1,true),mask=surface(1,1),sheet=frame.getBoundingClientRect();
+   for(const layer of site.button.children){
+    const r=layer.getBoundingClientRect();
+    for(const x of [r.left,r.right])for(const y of [r.top,r.bottom]){
+     if(!mask.isPointInPath(land,x-sheet.x,y-sheet.y,'evenodd'))
+      throw Error('Artwork across the shoreline at '+site.name)
+    }
+   }
+  }
+ }
  // Hold a building near the side of the viewport where its oval would
  // extend off the paper. Zoom past the point where the oval stops fitting.
  const {s,side}=plan.pins[0];
  const anchor=side<0?56:w-56;
  let last=0;
- for(const scale of [100,300,700,1600,3200,6400,15000]){
+ for(const scale of [300,500,700,1600,3200,6400,15000]){
   camera={scale,lon:s.lon+(w/2-anchor)/scale/east,lat:s.lat};
   paint();
   const image=s.button.firstChild;
@@ -292,16 +313,16 @@ async()=>{
   camera=origin
  }
  checkBanks();
- // A count used to replace Murakami House, turn Nijō Castle back into
- // a dot and fade Kiyomizu-dera's oval. Cross each split both ways.
+ // Cross each split both ways. Keep Murakami House as a dot on the
+ // regional sheet and both Kyoto drawings at district scale.
  const splits=plan.small?[[12,2017,2138,2700],[1,1760,1900,2350]]:[[52,56,61,72]];
  for(const [rank,low,split,high] of splits){
   const site=sites[rank-1],button=site.button;
   for(const scale of [low,split,high,split,low]){
    camera={lon:site.lon,lat:site.lat,scale};
    paint();
-   if(!pinAvailable(site)||button.firstChild===site.dot||+button.style.opacity<.98)
-    throw Error('Lost drawing at group split '+site.name+' at '+scale);
+   if(!pinAvailable(site)||(button.firstChild===site.dot)!==(rank===52)||+button.style.opacity<.98)
+    throw Error('Changed site symbol at group split '+site.name+' at '+scale);
    if(rank===1&&!(+button.children[1]?.style.opacity>=.98))
     throw Error('Lost cartouche at group split '+scale)
   }
@@ -522,7 +543,7 @@ async()=>{
   }
   for(const pin of plan.pins){
    const {alpha,full,size,caption}=inscription(z,pin),id=pin.s.num;
-   mark.symbol(id,'dot',alpha,0,0,22,1-full);
+   mark.symbol(id,'dot',alpha,0,0,2*dotRadius(k),1-full);
    const scale=growth*size;
    mark.symbol(id,'building',alpha,0,0,pin.bw*scale,full);
    mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*growth,pin.ch*growth)
