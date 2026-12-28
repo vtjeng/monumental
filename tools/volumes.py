@@ -226,7 +226,7 @@ def check_search(page,volume):
         matches=page.evaluate('within.map(s=>s.num)')
         field.fill('Kyoto')
         assert page.evaluate('within.map(s=>s.num)')==matches
-        for query,view in [('京都','kyoto'),('奈良','nara'),('日光','nikko')]:
+        for query,view in [('京都','kyoto'),('奈良','nara'),('日光','nikko'),('Nikko','nikko')]:
             field.fill(query)
             page.locator('#list .place').click()
             page.wait_for_function('!motion')
@@ -790,7 +790,7 @@ def check(browser,url):
                 assert p.locator('#siteCount .tally').text_content()==f'{local}箇所'
                 assert p.locator('#unit').inner_text()=='sites'
                 shortcuts=p.locator('#views button[data-view]:visible')
-                assert shortcuts.count()==4
+                assert shortcuts.all_text_contents()==['日本','京都','奈良']
                 # The inset counts only the matching sites outside the frame.
                 assert not p.locator('#region').inner_text()
                 label=p.locator('#region').get_attribute('aria-label')
@@ -798,14 +798,14 @@ def check(browser,url):
                 p.wait_for_selector('#map[data-painted]')
                 extra=int(p.locator('#siteCount b').inner_text())-local
                 assert extra>0 and label==f'Zoom out for {extra} more sites'
-                assert shortcuts.count()==4
+                assert shortcuts.all_text_contents()==['日本','京都','奈良']
                 p.locator('[data-view=kyoto]').click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera()')==here
                 p.locator('.site-group:visible:not([inert])').first.click()
                 p.wait_for_selector('#map[data-painted]')
                 assert p.evaluate('saveCamera().z')>here['z']
-                assert shortcuts.count()==4
+                assert shortcuts.all_text_contents()==['日本','京都','奈良']
             p.locator('#home').click()
             p.wait_for_function('!motion')
         # A volume can distribute its pins across the overview and shortcuts.
@@ -831,7 +831,7 @@ def check(browser,url):
         if volume=='japan':
             assert set(p.evaluate(Path('tools/japan_explore.js').read_text()))==expected
             assert p.evaluate('saveCamera()')==home
-            # The index also reaches sites too close together for the four views.
+            # The index also reaches sites too close together for the shortcuts.
             for rank in sorted(expected-ranks):
                 p.evaluate('rank=>{select(sites[rank-1]);centreButton.click();stopMotion()}',rank)
                 assert rank in visible_ranks(p),(volume,rank)

@@ -194,6 +194,8 @@ function centreOnSite(){
  locate(active)
 }
 function findPlace(q){
+ // Keep both Nikkō precincts in view when reached through search.
+ if(q==='日光'||q==='nikko')return {name:q==='日光'?q:'Nikkō',shortcut:'nikko'};
  for(const button of document.querySelectorAll('#views [data-view]')){
   const name=button.textContent,shortcut=button.dataset.view;
   if(shortcut!=='all'&&(q===name||q===normal(button.getAttribute('aria-label')))){
