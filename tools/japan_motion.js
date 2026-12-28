@@ -12,7 +12,8 @@ async()=>{
   const visible=new Map(),sheet=frame.getBoundingClientRect();
   for(const {site,button} of groupNodes){
    if(!button||button.hidden||+getComputedStyle(button).opacity<.25)continue;
-   const r=button.getBoundingClientRect(),[u,v]=project(site.lon,site.lat);
+   // The lettering can slide within its hit area to stay on land.
+   const r=button.firstChild.getBoundingClientRect(),[u,v]=project(site.lon,site.lat);
    visible.set(site,[r.x+r.width/2-sheet.x-u,r.y+r.height/2-sheet.y-v])
   }
   return visible

@@ -100,6 +100,7 @@ canvas.addEventListener('click',e=>{
 });
 function groupButton(nodeInfo){
  const button=node('button','site-group',groupLayer);
+ node('span','',button);
  button.onclick=e=>{
   if(e.detail&&dragged)return;
   clear();
@@ -166,7 +167,7 @@ function showCounts(stops){
   const [x,y]=project(n.site.lon,n.site.lat);
   // Allow for small changes in the size of the adjoining drawing.
   const same=stop?.ink&&n.button&&!n.button.hidden&&!n.retiring&&
-   n.group.hidden.length===stop.group.hidden.length&&
+   n.group.hidden.length===stop.group.hidden.length&&n.offset===stop.offset&&
    Math.hypot(stop.x-x-n.dx,stop.y-y-n.dy)<5;
   if(moving&&!same){
    if(!n.button||n.button.hidden)continue;
@@ -192,8 +193,10 @@ function showCounts(stops){
    button.inert=!!n.fade
   }
   const count=group.hidden.length;
+  n.offset=stop.offset;
+  button.firstChild.style.translate=n.offset;
   if(n.group?.hidden.length!==count||n.group.hidden[0]!==group.hidden[0]){
-   button.textContent='+'+count;
+   button.firstChild.textContent='+'+count;
    button.setAttribute('aria-label','Zoom in to see '+moreSites(count)+' near '+group.hidden[0].town)
   }
   n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
@@ -215,25 +218,53 @@ function groupStops(){
 }
 // A group can split over the course of one wheel step. Lay out its
 // count last so the split cannot obscure a building or its name.
-function placeCount(stop,controls,occupied){
+function placeCount(stop,controls,occupied,onLand){
  const {x,y,side=1,rx=0,ry=0}=stop;
  function fits(u,v){
   return edgeInk(u,v,18,18,controls)>=.5&&
    !occupied.some(b=>Math.abs(u-b.x)<b.dx+20.5&&Math.abs(v-b.y)<b.dy+20.5)
  }
- function place(u,v){
+ function place(u,v,tx=0,ty=0){
+  stop.offset=tx+'px '+ty+'px';
   stop.x=u;stop.y=v;
   stop.ink=edgeInk(u,v,18,18,controls);
   occupied.push(stop)
  }
  if(!rx&&fits(x,y))return place(x,y);
- // Prefer the side opposite the cartouche, then above and below.
- for(const [dx,dy] of [
+ // Aim for the middle of the hidden sites. The median keeps a
+ // distant outlier from pulling the number away from the cluster.
+ const coords=stop.group.hidden.map(s=>project(s.lon,s.lat));
+ function median(axis){
+  const values=coords.map(p=>p[axis]).sort((a,b)=>a-b);
+  const i=Math.floor(values.length/2);
+  return values.length%2?values[i]:(values[i-1]+values[i])/2
+ }
+ const mx=median(0)-x,my=median(1)-y;
+ // Try the edge of the roof next to the name as well as its centre.
+ const besideName=side*(rx-21);
+ const choices=[
+  [besideName,-ry-21],[besideName,ry+21],
   [-side*(rx+21),-ry*.55],[-side*(rx+21),ry*.55],
   [-side*rx,-ry-21],[-side*rx,ry+21],[0,-ry-21],[0,ry+21],[side*(rx+21),0]
- ]){
-  if(fits(x+dx,y+dy))return place(x+dx,y+dy)
+ ];
+ const score=([dx,dy])=>Math.hypot(mx-dx,my-dy);
+ // Keep the lettering on the edge of the 40px button nearest the
+ // drawing. Try sliding it along that edge before settling for water.
+ // With a plus sign the type is about 26 or 18px wide and 16px high.
+ const inset=stop.group.hidden.length>9?7:11;
+ let fallback;
+ for(const [dx,dy] of choices.sort((a,b)=>score(a)-score(b))){
+  const u=x+dx,v=y+dy;
+  if(!fits(u,v))continue;
+  const vertical=Math.abs(dy)>Math.abs(dx);
+  for(const shift of [0,.5,-.5,1,-1]){
+   const tx=inset*(vertical?shift:-Math.sign(dx));
+   const ty=12*(vertical?-Math.sign(dy):shift);
+   fallback??=[u,v,tx,ty];
+   if(onLand(u+tx,v+ty))return place(u,v,tx,ty)
+  }
  }
+ if(fallback)return place(...fallback);
  // In a tight corner the closest opening lies against one or two
  // other marks. Try only their edges within two button widths.
  const xs=[x,30,w-30],ys=[y,30,h-30];

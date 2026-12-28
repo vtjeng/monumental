@@ -153,9 +153,10 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
  #siteCount{padding-inline:3px}
 }
 #groups{position:absolute;inset:0;pointer-events:none}
-.site-group{position:absolute;top:0;left:0;width:40px;height:40px;pointer-events:auto;touch-action:none;
+.site-group{display:grid;place-items:center;position:absolute;top:0;left:0;width:40px;height:40px;pointer-events:auto;touch-action:none;
  color:#722b16;font:700 16px/1 Source,serif;font-variant-numeric:lining-nums tabular-nums;
  -webkit-text-stroke:3px #fff4da;paint-order:stroke fill}
+.site-group span{pointer-events:none}
 @media(hover:hover){
  #chart.over-dot{cursor:pointer}
  .site-group:is(:hover,.near){color:var(--ink);text-decoration:underline}

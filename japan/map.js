@@ -207,7 +207,11 @@ function landscape(stamps){
  pen.globalAlpha=1;
  drawRoutes(k,detailInk,pen,stamps);
  pen.restore();
- for(const stamp of stamps)reservePaper(stamp)
+ for(const stamp of stamps)reservePaper(stamp);
+ // Canvas hit tests take backing pixels even on a scaled sheet.
+ const ratio=c.getTransform().a;
+ return (x,y)=>c.isPointInPath(land,x*ratio,y*ratio,'evenodd')&&
+  !c.isPointInPath(water,x*ratio,y*ratio,'evenodd')
 }
 function drawVillages(k,pen){
  if(k<=550)return;
@@ -406,16 +410,16 @@ function markSites(controls){
   markers.push({s,X:x,Y:y})
  }
  for(const site of sites)if(!shown.has(site))site.button.hidden=true;
+ const onLand=landscape(stamps);
  const occupied=artwork.slice();
  for(const stop of stops.values()){
   const {group}=stop;
   if(group.sites.length<2)continue;
   group.hidden=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
   if(!group.hidden.length)continue;
-  placeCount(stop,controls,occupied);
+  placeCount(stop,controls,occupied,onLand);
  }
  showCounts(stops);
- landscape(stamps);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
  c.save();
  // Keep the dots on their sites even when the count has to move.
