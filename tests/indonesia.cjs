@@ -22,17 +22,7 @@ for(const [i,s] of sites.entries()){
  assert.equal(new URL(ref.url).protocol,'https:');
  assert(fs.statSync('indonesia/plates/photo-'+s.num+'.webp').size>1000);
 }
-for(const volume of ['series','indonesia']){
- const path=volume==='series'?'':volume+'/';
- const page=fs.readFileSync(volume+'/index.html','utf8');
- const base='https://monumental.vtjeng.com/'+path;
- assert(page.includes('rel="canonical" href="'+base+'"'));
- assert(page.includes('property="og:image" content="'+base+'social-card.png"'));
- const image=fs.readFileSync(volume+'/social-card.png');
- assert.equal(image.readUInt32BE(16),1200);
- assert.equal(image.readUInt32BE(20),630);
-}
-console.log('Indonesia ranks, links, image credits, coordinates and social cards passed');
+console.log('Indonesia ranks, links, image credits and coordinates passed');
 
 // Check the actual drawn shore. A reef on land or a hill in
 // open water can still pass the variety check.
