@@ -1,9 +1,9 @@
 @font-face{font-family:Brush;src:url(fonts/Kouzan.woff2);font-display:swap}
 :root{--paper:#faf7ed;--ink:#302b21;--dim:#595140;--inset:5px;--blue:#78402c;
  font-size:100%;--index-min:max(300px,min(18.75rem,46vw))}
-[data-f=temple]{--color:#83580e}
+[data-f=temple]{--color:#734180}
 [data-f=shrine]{--color:#a13723}
-[data-f=other]{--color:#326459}
+[data-f=other]{--color:#446821}
 body .folio{letter-spacing:.035em;font-size:6.45cqw}
 .frontispiece{height:100%;aspect-ratio:380/230;background:url(phoenix.webp) center / contain no-repeat}
 .engraving{margin:6px auto}

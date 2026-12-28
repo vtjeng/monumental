@@ -37,7 +37,11 @@ function paperGrain(){
 const grain=paperGrain();
 // The pigment creeps past the edge of the ink. Retrace the oval with
 // fresh pressure and slightly different centres for every pass.
-function oval(ctx,rx,ry,colour,rand,taper=.08){
+function oval(ctx,rx,ry,colour,rand,small=false){
+ // Give the small, untapered marks more pigment. Leave the wash
+ // beneath the calligraphy pale enough for fine strokes to show.
+ const taper=small?0:.08;
+ colour+=small?'27':'1a';
  const slope=(rand()-.5)*.11;
  for(let i=0;i<12;i++){
   const dx=(rand()-.5)*2,dy=(rand()-.5)*2;
@@ -71,7 +75,7 @@ function write(ctx,text,size,seed,ink='#251b13'){
   ctx.restore();y+=size*(.88+.10*rand())
  }
 }
-const washes={temple:'#e7ad3920',shrine:'#d35e4322',other:'#579a9120'};
+const washes={temple:'#86509d',shrine:'#d84b32',other:'#54832d'};
 // Four pixels of paper on each side leave a narrow gap between the
 // two impressions. Integer widths keep the layout and both masks aligned.
 function dimensions(site,size,art){
@@ -177,7 +181,7 @@ function stamp(site,size,art){
 function dotStamp(site){
  if(!site.dot){
   const ctx=surface(66,66);
-  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,4,7.5,washes[site.faith],brush(site.num),0);
+  ctx.scale(3,3);ctx.translate(11,11);oval(ctx,4,7.5,washes[site.faith],brush(site.num),true);
   ctx.canvas.style.width=ctx.canvas.style.height='22px';
   site.dot=ctx.canvas
  }
