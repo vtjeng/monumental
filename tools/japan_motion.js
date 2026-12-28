@@ -348,7 +348,8 @@ async()=>{
    const button=node.button;
    if(!button||button.hidden||button.inert)continue;
    const extra=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
-   if(!extra.length||button.textContent!=='+'+extra.length)throw Error('Wrong count in '+name);
+   const hidden=extra.length-inkDots.filter(d=>d.button===button).length;
+   if(!extra.length||button.textContent!==(hidden?'+'+hidden:''))throw Error('Wrong count in '+name);
    for(const site of extra)reachable.add(site)
   }
   for(const site of within.filter(inView)){

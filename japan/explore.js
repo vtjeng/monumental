@@ -109,7 +109,7 @@ function groupButton(nodeInfo){
  };
  function hint(){
   if(motion||pointers.size)return;
-  const members=nodeInfo.group.hidden;
+  const members=nodeInfo.members;
   const states=[...new Set(members.map(s=>s.state))];
   const title=states.slice(0,2).join(' · ')+(states.length>2?' …':'');
   const detail=groupSize(members.length,nodeInfo.unnumbered)+' · Zoom in';
@@ -167,7 +167,7 @@ function showCounts(stops){
   const [x,y]=project(n.site.lon,n.site.lat);
   // Allow for small changes in the size of the adjoining drawing.
   const same=stop?.ink&&n.button&&!n.button.hidden&&!n.retiring&&
-   n.group.hidden.length===stop.group.hidden.length&&n.offset===stop.offset&&
+   n.members.length===stop.members.length&&n.offset===stop.offset&&
    Math.hypot(stop.x-x-n.dx,stop.y-y-n.dy)<5;
   if(moving&&!same){
    if(!n.button||n.button.hidden)continue;
@@ -192,15 +192,15 @@ function showCounts(stops){
    button.style.opacity=ink;
    button.inert=!!n.fade
   }
-  const count=group.hidden.length;
+  const count=stop.members.length;
   n.offset=stop.offset;
   button.firstChild.style.translate=n.offset??'';
-  if(n.group?.hidden.length!==count||n.group.hidden[0]!==group.hidden[0]||n.unnumbered!==stop.unnumbered){
+  if(n.members?.length!==count||n.members[0]!==stop.members[0]||n.unnumbered!==stop.unnumbered){
    n.unnumbered=stop.unnumbered;
    button.firstChild.textContent=n.unnumbered?'':'+'+count;
-   button.setAttribute('aria-label','Zoom in to see '+groupSize(count,n.unnumbered)+' near '+group.hidden[0].town)
+   button.setAttribute('aria-label','Zoom in to see '+groupSize(count,n.unnumbered)+' near '+stop.members[0].town)
   }
-  n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
+  n.members=stop.members;n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
  }
  countsMoving=moving
 }
@@ -234,7 +234,7 @@ function placeCount(stop,controls,occupied,onLand){
  if(!rx&&fits(x,y))return place(x,y);
  // Aim for the middle of the hidden sites. The median keeps a
  // distant outlier from pulling the number away from the cluster.
- const coords=stop.group.hidden.map(s=>project(s.lon,s.lat));
+ const coords=stop.members.map(s=>project(s.lon,s.lat));
  function median(axis){
   const values=coords.map(p=>p[axis]).sort((a,b)=>a-b);
   const i=Math.floor(values.length/2);
@@ -252,8 +252,8 @@ function placeCount(stop,controls,occupied,onLand){
  // Keep the lettering on the edge of the 40px button nearest the
  // drawing. Try sliding it along that edge before settling for water.
  // With a plus sign the type is about 26 or 18px wide and 16px high.
- const inset=stop.group.hidden.length>9?7:11;
- let fallback;
+ const inset=stop.members.length>9?7:11;
+ let fallback,land,clearance=-Infinity;
  for(const [dx,dy] of choices.sort((a,b)=>score(a)-score(b))){
   const u=x+dx,v=y+dy;
   if(!fits(u,v))continue;
@@ -262,10 +262,19 @@ function placeCount(stop,controls,occupied,onLand){
    const tx=inset*(vertical?shift:-Math.sign(dx));
    const ty=12*(vertical?-Math.sign(dy):shift);
    fallback??=[u,v,tx,ty];
-   if(onLand(u+tx,v+ty))return place(u,v,tx,ty)
+   if(!onLand(u+tx,v+ty))continue;
+   // Leave room for the visible cartouches excluded from the number.
+   let gap=Infinity;
+   for(const d of stop.dots){
+    if(!d.visible)continue;
+    const dx=Math.abs(d.x-u-tx)-(20-inset),dy=Math.abs(d.y-v-ty)-8;
+    gap=Math.min(gap,Math.max(dx-5,dy-7))
+   }
+   if(gap>=0)return place(u,v,tx,ty);
+   if(gap>clearance){clearance=gap;land=[u,v,tx,ty]}
   }
  }
- if(fallback)return place(...fallback);
+ if(fallback)return place(...(land??fallback));
  // In a tight corner the closest opening lies against one or two
  // other marks. Try only their edges within two button widths.
  const xs=[x,30,w-30],ys=[y,30,h-30];

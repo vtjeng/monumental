@@ -35,6 +35,32 @@
  if(Math.max(pin.left-label.right,label.left-pin.right,pin.top-label.bottom,label.top-pin.bottom)>8)
   throw Error('Count detached from the Kyoto dot');
  if(target.width<40||target.height<40)throw Error('Shrunken count target');
+ // At this Kansai scale the desktop Kyoto group used to say +23
+ // even though seven of those sites already had small cartouches.
+ camera={lon:135.64,lat:35,scale:550};
+ paint();
+ function checkCount(n,group){
+  const grouped=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
+  const dots=inkDots.filter(d=>d.button===n.button);
+  const hidden=grouped.length-dots.length;
+  const numbered=camera.scale>=2*base&&hidden>0;
+  const count=numbered?hidden:grouped.length;
+  const label=count+(numbered?' more ':' ')+(count===1?'site':'sites');
+  if(n.button.textContent!==(numbered?'+'+count:'')||!n.button.getAttribute('aria-label').includes(label))
+   throw Error('Incorrect count at '+n.site.name+' with '+dots.length+' visible cartouches')
+ }
+ checkCount(kyoto,kyoto.group);
+ // The extended hit area of a group without a number must leave
+ // nearby individual sites clickable as the group splits.
+ for(const scale of [85,900]){
+  camera={...camera,scale};
+  paint();
+  for(const {s,X,Y} of markers){
+   const target=document.elementFromPoint(rect.x+X,rect.y+Y);
+   if(pinAvailable(s)&&target?.matches('.site-group')&&!target.textContent)
+    throw Error('Unnumbered group covers '+s.name)
+  }
+ }
  position(home,shortcut);
  paint();
  // Test an exposed dot on the fitted sheet, away from the buttons.
@@ -56,9 +82,9 @@
   for(const [n,group] of groupsAt(groupNodes,camera.scale)){
    if(!members.includes(n.site))continue;
    // Several drawings can become clickable before their group splits.
-   const hidden=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
+   const grouped=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
    const button=n.button;
-   if(!hidden.length){
+   if(!grouped.length){
     if(button&&!button.hidden)throw Error('Redundant count at '+n.site.name);
     for(const site of group.sites){
      const [x,y]=project(site.lon,site.lat);
@@ -71,10 +97,7 @@
    const r=button?.getBoundingClientRect();
    if(!r||button.hidden||button.inert||!button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))
     throw Error('Unreachable count at '+n.site.name);
-   const overview=camera.scale<2*base;
-   const label=hidden.length+(overview?' ':' more ')+(hidden.length===1?'site':'sites');
-   if(button.textContent!==(overview?'':'+'+hidden.length)||!button.getAttribute('aria-label').includes(label))
-    throw Error('Incorrect count at '+n.site.name);
+   checkCount(n,group);
    button.click();
    paint();
    if(camera.scale<=previous.scale)throw Error('Count failed to zoom in');

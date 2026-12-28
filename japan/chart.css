@@ -157,6 +157,9 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
  color:#722b16;font:700 16px/1 Source,serif;font-variant-numeric:lining-nums tabular-nums;
  -webkit-text-stroke:3px #fff4da;paint-order:stroke fill}
 .site-group span{pointer-events:none}
+/* A cartouche without a count gets the same target as an individual
+   pin. Keep it centred within the usual 40px square. */
+.site-group:has(span:empty){width:22px;height:22px;margin:9px}
 @media(hover:hover){
  #chart.over-dot{cursor:pointer}
  .site-group:is(:hover,.near){color:var(--ink);text-decoration:underline}

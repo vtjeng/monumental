@@ -429,17 +429,29 @@ function markSites(controls){
  for(const stop of stops.values()){
   const {group}=stop;
   if(group.sites.length<2)continue;
-  group.hidden=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
-  if(!group.hidden.length)continue;
-  if(overview){
-   // A pan can put the leading site under the toolbar. Anchor the
-   // keyboard and pointer target on a visible cartouche instead.
-   stop.unnumbered=true;
+  const grouped=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
+  if(!grouped.length)continue;
+  const hidden=[],dots=stop.dots=[];
+  for(const s of grouped){
+   const [x,y]=project(s.lon,s.lat);
+   // Keep ink off the roofs and labels as they grow past nearby dots.
+   let ink=edgeInk(x,y,3,3,controls);
+   if(!overview)for(const b of artwork){
+    const gap=Math.max(Math.abs(x-b.x)-b.dx,Math.abs(y-b.y)-b.dy);
+    ink=Math.min(ink,smooth(gap/4))
+   }
+   // Remove a site from the count as soon as its dot accepts taps.
+   const visible=ink>.5;
+   if(!visible)hidden.push(s);
+   if(ink)dots.push({s,x,y,ink,visible})
+  }
+  stop.unnumbered=overview||!hidden.length;
+  stop.members=stop.unnumbered?grouped:hidden;
+  if(stop.unnumbered){
+   // Keep a zoom target on the clearest dot even without a number.
    stop.ink=0;
-   for(const s of group.hidden){
-    const [x,y]=project(s.lon,s.lat),ink=edgeInk(x,y,3,3,controls);
-    if(ink>stop.ink)Object.assign(stop,{x,y,ink});
-    if(ink===1)break
+   for(const {x,y,ink} of dots){
+    if(ink>stop.ink)Object.assign(stop,{x,y,ink})
    }
   }else placeCount(stop,controls,occupied,onLand);
  }
@@ -448,19 +460,11 @@ function markSites(controls){
  c.save();
  // Keep the dots on their sites even when the count has to move.
  inkDots=[];
- for(const {n,group} of stops.values()){
-  for(const s of group.hidden??[]){
-   const [x,y]=project(s.lon,s.lat);
-   // Keep ink off the roofs and labels as they grow past nearby dots.
-   let ink=edgeInk(x,y,3,3,controls);
-   if(!overview)for(const b of artwork){
-    const gap=Math.max(Math.abs(x-b.x)-b.dx,Math.abs(y-b.y)-b.dy);
-    ink=Math.min(ink,smooth(gap/4))
-   }
-   if(!ink)continue;
+ for(const {n,dots} of stops.values()){
+  for(const {s,x,y,ink,visible} of dots??[]){
    c.globalAlpha=ink;
    c.drawImage(dotStamp(s),x-smallDot,y-smallDot,2*smallDot,2*smallDot);
-   if(n.button&&c.globalAlpha>.5)inkDots.push({x,y,button:n.button})
+   if(n.button&&visible)inkDots.push({x,y,button:n.button})
   }
  }
  for(const {s,x,y,point} of points){
