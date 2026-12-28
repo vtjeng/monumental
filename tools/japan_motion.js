@@ -337,8 +337,7 @@ async()=>{
  for(const s of sites.filter(s=>s.town==='Nikkō')){
   if(s.button.hidden||s.button.firstChild===s.dot)throw Error('Nikkō view lost '+s.name)
  }
- // A sight behind the toolbar still contributes to the tally. Check
- // every counted stop on the district presets, including group members.
+ // Check that each district’s groups count only sites without visible marks.
  for(const name of ['kyoto','nara']){
   camera=destination(name);
   paint();

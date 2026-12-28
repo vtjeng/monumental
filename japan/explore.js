@@ -51,18 +51,10 @@ function groupDestination({sites,split}){
  const scale=Math.min(maxScale,Math.max(fit,split*1.02));
  return {scale,lon:(l+r)/2+24/(east*scale),lat:(t+b)/2+22/scale}
 }
-const siteCount=$('#siteCount'),tally=$('#siteCount b'),groupLayer=$('#groups');
+const groupLayer=$('#groups');
 let groupOrder,groupHeight,groupNodes;
 function inView(site){
  return inside(...project(site.lon,site.lat))
-}
-function updateCount(){
- siteCount.hidden=!within.length;
- const local=within.filter(inView).length;
- if(tally.textContent!==String(local)){
-  tally.textContent=local;
-  $('#unit').textContent=local===1?'site':'sites'
- }
 }
 function groupSize(count,unnumbered){
  return count+(unnumbered?' ':' more ')+(count===1?'site':'sites')

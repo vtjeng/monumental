@@ -783,20 +783,16 @@ def check(browser,url):
         if 'opening' in config:
             assert p.evaluate('saveCamera().view')==config['opening']
             if volume=='japan':
-                # Count the whole district, including unlettered sights.
                 here=p.evaluate('saveCamera()')
-                local=p.evaluate('sites.filter(s=>inside(...project(s.lon,s.lat))).length')
-                assert local>len(visible_ranks(p))
-                assert p.locator('#siteCount .tally').text_content()==f'{local}箇所'
-                assert p.locator('#unit').inner_text()=='sites'
-                shortcuts=p.locator('#views button[data-view]:visible')
+                shortcuts=p.locator('#views > :visible')
                 assert shortcuts.all_text_contents()==['日本','京都','奈良']
                 # The inset counts only the matching sites outside the frame.
+                local=p.evaluate('within.filter(inView).length')
                 assert not p.locator('#region').inner_text()
                 label=p.locator('#region').get_attribute('aria-label')
                 p.locator('#region').press('Enter')
                 p.wait_for_selector('#map[data-painted]')
-                extra=int(p.locator('#siteCount b').inner_text())-local
+                extra=p.evaluate('within.filter(inView).length')-local
                 assert extra>0 and label==f'Zoom out for {extra} more sites'
                 assert shortcuts.all_text_contents()==['日本','京都','奈良']
                 p.locator('[data-view=kyoto]').click()

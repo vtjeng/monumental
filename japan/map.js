@@ -497,7 +497,6 @@ function markSites(controls){
  c.restore()
 }
 function paint(){
- updateCount();
  const used=[];
  const rect=frame.getBoundingClientRect();
  for(const ctrl of [$('#views'),$('.zoom')]){

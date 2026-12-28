@@ -135,22 +135,11 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
 }
 
 #map{container-type:inline-size}
-#siteCount{display:flex;align-items:center;gap:5px;font:600 15px/1.2 Source,serif;white-space:nowrap;
- padding:0 10px;border-left:1px solid #ab936d}
-.tally{display:grid;place-items:center;align-content:center;width:32px;height:32px;
- border-radius:48% 51% 46% 52%;color:#fff7e3;background:#983720;font:600 13px/12px Source,serif;font-variant-numeric:lining-nums tabular-nums}
-.tally small{font:11px/1 Brush,serif}
 @container (width < 455px){
- .tally{height:29px;width:30px}
  #views button[data-view]{padding-inline:6px;font-size:18px}
- #siteCount{font-size:13px;padding-inline:7px;gap:4px}
 }
 @container (width < 355px){
  #views button[data-view]{padding-inline:2px;font-size:16px}
-}
-@container (width < 296px){
- #siteCount .scope{display:none}
- #siteCount{padding-inline:3px}
 }
 #groups{position:absolute;inset:0;pointer-events:none}
 .site-group{display:grid;place-items:center;position:absolute;top:0;left:0;width:40px;height:40px;pointer-events:auto;touch-action:none;
