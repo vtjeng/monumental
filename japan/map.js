@@ -405,20 +405,40 @@ function markSites(controls){
   shown.add(s);el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
+ for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  const occupied=artwork.slice();
  for(const stop of stops.values()){
-  if(stop.group.sites.length<2)continue;
-  placeSeal(stop,controls,occupied);
+  const {group}=stop;
+  if(group.sites.length<2)continue;
+  group.hidden=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
+  if(!group.hidden.length)continue;
+  placeCount(stop,controls,occupied);
  }
- showSeals(stops);
+ showCounts(stops);
  landscape(stamps);
  c.save();c.resetTransform();c.drawImage(mapInk.canvas,0,0);c.restore();
  c.save();
+ // Keep the dots on their sites even when the count has to move.
+ inkDots=[];
+ for(const {n,group} of stops.values()){
+  for(const s of group.hidden??[]){
+   const [x,y]=project(s.lon,s.lat);
+   // Keep ink off the roofs and labels as they grow past nearby dots.
+   let ink=edgeInk(x,y,3,3,controls);
+   for(const b of artwork){
+    const gap=Math.max(Math.abs(x-b.x)-b.dx,Math.abs(y-b.y)-b.dy);
+    ink=Math.min(ink,smooth(gap/4))
+   }
+   if(!ink)continue;
+   c.globalAlpha=ink;
+   c.drawImage(dotStamp(s),x-6,y-5,12,10);
+   if(n.button&&c.globalAlpha>.5)inkDots.push({x,y,button:n.button})
+  }
+ }
  for(const {s,x,y,point} of points){
   c.globalAlpha=point;c.drawImage(dotStamp(s),x-11,y-11,22,22)
  }
  c.restore()
- for(const site of sites)if(!shown.has(site))site.button.hidden=true;
  syncLocation();
  const obstacles=controls.concat([...stops.values()]);
  region.hidden=true;

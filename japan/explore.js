@@ -14,7 +14,7 @@ function siteGroups(order){
  for(const {a,b,distance} of pairs.sort((p,q)=>p.distance-q.distance)){
   if(a.parent||b.parent)continue;
   b.parent=a;
-  // Leave 8px between two seals, or 4px between a drawing and a seal.
+  // Leave 8px between two counts, or 4px between a drawing and a count.
   const radius=Math.max(a.r,b.r);
   const space=24+radius*nameScale((24+radius)/distance);
   // A newly independent site must already have a clickable dot or
@@ -64,23 +64,42 @@ function updateCount(){
   $('#unit').textContent=local===1?'site':'sites'
  }
 }
-function seal(site){
- const ctx=surface(120,120);
- ctx.scale(3,3);ctx.translate(20,20);
- const rand=brush(107*site.num);
- const rx=17.5,ry=18;
- oval(ctx,rx+1.3,ry+1.3,'#fff0ce',rand);
- oval(ctx,rx,ry,'#983720',rand);
- ctx.strokeStyle='#fff1ceab';ctx.lineWidth=.7;ctx.beginPath();
- ctx.ellipse(0,0,rx-1.6,ry-1.5,0,0,2*Math.PI);ctx.stroke()
- return ctx.canvas
+function moreSites(count){
+ return count+' more '+(count===1?'site':'sites')
 }
+// A direct hit on a dot wins over a nearby pin's extended hit area.
+let inkDots=[],pointedCount=null;
+function countAt(event){
+ const [x,y]=local(event);
+ let best=event.pointerType==='touch'?14:8,button;
+ for(const dot of inkDots){
+  const d=Math.hypot(x-dot.x,y-dot.y);
+  if(d<best&&!dot.button.hidden&&!dot.button.inert){
+   best=d;button=dot.button
+  }
+ }
+ return button&&(best<4||!pinAt(event))?button:null
+}
+function pointCount(button){
+ if(button===pointedCount)return;
+ pointedCount?.classList.remove('near');
+ pointedCount=button;
+ button?.classList.add('near');
+ canvas.classList.toggle('over-dot',!!button)
+}
+canvas.addEventListener('pointermove',e=>{
+ if(e.pointerType!=='mouse'||pointers.size||motion)return;
+ pointCount(countAt(e));
+ if(pointedCount){pointPin(null);e.stopPropagation()}
+});
+canvas.addEventListener('pointerleave',()=>pointCount(null));
+canvas.addEventListener('click',e=>{
+ if(dragged||!e.detail)return;
+ const button=countAt(e);
+ if(button){e.stopPropagation();button.click()}
+});
 function groupButton(nodeInfo){
  const button=node('button','site-group',groupLayer);
- const {site}=nodeInfo;
- button.append(seal(site));
- node('span','',button);
- button.append($('#siteCount small').cloneNode(true));
  button.onclick=e=>{
   if(e.detail&&dragged)return;
   clear();
@@ -89,10 +108,10 @@ function groupButton(nodeInfo){
  };
  function hint(){
   if(motion||pointers.size)return;
-  const members=nodeInfo.group.sites;
+  const members=nodeInfo.group.hidden;
   const states=[...new Set(members.map(s=>s.state))];
   const title=states.slice(0,2).join(' · ')+(states.length>2?' …':'');
-  const detail=members.length+' sites · Zoom in';
+  const detail=moreSites(members.length)+' · Zoom in';
   tip.replaceChildren();
   node('strong','',tip).textContent=title;
   node('em','',tip).textContent=detail;
@@ -118,7 +137,7 @@ function groupPlan(){
 }
 // A wheel reversal can interrupt either fade. Keep just one animation
 // per count and never let a transparent button intercept a tap.
-function fadeSeal(n,ink){
+function fadeCount(n,ink){
  const {button}=n;
  const from=ink?0:getComputedStyle(button).opacity;
  n.fade?.cancel();
@@ -131,14 +150,15 @@ function fadeSeal(n,ink){
   if(ink)button.inert=false
  }
 }
-function moveSeal(button,x,y){
+function moveCount(button,x,y){
  button.style.transform='translate('+(x-20)+'px,'+(y-20)+'px)'
 }
 // Only move a visible count with its site. If it splits or needs to
 // switch sides, fade it once and wait for the final placement. Intermediate
 // groups during a long zoom may last only a single frame.
-let sealsMoving=false;
-function showSeals(stops){
+let countsMoving=false;
+function showCounts(stops){
+ pointCount(null);
  const moving=!!(flight||panTimer)&&!reduceMotion.matches;
  for(const n of groupNodes){
   const stop=stops.get(n.site);
@@ -146,14 +166,14 @@ function showSeals(stops){
   const [x,y]=project(n.site.lon,n.site.lat);
   // Allow for small changes in the size of the adjoining drawing.
   const same=stop?.ink&&n.button&&!n.button.hidden&&!n.retiring&&
-   n.group.sites.length===stop.group.sites.length&&
+   n.group.hidden.length===stop.group.hidden.length&&
    Math.hypot(stop.x-x-n.dx,stop.y-y-n.dy)<5;
   if(moving&&!same){
    if(!n.button||n.button.hidden)continue;
-   moveSeal(n.button,x+n.dx,y+n.dy);
+   moveCount(n.button,x+n.dx,y+n.dy);
    if(!n.retiring){
     n.retiring=true;
-    fadeSeal(n,0)
+    fadeCount(n,0)
    }
    continue
   }
@@ -164,29 +184,30 @@ function showSeals(stops){
   const {group,ink}=stop,button=n.button??=groupButton(n);
   n.retiring=false;
   button.hidden=false;
-  moveSeal(button,stop.x,stop.y);
-  if(!same&&sealsMoving&&!reduceMotion.matches)fadeSeal(n,ink);
+  moveCount(button,stop.x,stop.y);
+  if(!same&&countsMoving&&!reduceMotion.matches)fadeCount(n,ink);
   else{
    if(!same){n.fade?.cancel();n.fade=null}
    button.style.opacity=ink;
    button.inert=!!n.fade
   }
-  const count=group.sites.length;
-  if(n.group?.sites.length!==count){
-   button.querySelector('span').textContent=count;
-   button.setAttribute('aria-label','Zoom to '+count+' sites near '+n.site.town)
+  const count=group.hidden.length;
+  if(n.group?.hidden.length!==count||n.group.hidden[0]!==group.hidden[0]){
+   button.textContent='+'+count;
+   button.setAttribute('aria-label','Zoom in to see '+moreSites(count)+' near '+group.hidden[0].town)
   }
   n.group=group;n.x=stop.x;n.y=stop.y;n.dx=stop.x-x;n.dy=stop.y-y
  }
- sealsMoving=moving
+ countsMoving=moving
 }
-// Start at the true coordinates. Only the red counts can move.
+// Start at the true coordinates. Only the counts can move.
 function groupStops(){
  const groups=groupPlan(),stops=new Map();
- for(const n of groupNodes){
-  const group=groups.get(n);
-  const [x,y]=project(n.site.lon,n.site.lat);
-  if(!group||!inside(x,y))continue;
+ for(const [n,group] of groups){
+  // A pan can leave part of a group on the sheet without its lead site.
+  const anchor=group.sites.find(inView);
+  if(!anchor)continue;
+  const [x,y]=project(anchor.lon,anchor.lat);
   const radius=group.sites.length>1?20:11;
   stops.set(n.site,{n,group,x,y,dx:radius,dy:radius})
  }
@@ -194,7 +215,7 @@ function groupStops(){
 }
 // A group can split over the course of one wheel step. Lay out its
 // count last so the split cannot obscure a building or its name.
-function placeSeal(stop,controls,occupied){
+function placeCount(stop,controls,occupied){
  const {x,y,side=1,rx=0,ry=0}=stop;
  function fits(u,v){
   return edgeInk(u,v,18,18,controls)>=.5&&
@@ -214,7 +235,7 @@ function placeSeal(stop,controls,occupied){
   if(fits(x+dx,y+dy))return place(x+dx,y+dy)
  }
  // In a tight corner the closest opening lies against one or two
- // other marks. Try only their edges within two seal widths.
+ // other marks. Try only their edges within two button widths.
  const xs=[x,30,w-30],ys=[y,30,h-30];
  let best=80+Math.max(rx,ry),target;
  for(const b of controls.concat(occupied)){
@@ -268,9 +289,8 @@ function drawRegion(obstacles,artwork){
   region.style.width=2*dx+'px';region.style.height=height+'px';
   inset.canvas.hidden=height===32;
   if(!inset.canvas.hidden)drawDistrict(scale,points);
-  const label=extra+' more '+(extra===1?'site':'sites');
   extraCount.textContent='+'+extra;
-  region.setAttribute('aria-label','Zoom out to include '+label+' nearby');
+  region.setAttribute('aria-label','Zoom out to include '+moreSites(extra)+' nearby');
   region.hidden=false;
   region.onclick=event=>{
    if(event.detail&&dragged)return;

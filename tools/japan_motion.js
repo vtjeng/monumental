@@ -5,10 +5,10 @@ async()=>{
  const shortcut=view;
  const x=w*.67,y=h*.34;
  const lon=origin.lon+(x-w/2)/(east*origin.scale),lat=origin.lat-(y-h/2)/origin.scale;
- // Measure each red count relative to its own site. During a split a
+ // Measure each count relative to its own site. During a split a
  // count used to jump from one side of a building to the other and
  // temporary groups would flash for a single frame.
- function sealOffsets(){
+ function countOffsets(){
   const visible=new Map(),sheet=frame.getBoundingClientRect();
   for(const {site,button} of groupNodes){
    if(!button||button.hidden||+getComputedStyle(button).opacity<.25)continue;
@@ -17,7 +17,7 @@ async()=>{
   }
   return visible
  }
- let seals=sealOffsets();
+ let counts=countOffsets();
  let intermediate=0;
  const target=Math.min(maxScale,origin.scale*zoomStep**2);
  stepZoom(zoomStep,x,y);
@@ -27,14 +27,14 @@ async()=>{
   const [u,v]=project(lon,lat);
   if(Math.hypot(x-u,y-v)>.1)throw Error('Zoom drifted from pointer');
   if(flight){
-   const next=sealOffsets();
+   const next=countOffsets();
    for(const [site,[dx,dy]] of next){
-    const last=seals.get(site);
+    const last=counts.get(site);
     if(!last)throw Error('Transient count at '+site.name);
-    // A quarter of a seal allows for the drawing growing underneath.
+    // A quarter of the hit area allows for the drawing growing underneath.
     if(Math.hypot(dx-last[0],dy-last[1])>10)throw Error('Jumping count at '+site.name)
    }
-   seals=next
+   counts=next
   }
   if(camera.scale>origin.scale&&camera.scale<target)intermediate++
  }
@@ -316,10 +316,13 @@ async()=>{
   camera=destination(name);
   paint();
   if(name==='kyoto'&&(region.hidden||inset.canvas.hidden))throw Error('Missing Kyoto inset');
-  const reachable=new Set();
+  const reachable=new Set(within.filter(pinAvailable));
   for(const [node,group] of groupPlan()){
-   const button=group.sites.length>1?node.button:node.site.button;
-   if(button&&!button.hidden&&!button.inert)for(const site of group.sites)reachable.add(site)
+   const button=node.button;
+   if(!button||button.hidden||button.inert)continue;
+   const extra=group.sites.filter(s=>inView(s)&&!pinAvailable(s));
+   if(!extra.length||button.textContent!=='+'+extra.length)throw Error('Wrong count in '+name);
+   for(const site of extra)reachable.add(site)
   }
   for(const site of within.filter(inView)){
    if(!reachable.has(site))throw Error('No map target for '+site.name+' in '+name)
