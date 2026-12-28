@@ -217,14 +217,19 @@ function drawSurvey(gates,paper,pen,margin=0){
   stroke(line,'#475546a0',1.15,paper);
   stroke(line,'#38311fc0',.52,paper)
  }
- const dry=new Path2D(water);
- dry.rect(-margin,-margin,width,height);
  pen.lineCap=pen.lineJoin='round';
- pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
+ pen.save();
  drawRidges(k,pen,margin);
  drawVillages(k,pen,margin);
  pen.globalAlpha=1;
  drawRoutes(k,detailInk,pen,gates,margin);
+ // Cut the sea and lakes out of the finished ink once. Clipping every
+ // brush stroke to the entire shoreline is costly during a zoom.
+ const sea=new Path2D(land);
+ sea.rect(-margin,-margin,width,height);
+ pen.globalCompositeOperation='destination-out';
+ pen.fillStyle='#000';
+ pen.fill(sea,'evenodd');pen.fill(water,'evenodd');
  pen.restore();
  // Canvas hit tests use backing pixels, including the extra margin.
  const matrix=paper.getTransform();
@@ -236,38 +241,29 @@ function drawSurvey(gates,paper,pen,margin=0){
 // Keep the watercolour and the pen strokes separate. The frame still
 // needs its own cut-outs for buildings, lettering and small cartouches.
 let survey;
-function regionalSurvey(moving,gates){
- const k=camera.scale,dpr=c.getTransform().a;
- if(survey?.plan===plan&&survey.w===w&&survey.h===h){
+function regionalSurvey(gates){
+ const dpr=c.getTransform().a;
+ if(survey?.plan===plan&&survey.w===w&&survey.h===h&&survey.anchor.scale===camera.scale){
   const {anchor,width,height,paper,pen,onLand}=survey;
-  const zoom=k/anchor.scale;
   const [x,y]=project(anchor.lon,anchor.lat);
-  const left=x-width*zoom/2,top=y-height*zoom/2;
+  const left=x-width/2,top=y-height/2;
   // A gate cuts through the ink before roads are drawn. Only a pan
   // with the same silhouettes and ink strengths can reuse those holes.
   const matches=survey.gates.length===gates.length&&gates.every(({outline,opacity},i)=>
    outline===survey.gates[i].outline&&maskInk(opacity)===maskInk(survey.gates[i].opacity));
-  const usable=moving?withinHalfStep(zoom)&&(!gates.length||zoom===1):
-   zoom===1&&exactCopy(paper.canvas,left,top,width,height,dpr);
-  if(matches&&usable&&left<=0&&top<=0&&left+width*zoom>=w&&top+height*zoom>=h){
-   c.drawImage(paper.canvas,left,top,width*zoom,height*zoom);
-   mapInk.drawImage(pen.canvas,left,top,width*zoom,height*zoom);
-   return (u,v)=>onLand((u-x)/zoom+w/2,(v-y)/zoom+h/2)
+  if(matches&&left<=0&&top<=0&&left+width>=w&&top+height>=h&&
+     (panTimer||exactCopy(paper.canvas,left,top,width,height,dpr))){
+   c.drawImage(paper.canvas,left,top,width,height);
+   mapInk.drawImage(pen.canvas,left,top,width,height);
+   return (u,v)=>onLand(u-x+w/2,v-y+h/2)
   }
  }
- // A long flight can reuse the departure view but will quickly
- // outpace a new sheet. Draw only what fits in the frame.
- if(flight&&!flight.step){
-  survey=null;
-  return drawSurvey(gates,c,mapInk)
- }
  // Leave a quarter sheet for the first drag. Replenish a narrower
- // border in motion. A zoom in needs only the centre of the sheet.
- let pad=Math.ceil(Math.max(w,h)/4);
- if(moving)pad=flight&&flight.to.scale>=k?0:Math.ceil(Math.min(w,h)*.17);
+ // border as the reader pans.
+ const pad=Math.ceil(panTimer?Math.min(w,h)*.17:Math.max(w,h)/4);
  const width=w+2*pad,height=h+2*pad;
  const ratio=Math.min(dpr,Math.sqrt(2400000/(width*height)));
- if(!moving&&(ratio!==dpr||!Number.isInteger(dpr))){
+ if(!panTimer&&(ratio!==dpr||!Number.isInteger(dpr))){
   survey=null;
   return drawSurvey(gates,c,mapInk)
  }
@@ -295,14 +291,13 @@ function landscape(stamps){
  // the strokes that would normally round it before cutting out the pins.
  pen.lineJoin=pen.lineCap='round';
  pen.clearRect(0,0,w,h);
- // At close range a road can pass through a gate. There is no
- // benefit to drawing a wider sheet for those gates during a zoom.
- const moving=!!(flight||panTimer);
+ // The positions of ridges and villages follow the ground, but their
+ // sizes and ink strengths follow separate curves. Only pan a print.
  const gates=stamps.filter(stamp=>stamp.crossing);
- const buffer=(!gates.length||panTimer&&pointers.size<2)&&!reduceMotion.matches&&
+ const buffer=!flight&&!panTimer?.zooming&&(!gates.length||panTimer)&&!reduceMotion.matches&&
   frame.hasAttribute('data-ready')&&!frame.hasAttribute('data-resizing');
  if(!buffer)survey=null;
- const onLand=buffer?regionalSurvey(moving,gates):drawSurvey(gates,c,pen);
+ const onLand=buffer?regionalSurvey(gates):drawSurvey(gates,c,pen);
  for(const stamp of stamps)reservePaper(stamp);
  return onLand
 }

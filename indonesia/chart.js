@@ -123,33 +123,27 @@ function paintLand(p,ctx=c){
  }
  ctx.restore()
 }
-// Move the coast with the camera. Keep the frame, bearings, relief,
-// lettering and pins at the current scale even between impressions.
+// Translate an existing print during a pan. Stretching it during a zoom
+// would change pen widths and freeze river fades until the next print.
 let coastPrint;
 function drawLand(p){
  const resizing=frame.hasAttribute('data-resizing');
- const moving=!!(motion||panTimer)&&!reduceMotion.matches;
  const {s,mx,my,x,y}=p;
- if(coastPrint){
-  const k=s/coastPrint.s;
+ if(coastPrint?.s===s){
   const {image,left,top,width,height}=coastPrint;
   const l=mx+(left-x)*s,t=my+(y-top)*s;
-  const usable=resizing?k>=.72&&k<=1.3:moving?withinHalfStep(k):
-   k===1&&exactCopy(image,l,t,width,height,devicePixelRatio);
-  if(usable&&l<=p.left&&t<=p.top&&l+width*k>=p.right&&t+height*k>=p.bottom){
-   c.drawImage(image,l,t,width*k,height*k);return
+  if(l<=p.left&&t<=p.top&&l+width>=p.right&&t+height>=p.bottom&&
+     (resizing||panTimer||exactCopy(image,l,t,width,height,devicePixelRatio))){
+   c.drawImage(image,l,t,width,height);return
   }
-  coastPrint=null
  }
- // A zoom in only needs the central part of the last frame. Save
- // a wider border for the divider or a drag in either direction.
- const closer=(goal||journey)?.z>p.z;
- let pad=.23;
- if(moving&&!resizing&&p.z!==1)pad=closer?0:.15;
+ coastPrint=null;
+ if(motion||panTimer?.zooming||resizing)return paintLand(p);
+ const pad=panTimer&&p.z!==1 ? .15 : .23;
  const dx=Math.ceil(w*pad),dy=Math.ceil(h*pad),width=w+2*dx,height=h+2*dy;
  const d=Math.min(devicePixelRatio,2,Math.sqrt(3200000/(width*height)));
  // At rest, only keep ink that can be copied pixel for pixel.
- if(!resizing&&!moving&&(d!==devicePixelRatio||!Number.isInteger(d)))return paintLand(p);
+ if(!panTimer&&(d!==devicePixelRatio||!Number.isInteger(d)))return paintLand(p);
  const image=document.createElement('canvas'),ctx=image.getContext('2d',{alpha:false});
  image.width=Math.ceil(width*d);image.height=Math.ceil(height*d);
  ctx.scale(image.width/width,image.height/height);
@@ -480,8 +474,8 @@ function saveCamera(){
  const {x,y,z}=camera;
  return {x,y,z,view:matchingView(camera)}
 }
-// The last drag frame already owns the final layout. Only replace the
-// cached coast with full-resolution ink when the divider settles.
+// The last drag frame already owns the final layout. Restore full
+// resolution and leave a margin for the next pan.
 function previewResize(){measure()}
 function finishResize(){coastPrint=null;draw()}
 function measure(saved=saveCamera()){
@@ -596,7 +590,7 @@ function move(p,x,y,z,drag=false){
  const {x:lon,y:lat,z:zoom}=p;
  position(p,x,y,z);
  if(lon===p.x&&lat===p.y&&zoom===p.z)return;
- if(drag&&!reduceMotion.matches)previewPan(queueDraw);
+ if(drag&&!reduceMotion.matches)previewPan(queueDraw,zoom!==p.z);
  queueDraw()
 }
 // Ease discrete wheel and keyboard steps in log scale. Interpolating

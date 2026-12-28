@@ -151,7 +151,7 @@ async()=>{
   camera=origin
  }
  checkLand();
- // Follow a short pinch and drag across the Wakayama coast. A count's
+ // Follow a short drag and pinch across the Wakayama coast. A count's
  // land test must follow the moving paper, including at double density.
  if(!reduceMotion.matches){
   position({lon:135.08,lat:34.28,scale:850});
@@ -161,9 +161,11 @@ async()=>{
   landscape=stamps=>onLand=drawLand(stamps);
   try{
    // Finish this one drawing synchronously while the gesture is active.
-   move(camera,w/2,h/2,w/2+28,h/2+8,1.05);
+   move(camera,w/2,h/2,w/2+28,h/2+8,1);
    stopMotion();
-   if(!first||survey!==first)throw Error('Lost regional survey during a short pinch');
+   if(!first||survey!==first)throw Error('Lost regional survey during a short drag');
+   move(camera,w/2,h/2,w/2,h/2,1.05);
+   stopMotion();
    if(onLand(...project(135.04,34.28))||!onLand(...project(135.12,34.28)))
     throw Error('Pinch displaced the shoreline');
    while(panTimer||motion)await new Promise(requestAnimationFrame);
@@ -173,6 +175,33 @@ async()=>{
    landscape=drawLand;
    position(origin,shortcut);
    paint()
+  }
+  // Centre a ridge north of Kyoto. A long pinch used to enlarge the
+  // old ink, shrinking it at each refresh and once more on release.
+  const start={lon:135.66811,lat:35.35714,scale:850};
+  position(start);paint();
+  let width;
+  hill=(x,y,size,height,seed,growth,pen)=>{
+   if(x===w/2&&y===h/2)width=size*growth;
+   original(x,y,size,height,seed,growth,pen)
+  };
+  try{
+   let last=0;
+   // Span several former redraw thresholds, then reverse direction.
+   for(const ratio of [1.1,1.2,1.3,1.5,1.8,2.1,1.9]){
+    const growing=start.scale*ratio>camera.scale;
+    width=0;
+    move(start,w/2,h/2,w/2,h/2,ratio);
+    stopMotion();
+    if(!width||(growing?width<=last:width>=last))throw Error('Ridge jumped during pinch at '+ratio);
+    last=width
+   }
+   width=0;
+   settlePan();stopMotion();
+   if(width!==last)throw Error('Ridge changed on release')
+  }finally{
+   hill=original;
+   position(origin,shortcut);paint()
   }
  }
  // The upper tip of Menuma's oval used to sit in the broad channel.

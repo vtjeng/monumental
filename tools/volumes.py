@@ -466,6 +466,7 @@ def check_gestures(browser,url):
         # Compare the visible DOM centres to projected ground coordinates.
         return p.evaluate("""()=>{
             const cam=sheet,box=frame.getBoundingClientRect(),offsets={};
+            if(coastPrint&&coastPrint.s!==cam.s)throw Error('Coast stretched during zoom');
             for(const {s} of markers){
                 const r=s.button.getBoundingClientRect(),[x,y]=project(cam,s.lon,s.lat);
                 offsets[s.num]=[r.left+r.width/2-box.left-x,r.top+r.height/2-box.top-y]
@@ -514,8 +515,8 @@ def check_gestures(browser,url):
         touch('Move',x)
         frames.append(sample())
     touch('End')
-    # A zoomed impression may follow the fingers. At rest the original
-    # scale and centre must govern both the coastline and the lettering.
+    # A pan may translate the coastline by a fraction of a pixel.
+    # At rest its ink should line up with the device pixels again.
     p.wait_for_function('!panTimer && !scheduled && !motion')
     assert p.evaluate("""()=>{
         if(!coastPrint)return true;

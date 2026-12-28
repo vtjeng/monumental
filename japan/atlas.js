@@ -152,10 +152,11 @@ function gestureCamera(start,x,y,u,v,ratio){
   lat:start.lat-(y-h/2)/start.scale+(v-h/2)/scale}
 }
 function move(...args){
- if(!reduceMotion.matches)previewPan(draw);
+ const next=bounded(gestureCamera(...args));
+ if(!reduceMotion.matches)previewPan(draw,next.scale!==camera.scale);
  flight=null;
  hideTip();
- position(bounded(gestureCamera(...args)));
+ position(next);
  draw()
 }
 function stepZoom(factor,x,y){

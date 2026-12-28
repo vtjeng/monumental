@@ -332,18 +332,24 @@ def check_views(page,mobile):
     assert page.evaluate('sameScale && sheet.layout===atlasLayout')
     assert page.evaluate('saveCamera()')==home
 
-    # A frame just before the midpoint used to trigger a new coast
-    # drawing, followed by another just short of the destination.
+    # Cross the old redraw threshold in both directions. The coastline
+    # and the rivers should use the current pen width on every frame.
     assert page.evaluate("""()=>{
-        const {x,y,z}=sheet,prints=new Set([coastPrint]);
+        const {x,y,z}=sheet,original=paintLand,scales=[];
         const half=Math.sqrt(zoomStep);
-        stepZoom(zoomStep);
-        cancelAnimationFrame(motion);
-        for(const k of [half*.998,half*1.002,zoomStep*.999]){
-            position(sheet,x,y,z*k);draw();prints.add(coastPrint)
+        paintLand=(p,...args)=>{scales.push(p.s);original(p,...args)};
+        try{
+            stepZoom(zoomStep);
+            cancelAnimationFrame(motion);
+            for(const k of [half*.998,half*1.002,zoomStep*.999,half*1.1]){
+                position(sheet,x,y,z*k);draw();
+                if(scales.length!==1||scales.pop()!==sheet.s)return false
+            }
+            return true
+        }finally{
+            paintLand=original;
+            stopMotion();position(sheet,x,y,z);draw()
         }
-        stopMotion();position(sheet,x,y,z);draw();
-        return prints.size===2&&[...prints].every(Boolean)
     }""")
 
 def check_resize_ink(browser,url):

@@ -2,18 +2,13 @@
 // The reader uses the same pointer state to distinguish taps from drags.
 const pointers=new Map(),zoomStep=1.55;
 let dragged=false;
-// Half a step on a logarithmic zoom scale. A drawing refreshed after
-// the midpoint lasts until the end of a button step in either direction.
-function withinHalfStep(ratio){
- return Math.max(ratio,1/ratio)<=Math.sqrt(zoomStep)
-}
 // Indonesia and Japan use a lighter sheet during a drag. Count a pause
 // from the end of the drawing, so a slow frame cannot end the drag.
 // On release, restore the full sheet without waiting for the timer.
 let panTimer;
-function previewPan(redraw){
+function previewPan(redraw,zooming){
  clearTimeout(panTimer?.id);
- panTimer={redraw}
+ panTimer={redraw,zooming}
 }
 function panDrawn(){
  if(panTimer&&!panTimer.id)panTimer.id=setTimeout(settlePan,100)
