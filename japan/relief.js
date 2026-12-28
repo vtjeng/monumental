@@ -1,4 +1,23 @@
 'use strict';
+const east=.82; // longitude scale at the latitude of Kyoto
+const maxScale=115000;
+const villageCount=20;
+function brush(seed){
+ return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+}
+function reliefScale(scale){return Math.min(1,.44+.56*Math.sqrt(scale/3200))}
+
+// The build and renderer use the same skyline to measure and paint each ridge.
+function ridgeProfile(lon,lat,value,local){
+ const seed=Math.round(lon*1e5+lat*1e6),random=brush(seed);
+ const size=local?72+64*random():46+42*random();
+ const height=local?15+Math.min(25,value*.068):14+value*.005;
+ const reach=Math.max(.525*size,.18*size+27);
+ // The skyline extends farther above the foot than below it.
+ const extent=box(lon,lat,reach+5,.76*height+5,0,-.5*height);
+ return {lon,lat,seed,size,height,reach,extent}
+}
+
 // Tōkaidō bunken ezu, Kyoto University RB00011798, sheets 27–28.
 // Each skyline has its own shoulders. The shorter strokes stop against
 // the next spur and the dots follow the crest, leaving the foot blank.

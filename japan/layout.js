@@ -55,62 +55,6 @@ const clearPasses=passClearance([...geography.roads,...geography.rivers]);
 const clearLakes=passClearance(geography.lakes);
 const clearCoast=passClearance(geography.shores);
 function clearBanks(...args){return Math.max(clearCoast(...args),clearLakes(...args))}
-function planLandscape(){
- const smallestProfile=.62;
- const mountains=reservations(.08,maxScale),houses=reservations(.07,maxScale);
- const relief=[],settlements=[];
- function profile(lon,lat,value,local){
-  const seed=Math.round(lon*1e5+lat*1e6),random=brush(seed);
-  const size=local?72+64*random():46+42*random();
-  const height=local?15+Math.min(25,value*.068):14+value*.005;
-  const spot=box(lon,lat,.45*size,height*.8);
-  const first=local?620:Math.max(32,220000/value);
-  // Include the pine tips, the rear peak and room for the widest pen.
-  const margin=14/smallestProfile;
-  const reach=Math.max(.525*size,.18*size+27);
-  const half=reach+margin;
-  const clearance=clearPasses(lon,lat,half,half,.26*height+margin,1.26*height+margin,
-   first,maxScale/smallestProfile);
-  if(!Number.isFinite(clearance))return;
-  const start=mountains.clearFrom(spot,Math.max(first,smallestProfile*clearance));
-  if(start>=maxScale)return;
-  mountains.reserve(spot,start);
-  // The skyline extends farther above the foot than below it.
-  const extent=box(lon,lat,reach+5,.76*height+5,0,-.5*height);
-  relief.push({lon,lat,seed,size,height,start,clearance,extent});
-  // Villages use unscaled camera coordinates. Protect the ridge from
-  // the earliest scale at which both drawings might be visible.
-  houses.reserve(extent,Math.max(550,start*reliefScale(550)))
- }
- for(const [lon,lat,value] of geography.peaks)profile(lon,lat,value,false);
- for(const [lon,lat,value] of geography.ridges)profile(lon,lat,value,true);
- // Choose a drawing once, on the whole sheet. Keep identical rooflines
- // apart at the first scale where both villages can be seen.
- const copies=Array.from({length:villageCount},()=>reservations(.2,maxScale));
- for(const [lon,lat] of geography.villages){
-  const place=box(lon,lat,27,19);
-  // The widest village spans 48 pixels at full scale. Keep room
-  // for the wash and the wandering edge of the road or river.
-  const inland=clearBanks(lon,lat,34,34,20,20,550);
-  if(inland>=maxScale)continue;
-  const clear=clearPasses(lon,lat,40,40,19,19,inland);
-  if(clear>=maxScale)continue;
-  const start=houses.clearFrom(place,clear);
-  if(start>=maxScale)continue;
-  houses.reserve(place,start);
-  const nearby=box(lon,lat,70,52);
-  const random=brush(Math.round(lon*1e5+lat*1e6));
-  const first=Math.floor(random()*villageCount);
-  let drawing;
-  for(let i=0;i<villageCount;i++){
-   drawing=(first+i)%villageCount;
-   if(copies[drawing].clearFrom(nearby,start)===start)break
-  }
-  copies[drawing].reserve(nearby,start);
-  settlements.push({lon,lat,start,drawing})
- }
- return {relief,settlements}
-}
 // At first the drawing occupies half its normal size. Keep its growth
 // below the rate of zoom so it never swells relative to the paper.
 function buildingSize(ratio){return Math.min(1,.5*ratio**.75)}
@@ -351,7 +295,6 @@ function ridgeInk(k,{start,extent}){
  const clear=plan.clearFrom(extent,start/2);
  return alpha*reveal(k/nameScale(k),clear,.32)
 }
-function reliefScale(scale){return Math.min(1,.44+.56*Math.sqrt(scale/3200))}
 
 // A narrow pass can admit a smaller silhouette first. Let it grow
 // with the paper until the whole profile fits at its normal size.

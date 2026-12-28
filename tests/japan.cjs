@@ -49,6 +49,24 @@ for(const site of sites){
  }
 }
 const data=new Function(read('geography.js')+'\nreturn geography')();
+// The browser expands the staged coordinate deltas before planning labels.
+const staged=new Function(fs.readFileSync('public/japan/geography.js','utf8')+'\nreturn geography')();
+for(const key of ['shores','lakes','rivers','roads'])assert.deepEqual(staged[key],data[key],key);
+// A site can be omitted when no scale clears its neighbours. The remaining
+// positions must keep the survey order, which determines the order of ink.
+for(const key of ['peaks','ridges','villages']){
+ const village=key==='villages',fields=village?2:3;
+ let i=0;
+ assert(staged[key].length>0);
+ for(const row of staged[key]){
+  while(i<data[key].length&&!data[key][i].every((v,j)=>row[j]===v))i++;
+  assert(i<data[key].length,key+' out of order');
+  i++;
+  assert.equal(row.length,fields+2);
+  assert(Number.isSafeInteger(row[fields])&&row[fields]>0);
+  assert(Number.isSafeInteger(row[fields+1])&&row[fields+1]>=(village?0:1));
+ }
+}
 // Use the production winding rule, including islands inside lakes.
 const {index}=require('./map-paths.js');
 const paths=lines=>lines.map(points=>({points}));

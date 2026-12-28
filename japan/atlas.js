@@ -5,6 +5,9 @@ let w=0,h=0,active=null,within=sites,markers=[],hover=null;
 const portraits=new Image(),scenes=new Image();
 portraits.src='monuments.webp';
 scenes.src='scenes.webp';
+// Decode the two sheets while the browser loads and indexes the geography.
+const artworkReady=Promise.all([portraits.decode(),scenes.decode()]);
+artworkReady.catch(loadingDelay);
 const views={
  all:[135.7,35.9,20.8,21.8],
  kyoto:[135.792,34.975,.228,.191],
@@ -17,8 +20,6 @@ const openingHash=location.hash;
 let view=explicitView?requestedView:'kyoto';
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let camera,base,motion=0,flight=null;
-const east=.82; // longitude scale at the latitude of Kyoto
-const maxScale=115000;
 function project(lon,lat){
  return [w/2+(lon-camera.lon)*camera.scale*east,h/2+(camera.lat-lat)*camera.scale]
 }

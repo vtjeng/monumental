@@ -1,6 +1,7 @@
 // Only publish known browser resources. Check each source before copying.
 import { cpSync, lstatSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { prepareJapan } from './japan-landscape.mjs';
 
 const files = [
   /^[\w-]+\.(?:html|css|js|svg|png|ico|webp)$/,
@@ -36,3 +37,4 @@ for (const volume of volumes) {
   cpSync(volume,'public/'+volume,{recursive:true});
 }
 cpSync('shared/mark.svg','public/mark.svg');
+prepareJapan();

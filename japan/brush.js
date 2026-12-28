@@ -1,9 +1,6 @@
 'use strict';
 // As on the Bugis chart, keep grain independent of the camera. Combine
 // coarse washes with finer fibres and pores in a single reusable tile.
-function brush(seed){
- return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-}
 function surface(width,height){
  const tile=document.createElement('canvas');
  tile.width=width;tile.height=height;
@@ -13,10 +10,10 @@ function paperGrain(){
  const random=brush(1700),paper=surface(900,900);
  paper.fillStyle='#888';paper.fillRect(0,0,900,900);
  for(const size of [9,23,65,144,377,900]){
-  const ctx=surface(size,size),pixels=ctx.createImageData(size,size);
-  for(let i=0;i<pixels.data.length;i+=4){
+  const ctx=surface(size,size),pixels=ctx.createImageData(size,size),rgba=pixels.data;
+  for(let i=0;i<rgba.length;i+=4){
    const v=random()*255;
-   pixels.data.set([v,v,v,255],i)
+   rgba[i]=rgba[i+1]=rgba[i+2]=v;rgba[i+3]=255
   }
   ctx.putImageData(pixels,0,0);paper.globalAlpha=.18;
   paper.drawImage(ctx.canvas,0,0,900,900)
@@ -196,7 +193,6 @@ function dotStamp(site){
 
 // The first row of scenes.webp holds four boats. The other five
 // hold villages, all centred on the same 144 by 96 cell.
-const villageCount=20;
 function scene(pen,index,x,y,width){
  const height=width*96/144;
  pen.drawImage(scenes,index%4*144,Math.floor(index/4)*96,144,96,

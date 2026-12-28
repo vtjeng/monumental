@@ -17,7 +17,15 @@ function partition(rows){
   }
  }
 }
-const terrain=planLandscape();
+function terrainRidge([lon,lat,value,start,clearance],local){
+ const ridge=ridgeProfile(lon,lat,value,local);
+ ridge.start=start/1000;ridge.clearance=clearance/1000;
+ return ridge
+}
+const terrain={
+ relief:geography.peaks.map(row=>terrainRidge(row,false)).concat(geography.ridges.map(row=>terrainRidge(row,true))),
+ settlements:geography.villages.map(([lon,lat,start,drawing])=>({lon,lat,start:start/1000,drawing}))
+};
 const ridges=partition(terrain.relief),hamlets=partition(terrain.settlements);
 // The southern inlet of Chikubu would cut through Hōgon-ji. Stretch
 // the surveyed outline around its fixed anchor, leaving room for the
@@ -505,7 +513,7 @@ function paint(){
  c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
  frame.dataset.painted=''
 }
-Promise.all([document.fonts.load('24px Brush'),portraits.decode(),scenes.decode()]).then(()=>{
+Promise.all([document.fonts.load('24px Brush'),artworkReady]).then(()=>{
  measure();
  frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');
