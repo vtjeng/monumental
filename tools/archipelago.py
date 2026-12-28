@@ -5,7 +5,7 @@ Supply Natural Earth 1:10m admin_0_countries, rivers_lake_centerlines, roads.
 The first run caches Natural Earth coastline, BIG coasts, SRTM tiles, World Bank hydrology, HydroRIVERS and Bina Marga roads next to the shapefiles.
 """
 from collections import defaultdict
-import base64, json, math, subprocess
+import json, math, subprocess
 from pathlib import Path
 import sys
 from urllib.request import urlopen
@@ -246,12 +246,14 @@ def junctions(groups):
 def encode(group, fixed):
     # Unsigned varints store the vertex count and signed coordinate
     # differences. The low bit of longitude marks a fixed junction.
+    # Write five bits per printable character, with bit 5 for continuation.
+    # The chart can read these directly and concatenate complete lines.
     data = bytearray()
     def put(n):
-        while n >= 128:
-            data.append((n & 127) | 128)
-            n >>= 7
-        data.append(n)
+        while n >= 32:
+            data.append(63 + 32 + (n & 31))
+            n >>= 5
+        data.append(63 + n)
     def signed(d):
         return 2*d if d>=0 else -2*d-1
     for line in group:
@@ -261,7 +263,7 @@ def encode(group, fixed):
             put(2*signed(u-x)+int((u,v) in fixed))
             put(signed(v-y))
             x,y = u,v
-    return base64.b64encode(data).decode()
+    return data.decode('ascii')
 
 fixed = junctions(out[:2]) | junctions(out[2::2]) | junctions(out[3::2])
 # Refine the drawing after ranking the rivers on their original coastline.
@@ -428,13 +430,6 @@ Path('indonesia/coasts.js').write_text(
     'const shoreDetail='+detail.strip()+';\n'
     'const riverNames='+json.dumps(captions,separators=(',',':'))+';\n')
 
-def append_lines(group):
-    # The last base64 quartet may have padding. Re-encode just that
-    # quartet with the new bytes to avoid decoding the map twice.
-    tail = base64.b64decode(encoded[group][-4:])
-    extra = base64.b64decode(encode(out[group][counts[group]:],pins))
-    return base64.b64encode(tail+extra).decode()
-
 def compact(value):
     return json.dumps(value,separators=(',',':'))
 
@@ -451,7 +446,8 @@ credit = ('// Generated alongside coasts.js by tools/archipelago.py. BIG Rupabum
 Path('indonesia/river-links.js').write_text(credit +
     'const riverZoom='+compact(scales)+';\n'
     'const riverNameZoom='+compact(name_scales)+';\n'
-    'coasts[2]=coasts[2].slice(0,-4)+"'+append_lines(2)+'";\n'
-    'coasts[4]=coasts[4].slice(0,-4)+"'+append_lines(4)+'";\n'
-    'coasts[6]="'+bank_data[:split]+'";\n')
-Path('indonesia/river-banks.js').write_text(credit + 'coasts[6]+="'+bank_data[split:]+'";\nconst bankIslands='+compact(bank_islands)+';\n')
+    'coasts[2]+='+compact(encode(out[2][counts[2]:],pins))+';\n'
+    'coasts[4]+='+compact(encode(out[4][counts[4]:],pins))+';\n'
+    'coasts[6]='+compact(bank_data[:split])+';\n')
+Path('indonesia/river-banks.js').write_text(credit +
+    'coasts[6]+='+compact(bank_data[split:])+';\nconst bankIslands='+compact(bank_islands)+';\n')

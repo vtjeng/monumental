@@ -21,17 +21,16 @@ class DetailLine{
  get samples(){return (this.curve??=this.build()).samples}
 }
 function* readLines(data,group,shores){
- const bytes=atob(data);
  let cursor=0;
  function read(){
   let b,n=0,shift=0;
-  do{b=bytes.charCodeAt(cursor++);n|=(b&127)<<shift;shift+=7}while(b&128);
+  do{b=data.charCodeAt(cursor++)-63;n|=(b&31)<<shift;shift+=5}while(b>=32);
   return n
  }
  const signed=n=>(n>>>1)^-(n&1);
  const coast=group===1,starts=riverZoom[group],limit=group<2?.0014:.002;
  let ring=0;
- while(cursor<bytes.length){
+ while(cursor<data.length){
   // Newly mapped river banks can change the inferred mouth. A negative
   // scale moves the whole course to the other pen, including every chunk.
   const startScale=starts?.[ring],lines=paths[startScale<0?6-group:group];
