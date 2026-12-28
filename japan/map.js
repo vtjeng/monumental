@@ -247,7 +247,7 @@ function regionalSurvey(moving,gates){
   // with the same silhouettes and ink strengths can reuse those holes.
   const matches=survey.gates.length===gates.length&&gates.every(({outline,opacity},i)=>
    outline===survey.gates[i].outline&&maskInk(opacity)===maskInk(survey.gates[i].opacity));
-  const usable=moving?zoom>=.81&&zoom<=1.24&&(!gates.length||zoom===1):
+  const usable=moving?withinHalfStep(zoom)&&(!gates.length||zoom===1):
    zoom===1&&exactCopy(paper.canvas,left,top,width,height,dpr);
   if(matches&&usable&&left<=0&&top<=0&&left+width*zoom>=w&&top+height*zoom>=h){
    c.drawImage(paper.canvas,left,top,width*zoom,height*zoom);
@@ -588,9 +588,10 @@ function markSites(controls){
  }
  c.restore()
 }
+const maxDensity=2;
 function paint(){
  const moving=flight||panTimer||frame.hasAttribute('data-resizing');
- sizePaper(c,w,h,2,moving,flight&&!flight.step);
+ sizePaper(c,w,h,maxDensity,moving,flight&&!flight.step);
  const used=[];
  const rect=frame.getBoundingClientRect();
  for(const ctrl of [$('#views'),$('.zoom')]){
@@ -629,5 +630,10 @@ Promise.all([document.fonts.load('24px Brush'),artworkReady,!openingDistrict&&di
  measure();
  frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');
- observeMapResize(measure)
+ observeMapResize(()=>{
+  // The resize preview already placed every inscription. Reprint
+  // only if the dimensions changed again or the preview was reduced.
+  if(w!==frame.clientWidth||h!==frame.clientHeight||c.getTransform().a!==Math.min(maxDensity,devicePixelRatio))measure();
+  else frame.toggleAttribute('data-painted',!motion&&!panTimer&&!missingDistricts())
+ })
 }).catch(error=>{loadingDelay();console.error(error)})

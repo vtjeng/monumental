@@ -710,6 +710,9 @@ function composeNames(inBatches=false,priority=null){
     c.restore();
     if(!done){setTimeout(batch,0);return}
     words=placed.sort((a,b)=>a.t-b.t);
+    // The first idle pass could only see the names on the opening
+    // sheet. Include the villages now that their positions are known.
+    warmLettering(words);
     if(level>1.9)queueDraw()
    }
    townsReady.then(()=>{if(words===sheet)setTimeout(batch,0)});
@@ -733,7 +736,8 @@ function warmLettering(plan){
   const end=performance.now()+3;
   while(i<plan.length&&time.timeRemaining()>1&&performance.now()<end){
    const word=plan[i++];
-   if(word.t>=4)return;
+   // Cover the first few zoom steps without caching distant villages.
+   if(word.t>=3)return;
    if(!word.bitmap&&word.x>-80&&word.x<w+80&&word.y>-80&&word.y<h+80)inkWord(word)
   }
   if(i<plan.length)requestIdleCallback(batch)

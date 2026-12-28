@@ -134,7 +134,7 @@ function drawLand(p){
   const k=s/coastPrint.s;
   const {image,left,top,width,height}=coastPrint;
   const l=mx+(left-x)*s,t=my+(y-top)*s;
-  const usable=resizing?k>=.72&&k<=1.3:moving?k>=.81&&k<=1.24:
+  const usable=resizing?k>=.72&&k<=1.3:moving?withinHalfStep(k):
    k===1&&exactCopy(image,l,t,width,height,devicePixelRatio);
   if(usable&&l<=p.left&&t<=p.top&&l+width*k>=p.right&&t+height*k>=p.bottom){
    c.drawImage(image,l,t,width*k,height*k);return

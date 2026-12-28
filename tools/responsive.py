@@ -332,6 +332,20 @@ def check_views(page,mobile):
     assert page.evaluate('sameScale && sheet.layout===atlasLayout')
     assert page.evaluate('saveCamera()')==home
 
+    # A frame just before the midpoint used to trigger a new coast
+    # drawing, followed by another just short of the destination.
+    assert page.evaluate("""()=>{
+        const {x,y,z}=sheet,prints=new Set([coastPrint]);
+        const half=Math.sqrt(zoomStep);
+        stepZoom(zoomStep);
+        cancelAnimationFrame(motion);
+        for(const k of [half*.998,half*1.002,zoomStep*.999]){
+            position(sheet,x,y,z*k);draw();prints.add(coastPrint)
+        }
+        stopMotion();position(sheet,x,y,z);draw();
+        return prints.size===2&&[...prints].every(Boolean)
+    }""")
+
 def check_resize_ink(browser,url):
     # Cross the major-town type change at 24 pixels per degree in both
     # directions. Makassar is close enough to a pin to expose extra masking.

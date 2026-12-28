@@ -123,6 +123,7 @@ function yieldToReader(){
 Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>{
  await firstPage;
  tracePlate();
+ await yieldToReader();
  indexNames();
  // A link to a particular detail can supply latitude, longitude and zoom.
  // The normal opening plate and all pin selections keep their own camera.
