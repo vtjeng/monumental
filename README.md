@@ -4,7 +4,7 @@
 
 Each volume pairs a selection of monuments with a map inspired by a different cartographic tradition. AI generated the rankings and descriptions. Each entry links to further reading.
 
-[![Two map details from the atlas](series/social-card.png)](https://monumental.vtjeng.com/)
+[![Map details from India, Indonesia and Japan](series/social-card.png)](https://monumental.vtjeng.com/)
 
 Choose a monument from the searchable index or select its symbol on the map to open its entry. You can search the index and read entries while the map loads. Some maps offer shortcuts to particular regions. Each shortcut takes you to a view of the same map. The active shortcut is highlighted.
 
@@ -16,7 +16,9 @@ Run `npm run build` and `python3 -m http.server 8000 --directory public`, then o
 
 The contents page lives in `series/`. Each volume supplies the code that draws its map (the renderer), its geographic data and its illustrations. The build copies the reader, controls, zoom helpers, styles and fonts from `shared/` into each volume and rejects files that shadow them.
 
-Run `npm test` to build and check the collection. Install the [Python requirements](tools/requirements.txt) and Chromium, then run `python tools/volumes.py` to exercise the maps in a browser. Set `CHROMIUM` to use a local executable. Use `--refresh` only to regenerate map details and social images with ImageMagick.
+Run `npm test` to build and check the collection. Install the [Python requirements](tools/requirements.txt) and Chromium, then run `python tools/volumes.py` to exercise the maps in a browser. Set `CHROMIUM` to use a local executable.
+
+Run `python tools/volumes.py --cards` to regenerate the four [social cards](tools/cards.html), the Kyoto map detail and the icons for Indonesia and Japan. Use `--refresh` to regenerate these assets and the other map details, then run the browser checks.
 
 ### Benchmark loading and resizing
 
@@ -366,7 +368,7 @@ The lettering and washes take their cues from the 1909 *Imperial Gazetteer of In
 
 ### Refresh India previews
 
-The three README images live in `india/demo/` and are served at `/india/demo/`. The card is served at `/india/social-card.png`. After a visible change install the versions in `tools/requirements.txt`, install Chromium with `python3 -m playwright install chromium`, and install Inkscape and ImageMagick. Run `python3 tools/captures.py --refresh` from the repository root. Review the results before committing them. Run `python3 tools/captures.py` to compare against the committed views without overwriting them. The script starts and stops its own static server.
+The three README images live in `india/demo/` and are served at `/india/demo/`. After a visible change install the versions in `tools/requirements.txt`, install Chromium with `python3 -m playwright install chromium`, and install Inkscape and ImageMagick. Run `python3 tools/captures.py --refresh` from the repository root to update the screenshots and India’s icons. Review the results before committing them. Run `python3 tools/captures.py` to compare against the committed views without overwriting them. The script starts and stops its own static server.
 
 ## Deployment
 

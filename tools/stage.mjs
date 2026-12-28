@@ -36,6 +36,3 @@ for (const volume of volumes) {
   cpSync(volume,'public/'+volume,{recursive:true});
 }
 cpSync('shared/mark.svg','public/mark.svg');
-for(const name of ['favicon.png','apple-touch-icon.png']){
-  for(const volume of volumes)if(!existsSync(volume+'/'+name))cpSync('series/'+name,'public/'+volume+'/'+name);
-}

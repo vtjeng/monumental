@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+ <title>Monumental Japan · Pagoda</title>
+ <rect width="64" height="64" rx="12" fill="#683c78"/>
+ <g fill="#fff5d9">
+  <path d="M30 6h4v7Q43 20 52 19L48 24H16L12 19Q21 20 30 13Z"/>
+  <path d="M23 27H41Q48 31 55 30L50 35H14L9 30Q16 31 23 27Z"/>
+  <path d="M22 38H42Q50 42 58 41L52 46H12L6 41Q14 42 22 38Z"/>
+  <path d="M17 49H47V55H51V58H13V55H17ZM28 52V58H36V52Z" fill-rule="evenodd"/>
+ </g>
+</svg>

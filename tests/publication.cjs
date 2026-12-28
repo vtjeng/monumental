@@ -1,5 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const volumes=require('../tools/volumes.json');
+const favicons=new Set([fs.readFileSync('public/favicon.png','base64')]);
 for(const [volume,{mapData,fonts,entries=50}] of Object.entries(volumes)){
  const root='public/'+volume+'/',read=f=>fs.readFileSync(root+f,'utf8');
  const html=read('index.html'),url='https://monumental.vtjeng.com/'+volume+'/';
@@ -8,9 +9,15 @@ for(const [volume,{mapData,fonts,entries=50}] of Object.entries(volumes)){
  assert.match(tags['og:title'],/^Monumental /);
  assert.equal(tags['og:title'],tags['twitter:title']);
  assert.equal(tags['og:image'],tags['twitter:image']);
+ assert(tags['og:image:alt']);
+ assert.equal(tags['og:image:alt'],tags['twitter:image:alt']);
  assert.equal(tags['og:url'],url);
  assert.equal(tags['og:image'],url+'social-card.png');
  assert.equal(tags['twitter:card'],'summary_large_image');
+ assert.match(html,/rel="icon" href="seal\.svg(?:\?v=\d+)?"/);
+ const favicon=fs.readFileSync(root+'favicon.png','base64');
+ assert(!favicons.has(favicon),volume+' needs a distinct favicon');
+ favicons.add(favicon);
  for(const [f,w,h] of [['social-card.png',1200,630],['apple-touch-icon.png',180,180],['favicon.png',32,32]]){
   const p=fs.readFileSync(root+f);
   assert.equal(p.readUInt32BE(16),w);assert.equal(p.readUInt32BE(20),h);assert(html.includes(f))

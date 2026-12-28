@@ -1,6 +1,7 @@
 """Smoke test the staged website. With --refresh, render map crops and social cards."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from html import escape
+from io import BytesIO
 from pathlib import Path
 import argparse, csv, json, os, subprocess
 from playwright.sync_api import sync_playwright
@@ -45,7 +46,6 @@ def refresh(browser, url):
         x,y=(87,218) if volume=='india' else (200,161)
         path=Path('series/'+volume+'.webp')
         raw=page.screenshot(clip=dict(x=rect['x']+x,y=y,width=520,height=285))
-        from io import BytesIO
         Image.open(BytesIO(raw)).save(path,quality=91)
         if volume=='indonesia':
             # Keep the modern half of the comparisons in step with the map.
@@ -67,28 +67,45 @@ def refresh(browser, url):
                           width=width,height=height)
                 page.screenshot(clip=clip,path='indonesia/plates/'+name+'.jpg',quality=93)
     page.close()
+
+
+def refresh_cards(browser,url):
+    # Frame Kiyomizu-dera and its cartouche in both the wide and square crops.
+    page=browser.new_page(viewport={'width':1360,'height':860},device_scale_factor=2)
+    page.goto(url+'japan/')
+    page.wait_for_selector('#map[data-painted]')
+    page.add_style_tag(content='#map>:not(.map-sheet),#groups{visibility:hidden}')
+    page.evaluate('position({lon:135.7905,lat:34.9958,scale:9500});paint()')
+    rect=page.locator('#map').bounding_box()
+    tile=page.screenshot(clip=dict(x=round(rect['x']+(rect['width']-520)/2),
+                                   y=round(rect['y']+(rect['height']-285)/2),width=520,height=285))
+    Image.open(BytesIO(tile)).save('series/japan.webp',quality=91)
+    page.close()
+
     stage()
     page=browser.new_page(viewport={'width':1200,'height':630})
-    for volume in ['series','indonesia']:
-        show(page,url)
-        page.add_style_tag(content="""
-            body{height:606px;overflow:hidden}main{padding:0;width:1080px}
-            h1{font-size:76px;margin-bottom:10px}
-            nav{margin:24px 0 0;gap:40px}figure{margin:0}h2{margin:14px 0 0;font-size:35px}
-            .volume,footer,small,.open,nav p,header p{display:none}
-        """)
-        if volume=='indonesia':
-            page.evaluate("""() => {
-              document.querySelector('h1').textContent='Monumental Indonesia';
-              document.querySelector('.imprint').innerText='Fifty structures from before 1800';
-              document.querySelector('nav').innerHTML='<img src="indonesia/plates/photo-1.webp" style="width:630px;margin:auto;border:3px double #333;padding:4px">';
-              document.querySelector('nav').style.display='block';
-            }""")
-        page.evaluate('document.fonts.ready')
-        page.evaluate("Promise.all([...document.images].map(i=>i.decode()))")
-        path=volume+'/social-card.png'
-        page.screenshot(path=path)
-        subprocess.run(['convert',path,'-colors','256','-strip',path],check=True)
+    page.goto(url)
+    page.set_content(Path('tools/cards.html').read_text())
+    page.evaluate('document.fonts.ready')
+    page.evaluate('Promise.all([...document.images].map(i=>i.decode()))')
+    for name in ['series',*VOLUMES]:
+        page.locator('#'+name).screenshot(path=name+'/social-card.png')
+
+    # Keep rounded corners transparent on tabs and fill them for iOS.
+    for volume in ['indonesia','japan']:
+        for name,size in [('favicon',32),('apple-touch-icon',180)]:
+            data=page.locator('#'+volume+' header img').evaluate("""(seal,size)=>{
+                const canvas=document.createElement('canvas');
+                canvas.width=canvas.height=size;
+                const ctx=canvas.getContext('2d');
+                if(size===180){
+                    ctx.fillStyle=getComputedStyle(seal.parentElement).color;
+                    ctx.fillRect(0,0,size,size)
+                }
+                ctx.drawImage(seal,0,0,size,size);
+                return canvas.toDataURL().split(',')[1]
+            }""",size)
+            Path(volume,name+'.png').write_bytes(b64decode(data))
     page.close()
     stage()
 
@@ -948,15 +965,18 @@ def check(browser,url):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--refresh',action='store_true')
+    parser.add_argument('--cards',action='store_true',help='render only the cards and their icons')
     args=parser.parse_args()
     stage()
     with serve() as url:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
             if args.refresh:refresh(browser,url)
-            check_zoom(browser,url)
-            check(browser,url)
-            interactions(browser,url)
-            check_gestures(browser,url)
-            check_responsive(browser,url,VOLUMES)
+            if args.cards or args.refresh:refresh_cards(browser,url)
+            if not args.cards:
+                check_zoom(browser,url)
+                check(browser,url)
+                interactions(browser,url)
+                check_gestures(browser,url)
+                check_responsive(browser,url,VOLUMES)
             browser.close()
