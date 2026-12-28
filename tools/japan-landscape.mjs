@@ -1,16 +1,17 @@
 import { readFileSync,writeFileSync } from 'node:fs';
-import assert from 'node:assert/strict';
+import { coordinate,packLine,unpackLine } from './coordinates.mjs';
 
 // Plan the whole country once. Only clearance against the current selection
 // of labels depends on the reader's filters or the size of the map.
-function planLandscape(geography,{box,brush,clearPasses,clearBanks,maxScale,reservations,ridgeProfile,reliefScale,villageCount}){
+function planLandscape(geography,{box,brush,clearPasses,clearBanks,maxScale,reservations,
+ ridgeProfile,reliefScale,villageCount,villageStart,ridgeStart}){
  const smallestProfile=.62;
  const mountains=reservations(.08,maxScale),houses=reservations(.07,maxScale);
  const peaks=[],ridges=[],villages=[];
  function profile(lon,lat,value,local){
   const {size,height,reach,extent}=ridgeProfile(lon,lat,value,local);
   const spot=box(lon,lat,.45*size,height*.8);
-  const first=local?620:Math.max(32,220000/value);
+  const first=local?ridgeStart:Math.max(32,220000/value);
   // Include the pine tips, the rear peak and room for the widest pen.
   const margin=14/smallestProfile;
   const half=reach+margin;
@@ -23,7 +24,7 @@ function planLandscape(geography,{box,brush,clearPasses,clearBanks,maxScale,rese
   (local?ridges:peaks).push([lon,lat,value,scaleCode(start),scaleCode(clearance)]);
   // Villages use unscaled camera coordinates. Protect the ridge from
   // the earliest scale at which both drawings might be visible.
-  houses.reserve(extent,Math.max(550,start*reliefScale(550)))
+  houses.reserve(extent,Math.max(villageStart,start*reliefScale(villageStart)))
  }
  for(const [lon,lat,value] of geography.peaks)profile(lon,lat,value,false);
  for(const [lon,lat,value] of geography.ridges)profile(lon,lat,value,true);
@@ -34,7 +35,7 @@ function planLandscape(geography,{box,brush,clearPasses,clearBanks,maxScale,rese
   const place=box(lon,lat,27,19);
   // The widest village spans 48 pixels at full scale. Keep room
   // for the wash and the wandering edge of the road or river.
-  const inland=clearBanks(lon,lat,34,34,20,20,550);
+  const inland=clearBanks(lon,lat,34,34,20,20,villageStart);
   if(inland>=maxScale)continue;
   const clear=clearPasses(lon,lat,40,40,19,19,inland);
   if(clear>=maxScale)continue;
@@ -59,36 +60,72 @@ function planLandscape(geography,{box,brush,clearPasses,clearBanks,maxScale,rese
 // never appears before it clears its neighbours. Units are .001 px/degree.
 function scaleCode(value){return Math.ceil(value*1000)}
 
+// Group neighbouring coordinates and repeated zoom thresholds together.
+function columns(rows){
+ const result=rows[0].map(()=>[]),last=[0,0];
+ for(const row of rows){
+  for(let i=0;i<2;i++){
+   const n=coordinate(row[i],1e5);
+   result[i].push(n-last[i]);
+   last[i]=n
+  }
+  for(let i=2;i<row.length;i++)result[i].push(row[i])
+ }
+ return result
+}
+
 export function prepareJapan(){
  const read=path=>readFileSync(path,'utf8');
  const geography=JSON.parse(read('japan/geography.js').replace(/^const geography=/,'').trim().replace(/;$/,''));
  const helpers=new Function('geography',[
   read('shared/zoom.js'),read('japan/relief.js'),read('japan/layout.js'),
-  'return {box,brush,clearPasses,clearBanks,maxScale,reservations,ridgeProfile,reliefScale,villageCount}'
+  'return {aroundKyoto,box,brush,clearPasses,clearBanks,maxScale,reservations,ridgeProfile,reliefScale,villageCount,villageStart,ridgeStart}'
  ].join('\n'))(geography);
  Object.assign(geography,planLandscape(geography,helpers));
  // Coordinates have five decimal places. Store exact integer steps along
  // each path to offset the extra landscape data without losing detail.
  for(const key of ['shores','lakes','rivers','roads']){
-  for(const line of geography[key]){
-   const last=[0,0];
-   for(let i=0;i<line.length;i++){
-    const value=Math.round(line[i]*1e5);
-    assert.equal(value/1e5,line[i]);
-    line[i]=value-last[i%2];
-    last[i%2]=value
-   }
-  }
+  geography[key]=geography[key].map(line=>packLine(line,1e5))
  }
+ // The opening sheet needs the country's peaks but only Kyoto's local
+ // detail. Keep a bit per row to restore the original painting order.
+ geography.peaks=columns(geography.peaks);
+ const districts={};
+ for(const key of ['ridges','villages']){
+  const local=[],other=[];
+  let order='';
+  for(const row of geography[key]){
+   const near=helpers.aroundKyoto(row[0],row[1]);
+   (near?local:other).push(row);
+   order+=near?'1':'0'
+  }
+  geography[key]=columns(local);
+  districts[key]=[order,columns(other)]
+ }
+ writeFileSync('public/japan/districts.json',JSON.stringify(districts));
  writeFileSync('public/japan/geography.js',`const geography=${JSON.stringify(geography)};
-for(const key of ['shores','lakes','rivers','roads']){
- for(const line of geography[key]){
-  let x=0,y=0;
-  for(let i=0;i<line.length;i+=2){
-   line[i]=(x+=line[i])/1e5;
-   line[i+1]=(y+=line[i+1])/1e5
-  }
+// Decode straight into the records the map indexes. Keep the existing
+// profiles of mountains around Kyoto when the rest of the survey arrives.
+function unpackTerrain(key,[dx,dy,a,b,c]){
+ let x=0,y=0;
+ return dx.map((step,i)=>{
+  const lon=(x+=step)/1e5,lat=(y+=dy[i])/1e5;
+  if(key==='villages')return {lon,lat,start:a[i]/1000,drawing:b[i]};
+  return {lon,lat,value:a[i],local:key==='ridges',start:b[i]/1000,clearance:c[i]/1000}
+ })
+}
+for(const key of ['peaks','ridges','villages'])geography[key]=unpackTerrain(key,geography[key]);
+function completeLandscape(districts){
+ for(const key of ['ridges','villages']){
+  const [order,columns]=districts[key];
+  const local=geography[key],other=unpackTerrain(key,columns);
+  let i=0,j=0;
+  geography[key]=Array.from(order,bit=>bit==='1'?local[i++]:other[j++])
  }
+}
+${unpackLine}
+for(const key of ['shores','lakes','rivers','roads']){
+ geography[key]=geography[key].map(line=>unpackLine(line,1e5))
 }
 `)
 }

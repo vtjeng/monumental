@@ -8,6 +8,7 @@ const src=['geometry','monuments','towns','landmarks','terrain','map','capitals'
 let em=.54;
 const ctx={save(){},restore(){},resetTransform(){},measureText(s){return {width:em*parseFloat(this.font)*s.length}}};
 function fixture(){
+  indexNames();
   const regions=new Map(outlines.map(([name,path])=>[name,segments.get(path).map(({points})=>
    Array.from({length:points.length/2},(_,i)=>[504+(points[2*i]/1000-meridian)*.93*plateScale,468+(principal-points[2*i+1]/1000)*plateScale])
   )]));
@@ -79,7 +80,7 @@ function fixture(){
   }
   return {regions,plan:letteringPlan.concat(smallRegions),compose,villageBesideShore,villageBesideRiver,neighbours,checkFrontier}
  }
-const setup=new Function('document','Path2D','localTowns','roadLines=[]',src+'\nreturn ('+fixture+')()');
+const setup=new Function('document','Path2D','localTowns','roadLines=[]','pilgrimageTowns=new Map()',src+'\nreturn ('+fixture+')()');
 const doc={querySelector:()=>({getContext:()=>ctx})};
 class Path2D{moveTo(){}lineTo(){}closePath(){}}
 const {regions,plan,compose,checkFrontier}=setup(doc,Path2D);

@@ -1,4 +1,5 @@
 async()=>{
+ await districtsReady;
  const original=hill,origin=camera;
  // Exercise the actual animation, including a second step before the
  // first has finished. The same ground point must stay under the cursor.
@@ -150,6 +151,30 @@ async()=>{
   camera=origin
  }
  checkLand();
+ // Follow a short pinch and drag across the Wakayama coast. A count's
+ // land test must follow the moving paper, including at double density.
+ if(!reduceMotion.matches){
+  position({lon:135.08,lat:34.28,scale:850});
+  paint();
+  const first=survey,drawLand=landscape;
+  let onLand;
+  landscape=stamps=>onLand=drawLand(stamps);
+  try{
+   // Finish this one drawing synchronously while the gesture is active.
+   move(camera,w/2,h/2,w/2+28,h/2+8,1.05);
+   stopMotion();
+   if(!first||survey!==first)throw Error('Lost regional survey during a short pinch');
+   if(onLand(...project(135.04,34.28))||!onLand(...project(135.12,34.28)))
+    throw Error('Pinch displaced the shoreline');
+   while(panTimer||motion)await new Promise(requestAnimationFrame);
+   if(survey&&['lon','lat','scale'].some(key=>survey.anchor[key]!==camera[key]))
+    throw Error('Stale landscape after pinch')
+  }finally{
+   landscape=drawLand;
+   position(origin,shortcut);
+   paint()
+  }
+ }
  // The upper tip of Menuma's oval used to sit in the broad channel.
  // Sample the actual rendered label on both sides of the district zoom.
  function checkBank(){
@@ -272,6 +297,17 @@ async()=>{
  // as if the hall spans the river. The bridge should do exactly that.
  function checkBanks(){
   const mask=surface(w,h);
+  // Let a dashed river extend well beyond both edges. The first point
+  // sets the dash phase. Only the tail after the last crossing can go.
+  camera={lon:135,lat:35,scale:11500};
+  const span=w/(camera.scale*east);
+  const river=[135-2*span,35,135-span,35,135,35,135+span,35,135+2*span,35];
+  bounds.set(river,[135-2*span,35,135+2*span,35]);
+  const path=pathOf([river],0,false,true);
+  bounds.delete(river);
+  mask.lineWidth=12;
+  if(!mask.isPointInStroke(path,-w,h/2)||!mask.isPointInStroke(path,w/2,h/2)||
+     mask.isPointInStroke(path,2*w,h/2))throw Error('Check clipping of dashed rivers');
   // At these two intermediate zooms the pagoda on the river side of
   // Ishiyama-dera used to take a notch out of the bank. Check the
   // whole width of the drawing, including two pixels of clear paper.
@@ -569,8 +605,8 @@ async()=>{
    mark('cartouche '+id,alpha*full*caption,0,0,pin.cw*growth,pin.ch*growth)
   }
   for(const [i,r] of hills.entries()){
-   const size=ridgeScale(k,r.clearance);
-   mark('hill '+i,ridgeInk(k,r),0,0,r.size*size,r.height*size)
+   const size=ridgeScale(k,r.clearance),profile=profileOf(r);
+   mark('hill '+i,ridgeInk(k,r),0,0,profile.size*size,profile.height*size)
   }
  });
  if(!sweep.blendSamples)throw Error('No changes of form during zoom');

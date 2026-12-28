@@ -34,7 +34,7 @@
  window.addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement||e.error)loadingDelay()},true);
  setTimeout(loadingDelay,12000);
 </script>
-<link rel="preload" href="monuments.webp" as="image">
+<link rel="preload" href="monuments.webp" as="fetch" crossorigin>
 <script defer src="monuments.js"></script>
 <script defer src="photographs.js"></script>
 <script defer src="illustrations.js"></script>

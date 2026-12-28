@@ -94,6 +94,49 @@ def delayed_map(page, url, resource, session):
     assert page.locator('.paging span').inner_text()==f'2 of {count}'
     assert page.locator('#monument').inner_text()==name and page.url==selected
 
+def delayed_villages(page, url):
+    # A district link and filter changes can precede the fine lettering.
+    # Finishing an obsolete layout must not reset the filter or camera.
+    held=[]
+    page.route('**/villages.json',lambda route:held.append(route),times=1)
+    page.goto(url+'india/?view=25.43,81.85,5',wait_until='commit')
+    try:
+        page.wait_for_selector('#map[data-ready]')
+        assert held and page.evaluate('level===5 && words.pending && !localTowns.length')
+        page.locator('.filters button[data-f=H]').click()
+        page.locator('.filters button[data-f=B]').click()
+        page.locator('#map').press('+')
+        page.wait_for_function('level>5 && !motion && !requestedView()')
+        before=page.evaluate('saveCamera()')
+    finally:
+        if held:held[0].continue_()
+    page.wait_for_function('!words.pending && frame.hasAttribute("data-painted")')
+    assert page.evaluate('saveCamera()')==before
+    assert page.evaluate("""tradition==='B' && markers.length && markers.every(m=>m.s.faith==='B')
+        && words.some(word=>word.village)""")
+
+def delayed_districts(page, url):
+    # Kyoto and the national overview need no extra terrain. If the
+    # reader moves to Nara first, finish that view without resetting it.
+    held=[]
+    page.route('**/districts.json',lambda route:held.append(route),times=1)
+    page.goto(url+'japan/',wait_until='commit')
+    try:
+        page.wait_for_selector('#map[data-ready][data-painted]')
+        assert held and page.evaluate("view==='kyoto' && localOnly")
+        opening=page.evaluate('terrain.relief.length')
+        page.locator('[data-view=all]').click()
+        page.wait_for_function("view==='all' && frame.hasAttribute('data-painted')")
+        page.locator('[data-view=nara]').click()
+        page.wait_for_function("view==='nara' && !motion && missingDistricts()")
+        assert not page.locator('#map[data-painted]').count()
+        before=page.evaluate('saveCamera()')
+    finally:
+        if held:held[0].continue_()
+    page.wait_for_selector('#map[data-painted]')
+    assert page.evaluate('saveCamera()')==before
+    assert page.evaluate('terrain.relief.length')>opening
+
 def check_zoom_input(page):
     # Intercept the requested zoom before each renderer schedules its frames.
     calls=page.evaluate("""()=>{
@@ -113,6 +156,59 @@ def check_zoom_input(page):
     # MouseEvent rounds client coordinates at a fractional divider position.
     assert len(calls)==3 and all(abs(v-10)<1 for _,x,y in calls for v in (x,y)),calls
     assert 1<calls[0][0]<calls[1][0] and calls[2][0]==page.evaluate('zoomStep'),calls
+
+def check_dense_screen(browser,url):
+    # A laptop-sized sheet at double density exceeds the motion budget.
+    # Interrupt a zoom before its last frame can restore full resolution.
+    with browser.new_page(viewport=dict(width=1360,height=860),device_scale_factor=2,has_touch=True,
+                          reduced_motion='no-preference') as page:
+        session=page.context.new_cdp_session(page)
+        for volume in ['indonesia','japan']:
+            page.goto(url+volume+'/')
+            page.wait_for_selector('#map[data-painted]')
+            sizes=page.evaluate("""async()=>{
+                const full=()=>canvas.width===w*2 && canvas.height===h*2;
+                const opening=full();
+                stepZoom(zoomStep,w*.6,h*.4);
+                await new Promise(requestAnimationFrame);
+                const moving=!!motion && !full() && canvas.width>=w && canvas.height>=h;
+                stopMotion();
+                await new Promise(requestAnimationFrame);
+                return [opening,moving,full()]
+            }""")
+            assert all(sizes),(volume,sizes)
+            page.wait_for_selector('#map[data-painted]')
+            # Releasing the first finger must leave the pinch anchored.
+            # The last release or cancellation ends the preview immediately.
+            page.evaluate("""()=>{
+                window.releases=[];
+                for(const event of ['pointerup','pointercancel']){
+                    let before;
+                    window.addEventListener(event,()=>{before=panTimer},true);
+                    window.addEventListener(event,()=>{
+                        releases.push([event,pointers.size,pointers.size?panTimer===before:!panTimer])
+                    })
+                }
+            }""")
+            box=page.locator('#map').bounding_box()
+            x=box['x']+box['width']/2
+            y=box['y']+box['height']/2
+            def touch(event,*offsets):
+                points=[dict(x=x+dx,y=y,id=i) for i,dx in enumerate(offsets)]
+                session.send('Input.dispatchTouchEvent',dict(type='touch'+event,touchPoints=points))
+            touch('Start',-50,50)
+            touch('Move',-80,80)
+            touch('Move',-110,110)
+            touch('End')
+            page.wait_for_selector('#map[data-painted]')
+            touch('Start',0)
+            touch('Move',40)
+            touch('Move',80)
+            touch('Cancel')
+            assert page.evaluate('releases')==[
+                ['pointerup',1,True],['pointerup',0,True],['pointercancel',0,True]]
+            page.wait_for_selector('#map[data-painted]')
+            assert page.evaluate('canvas.width===w*2 && canvas.height===h*2')
 
 def live_resize(page, session):
     page.locator('#map').press('+')
@@ -307,6 +403,10 @@ def check_japan_text(page):
 
 def check_responsive(browser,url,volumes):
     check_resize_ink(browser,url)
+    check_dense_screen(browser,url)
+    with browser.new_page(reduced_motion='reduce') as page:
+        delayed_villages(page,url)
+        delayed_districts(page,url)
     for volume,config in volumes.items():
         for mobile in (False,True):
             width,height=(390,844) if mobile else (1360,860)

@@ -2,15 +2,21 @@
 const $=q=>document.querySelector(q);
 const frame=$('#map'), canvas=$('#chart'), c=canvas.getContext('2d',{alpha:false});
 let w=0,h=0,active=null,within=sites,markers=[],hover=null;
-const portraits=new Image(),scenes=new Image();
-portraits.src='monuments.webp';
+const scenes=new Image();
 scenes.src='scenes.webp';
-// Decode the two sheets while the browser loads and indexes the geography.
-const artworkReady=Promise.all([portraits.decode(),scenes.decode()]);
+// The first miniature reads back pixels for its roof and gate masks.
+// Decode the large sheet into a bitmap ahead of that synchronous read.
+let portraits;
+async function loadPortraits(){
+ const response=await fetch('monuments.webp');
+ if(!response.ok)throw Error('Monument drawings unavailable ('+response.status+')');
+ portraits=await createImageBitmap(await response.blob())
+}
+const artworkReady=Promise.all([loadPortraits(),scenes.decode()]);
 artworkReady.catch(loadingDelay);
 const views={
  all:[135.7,35.9,20.8,21.8],
- kyoto:[135.792,34.975,.228,.191],
+ kyoto:kyotoView,
  nara:[135.783,34.672,.244,.147],
  nikko:[139.5965,36.7565,.014,.013]
 };
@@ -122,9 +128,6 @@ function measure(){
  // a trip. Reframe its destination instead of saving the halfway point.
  if(flight)position(flight.to,flight.shortcut);
  w=frame.clientWidth;h=frame.clientHeight;
- const ratio=Math.min(2,devicePixelRatio);
- canvas.width=w*ratio;canvas.height=h*ratio;
- c.setTransform(ratio,0,0,ratio,0,0);
  const zoom=camera?camera.scale/base:1;
  base=fitted(...views.all.slice(2));
  if(camera)camera.scale=zoom*base;
@@ -148,14 +151,8 @@ function gestureCamera(start,x,y,u,v,ratio){
  return {scale,lon:start.lon+((x-w/2)/start.scale-(u-w/2)/scale)/east,
   lat:start.lat-(y-h/2)/start.scale+(v-h/2)/scale}
 }
-// A pinch has no flight. Let the counts settle when the fingers pause,
-// including when the user holds the map still before lifting them.
-let panTimer;
 function move(...args){
- if(!reduceMotion.matches){
-  clearTimeout(panTimer);
-  panTimer=setTimeout(()=>{panTimer=null;draw()},100)
- }
+ if(!reduceMotion.matches)previewPan(draw);
  flight=null;
  hideTip();
  position(bounded(gestureCamera(...args)));

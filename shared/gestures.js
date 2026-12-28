@@ -2,6 +2,24 @@
 // The reader uses the same pointer state to distinguish taps from drags.
 const pointers=new Map(),zoomStep=1.55;
 let dragged=false;
+// Indonesia and Japan use a lighter sheet during a drag. Count a pause
+// from the end of the drawing, so a slow frame cannot end the drag.
+// On release, restore the full sheet without waiting for the timer.
+let panTimer;
+function previewPan(redraw){
+ clearTimeout(panTimer?.id);
+ panTimer={redraw}
+}
+function panDrawn(){
+ if(panTimer&&!panTimer.id)panTimer.id=setTimeout(settlePan,100)
+}
+function settlePan(){
+ if(!panTimer)return;
+ const {redraw,id}=panTimer;
+ panTimer=null;
+ clearTimeout(id);
+ redraw()
+}
 // Centre places the number in the middle. Keep the ground point at the
 // other end of its leader fixed through subsequent button and key steps.
 // Start from the requested camera so rapid steps compose during animation.
@@ -31,7 +49,7 @@ function bindMapGestures({ready,exclude,moveTarget,threshold,cursor,camera,pan})
  // Re-anchor at the current camera when a finger joins or leaves a pinch.
  function anchor(){
   start=pointers.size?{...span(),...camera()}:null;
-  if(!start)frame.style.cursor=cursor
+  if(!start){frame.style.cursor=cursor;settlePan()}
  }
  frame.addEventListener('pointerdown',e=>{
   if(!ready()||e.target.closest(exclude)||e.button!==0)return;

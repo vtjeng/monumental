@@ -2,7 +2,7 @@
 // A repeatable drift can pass the round trip in zoomSweep.
 async ()=>{
  const counts={labels:0,pins:0,details:0};
- const images=new Map(),labels=new Map();
+ const images=new Map(),labels=new Map(),coasts=new WeakMap();
  const drawImage=c.drawImage;
  const stamp=seaChart&&inkStamp,dots=seaChart&&stipple;
  const pins=seaChart?[...sheet.plan.pins,...sheet.javaPlan.pins]:markers;
@@ -72,17 +72,24 @@ async ()=>{
   }
  }
  function checkDots(ctx,marks,s){
-  // At home the coast can be cached on a larger sheet with its own origin.
-  if(ctx!==c)return dots(ctx,marks,s);
-  const arc=c.arc,m=c.getTransform();
+  const arc=ctx.arc,m=ctx.getTransform();
   let i=0;
-  c.arc=function(x,y,...args){
+  ctx.arc=function(x,y,...args){
    const mark=marks[i++];
-   const target=chartPoint(mark.x,-mark.y,mark.dx,mark.dy);
-   check('details','shore mark',point(m,x,y),target);
+   if(ctx===c)checkDot(mark,point(m,x,y));
+   else{
+    // The impression has its own origin and pixel density. Carry each
+    // dot through the actual drawImage transform onto the visible chart.
+    const plate=ctx.canvas;
+    if(!coasts.has(plate))coasts.set(plate,[]);
+    coasts.get(plate).push([mark,(m.a*x+m.e)/plate.width,(m.d*y+m.f)/plate.height])
+   }
    arc.call(this,x,y,...args)
   };
-  try{dots(ctx,marks,s)}finally{c.arc=arc}
+  try{dots(ctx,marks,s)}finally{ctx.arc=arc}
+ }
+ function checkDot(mark,position){
+  check('details','shore mark',position,chartPoint(mark.x,-mark.y,mark.dx,mark.dy))
  }
  async function sample(z,site,pan=0){
   view=z===1?'Opening view':'Monument '+site.num+' at '+z.toFixed(2)+'×'+(pan?' after pan':'');
@@ -94,6 +101,7 @@ async ()=>{
  try{
   c.drawImage=function(bitmap,x,y,width,height){
    const m=c.getTransform();
+   for(const [mark,u,v] of coasts.get(bitmap)||[])checkDot(mark,point(m,x+u*width,y+v*height));
    images.set(bitmap,{centre:point(m,x+width/2,y+height/2),start:point(m,x,y),end:point(m,x+width,y+height)});
    drawImage.apply(this,arguments)
   };

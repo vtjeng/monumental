@@ -123,27 +123,33 @@ function paintLand(p,ctx=c){
  }
  ctx.restore()
 }
-// A little extra ink beyond each edge lets a taller or wider view
-// reveal the neighbouring coast without stretching the islands. Only
-// the geography is cached. The frame, paper and lettering fill the pane.
+// Move the coast with the camera. Keep the frame, bearings, relief,
+// lettering and pins at the current scale even between impressions.
 let coastPrint;
 function drawLand(p){
  const resizing=frame.hasAttribute('data-resizing');
- if(!resizing&&p.z!==1){coastPrint=null;return paintLand(p)}
+ const moving=!!(motion||panTimer)&&!reduceMotion.matches;
  const {s,mx,my,x,y}=p;
- const k=coastPrint?s/coastPrint.s:0;
- if(k>=.72&&k<=1.3){
+ if(coastPrint){
+  const k=s/coastPrint.s;
   const {image,left,top,width,height}=coastPrint;
   const l=mx+(left-x)*s,t=my+(y-top)*s;
-  if(l<=0&&t<=0&&l+width*k>=w&&t+height*k>=h){
+  const usable=resizing?k>=.72&&k<=1.3:moving?k>=.81&&k<=1.24:
+   k===1&&exactCopy(image,l,t,width,height,devicePixelRatio);
+  if(usable&&l<=p.left&&t<=p.top&&l+width*k>=p.right&&t+height*k>=p.bottom){
    c.drawImage(image,l,t,width*k,height*k);return
   }
+  coastPrint=null
  }
- const dx=Math.ceil(w*.23),dy=Math.ceil(h*.23),width=w+2*dx,height=h+2*dy;
+ // A zoom in only needs the central part of the last frame. Save
+ // a wider border for the divider or a drag in either direction.
+ const closer=(goal||journey)?.z>p.z;
+ let pad=.23;
+ if(moving&&!resizing&&p.z!==1)pad=closer?0:.15;
+ const dx=Math.ceil(w*pad),dy=Math.ceil(h*pad),width=w+2*dx,height=h+2*dy;
  const d=Math.min(devicePixelRatio,2,Math.sqrt(3200000/(width*height)));
- // Keep the fitted coast for the first drag when it can be copied
- // pixel for pixel. Only a moving preview may use a smaller bitmap.
- if(!resizing&&(d!==devicePixelRatio||!Number.isInteger(d)))return paintLand(p);
+ // At rest, only keep ink that can be copied pixel for pixel.
+ if(!resizing&&!moving&&(d!==devicePixelRatio||!Number.isInteger(d)))return paintLand(p);
  const image=document.createElement('canvas'),ctx=image.getContext('2d',{alpha:false});
  image.width=Math.ceil(width*d);image.height=Math.ceil(height*d);
  ctx.scale(image.width/width,image.height/height);
@@ -302,7 +308,7 @@ function placePin(p,s,dx,dy,alpha){
  }
  markers.push({s,X,Y});
  s.button.style.opacity=opacity;
- s.button.hidden=false;
+ if(s.button.hidden)s.button.hidden=false;
  s.button.style.transform='translate('+(X-r)+'px,'+(Y-r)+'px)'
 }
 let controls=[];
@@ -404,12 +410,13 @@ function paint(p,prepare=false){
 function inset(){return w<=600?6:11}
 function draw(){
  if(!sheet||!w||!h)return;
+ sizePaper(c,w,h,2.5,motion||panTimer||frame.hasAttribute('data-resizing'));
  if(!journey)prepareNames();
  markers=[];sheet.showLocator=false;
  c.fillStyle=paper;c.fillRect(0,0,w,h);c.strokeStyle=ink;c.lineWidth=1.6;
  const a=inset()-3;c.strokeRect(a,a,w-2*a,h-2*a);
  paint(sheet);
- locator.hidden=!sheet.showLocator;
+ if(locator.hidden===sheet.showLocator)locator.hidden=!sheet.showLocator;
  glaze();
  const view=matchingView(sheet);
  for(const button of shortcuts){
@@ -418,8 +425,9 @@ function draw(){
  }
  zoomStatus(sheet.z,chartLimit/sheet.base,'Indonesia');
  const visiblePins=new Set(markers.map(m=>m.s));
- for(const s of sites)if(!visiblePins.has(s))s.button.hidden=true;
- syncLocation()
+ for(const s of sites)if(!s.button.hidden&&!visiblePins.has(s))s.button.hidden=true;
+ syncLocation();
+ panDrawn()
 }
 function queueDraw(){
  hideTip();
@@ -453,8 +461,8 @@ function prepareNames(){
   }
   p.previousNames=null;p.previousBase=null;p.previewInk=null
  }
- frame.toggleAttribute('data-painted',complete&&!resizing);
- if(complete&&resizing)return;
+ frame.toggleAttribute('data-painted',complete&&!resizing&&!motion&&!panTimer);
+ if(complete&&(resizing||p.layout.nextScale>p.s*1.6))return;
  // Finish a batch before repainting. A new camera supersedes this job.
  function batch(){
   if(p!==sheet)return;
@@ -477,6 +485,7 @@ function saveCamera(){
 function previewResize(){measure()}
 function finishResize(){coastPrint=null;draw()}
 function measure(saved=saveCamera()){
+ if(!frame.hasAttribute('data-resizing'))coastPrint=null;
  stopMotion();hideTip();
  w=frame.clientWidth;h=frame.clientHeight;
  // The shortcuts and zoom stack change size with the panel layout, even when
@@ -486,10 +495,6 @@ function measure(saved=saveCamera()){
   const r=$(selector).getBoundingClientRect();
   return [r.left-box.left-3,r.top-box.top-3,r.right-box.left+3,r.bottom-box.top+3]
  });
- const dpr=Math.min(2.5,window.devicePixelRatio||1);
- if(canvas.width!==Math.round(w*dpr))canvas.width=Math.round(w*dpr);
- if(canvas.height!==Math.round(h*dpr))canvas.height=Math.round(h*dpr);
- c.setTransform(dpr,0,0,dpr,0,0);
  pinSize=w<620||h<460?Math.round(Math.min(24,Math.max(17,Math.min(w/17,h/16)))):Math.max(16,Math.min(24,Math.round(w*.022),Math.round(h*.034)));
  frame.classList.toggle('short',h<410);
  frame.style.setProperty('--diameter',pinSize+'px');
@@ -587,15 +592,20 @@ function position(p,x,y,z){
  const dx=25*factor,dy=10*factor;
  p.x=limit(x,home.x-dx,home.x+dx);p.y=limit(y,home.y-dy,home.y+dy)
 }
-function move(p,x,y,z){
- position(p,x,y,z);queueDraw()
+function move(p,x,y,z,drag=false){
+ const {x:lon,y:lat,z:zoom}=p;
+ position(p,x,y,z);
+ if(lon===p.x&&lat===p.y&&zoom===p.z)return;
+ if(drag&&!reduceMotion.matches)previewPan(queueDraw);
+ queueDraw()
 }
 // Ease discrete wheel and keyboard steps in log scale. Interpolating
 // projected translations keeps the place beneath the pointer fixed.
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let motion=0,goal=null,lastTick=0;
 function stopMotion(){
- if(journey){journey=null;queueDraw()}
+ if(journey||motion)queueDraw();
+ journey=null;
  if(motion)cancelAnimationFrame(motion);
  motion=0;goal=null;lastTick=0
 }
@@ -609,7 +619,8 @@ function tick(time){
  const next=done?z:p.z*Math.exp(delta*ease);
  const f=done?1:Math.abs(z-p.z)<1e-9?ease:(next-p.z)/(z-p.z)*z/next;
  position(p,p.x+(x-p.x)*f,p.y+(y-p.y)*f,next);
- if(done)stopMotion();else motion=requestAnimationFrame(tick);
+ if(done){motion=0;goal=null;lastTick=0}
+ else motion=requestAnimationFrame(tick);
  draw()
 }
 function stepZoom(factor,x,y){
@@ -637,7 +648,7 @@ bindMapGestures({
  camera:()=>({cx:sheet.x,cy:sheet.y,z:sheet.z,s:sheet.s}),
  pan(g,{x,y,dist}){
   const p=sheet,z=Math.min(chartLimit/p.base,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
-  move(p,g.cx+(g.x-p.mx)/g.s-(x-p.mx)/(z*p.base),g.cy-(g.y-p.my)/g.s+(y-p.my)/(z*p.base),z)
+  move(p,g.cx+(g.x-p.mx)/g.s-(x-p.mx)/(z*p.base),g.cy-(g.y-p.my)/g.s+(y-p.my)/(z*p.base),z,true)
  }
 });
 locator.onclick=()=>{switchView('java');$('#views [data-view=java]').focus({preventScroll:true})};

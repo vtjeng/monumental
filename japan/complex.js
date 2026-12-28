@@ -134,7 +134,7 @@ function openGuide(site,index){
   const paper=planBox.querySelector('canvas');
   paper.width=1050;paper.height=750;
   const bg=paper.getContext('2d');
-  bg.fillStyle=grain;bg.fillRect(0,0,1050,750);
+  bg.fillStyle=paperPattern();bg.fillRect(0,0,1050,750);
   items.forEach(({photo,label,drawing},i)=>{
    const canvas=controls[i][0].querySelector('canvas');
    canvas.width=360;canvas.height=240;

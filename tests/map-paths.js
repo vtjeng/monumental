@@ -91,7 +91,7 @@ function checkNetworks(map,expected=[]){
 function decode(volume,mapData,root){
  const read=file=>fs.readFileSync(root+'/'+volume+'/'+file,'utf8');
  const html=read('index.html');
- if(html.includes('"brush.js"')){
+ if(html.includes('"layout.js"')){
   const {shores,lakes,rivers,roads,posts,peaks,roadStarts,riverStarts}=new Function(read(mapData)+';return geography')();
   const {sites,towns}=new Function(read('monuments.js')+';return {sites,towns}')();
   // Post towns mark historic stopping places. Keep them in the border
@@ -108,14 +108,15 @@ function decode(volume,mapData,root){
    nationalTowns:()=>settlements,
    places:()=>[...sites.map(s=>[s.name,s.lon,s.lat,'monument']),
     ...settlements,
-    ...peaks.map(([x,y])=>['Summit',x,y,'peak'])]
+    ...peaks.map(({lon,lat})=>['Summit',lon,lat,'peak'])]
   }
  }
  if(html.includes('"terrain.js"')){
   // The plate stores projected millidegrees. Use the same horizontal
   // compression as the pen. Allow one unit of rounding in the source.
   const places=localTowns=>require('../tools/india-places.cjs')(read,localTowns);
-  return new Function('Path2D','document','places',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
+  return new Function('Path2D','document','places','villages',read(mapData)+'\n'+read('terrain.js')+'\n'+read('districts.js')+`
+   const localTowns=unpackPlaces(villages);
    function lines(path){
     return segments.get(path).map(({points})=>Array.from(points,(v,i)=>(i%2?v:v*.93)/1000))
    }
@@ -164,7 +165,7 @@ function decode(volume,mapData,root){
      return [meridian+Math.atan2(dx,dy)/rad/cone,apex-Math.hypot(dx,dy)]
     }
    }
-  `)(class {moveTo(){} lineTo(){}},{},places)
+  `)(class {moveTo(){} lineTo(){}},{},places,JSON.parse(read('villages.json')))
  }
  if(!html.includes('"linework.js"'))throw Error(volume+': connect this renderer to the network checks');
  class Path{

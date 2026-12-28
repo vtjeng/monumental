@@ -160,7 +160,7 @@ function planNames(p){
    // Break a tie if the alternative stays clear throughout the zoom.
    const tied=cost===score&&wetUntil===waterEnd;
    if(tied&&!crossesLine)continue;
-   const crosses=dot&&!b.leader&&borderContacts(b,word,show,end,network??=chartNetwork(),0).length>0;
+   const crosses=dot&&!b.leader&&borderContacts(b,word,show,end,network??=chartNetwork(),0,'any').length>0;
    if(tied&&(crosses||b.leader||crowded(b,word)))continue;
    choice=b;start=show;score=cost;waterEnd=wetUntil;crossesLine=crosses;
    if(cost===at&&!wetUntil&&!crossesLine)break
@@ -322,7 +322,7 @@ function planNames(p){
   return next.done||next.value>scale
  }
  names.sort((a,b)=>a.start-b.start);
- return {names,extend}
+ return {names,extend,get nextScale(){return next.done?Infinity:next.value}}
 }
 // Small pen signs mark surveyed points. Use blue for sailing marks,
 // teal for inland water and a stepped roof for unnumbered temples.

@@ -97,11 +97,22 @@ bindMapGestures({
   const z=Math.min(plateLimit,Math.max(1,g.dist?g.z*dist/g.dist:g.z));
   const view=limitCamera(g.cx+((g.x-w/2)/g.z-(x-w/2)/z)/(.93*base),
     g.cy-((g.y-h/2)/g.z-(y-h/2)/z)/base,z);
+  // Dragging the fitted plate or pushing against an edge can leave
+  // the camera fixed. A queued view still counts during a pinch.
+  const next=requestedView();
+  if(view.x===(next?.x??cx)&&view.y===(next?.y??cy)&&z===(next?.z??level))return;
   if(inkReady)sendView(view);
   else{cx=view.x;cy=view.y;level=z;queueDraw()}
  }
 });
 
+// Start the village download after the plate data arrives. It can overlap
+// printing the first sheet, which needs only the higher-ranked towns.
+let localTowns=[];
+const townsReady=fetch('villages.json').then(response=>{
+ if(!response.ok)throw Error('Village data unavailable ('+response.status+')');
+ return response.json()
+}).then(data=>{localTowns=unpackPlaces(data)}).catch(console.error);
 const mapFonts=['13px Source','italic 14px Source','600 13px Source','700 15px Standard',...fontLoads];
 // Leave room for reader input between decoding geography, laying out the
 // sheet and engraving the first visible words. Start both workers before
@@ -110,7 +121,9 @@ function yieldToReader(){
  return globalThis.scheduler?.yield?.()??new Promise(done=>setTimeout(done,0))
 }
 Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>{
- await yieldToReader();
+ await firstPage;
+ tracePlate();
+ indexNames();
  // A link to a particular detail can supply latitude, longitude and zoom.
  // The normal opening plate and all pin selections keep their own camera.
  const view=new URLSearchParams(location.search).get('view')?.split(',').map(Number);
@@ -158,6 +171,7 @@ Promise.allSettled(mapFonts.map(font=>document.fonts.load(font))).then(async()=>
 });
 function panArrow(key){
   stopMotion();
+  if(level===1)return;
   cx+=({ArrowRight:1,ArrowLeft:-1}[key]||0)*w*.12/(scale*.93);
   cy+=({ArrowDown:-1,ArrowUp:1}[key]||0)*h*.12/scale;
   constrain();queueDraw()

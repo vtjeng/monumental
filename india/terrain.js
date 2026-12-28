@@ -42,16 +42,53 @@ function platePath(data,fill=true){
  segments.set(path,parts);
  return path
 }
-const land=platePath(geometry.coast),frontier=platePath(geometry.india),adjacent=platePath(geometry.countries,false);
-const outlines=Object.entries(geometry.states).map(([name,p])=>[name,platePath(p)]);
-const lakes=platePath(geometry.lakePath);
-const water=!needsLines?[]:geometry.rivers.map(p=>platePath(p,false));
 const roadStarts=[1.95,2.4,3.15],railStarts=[0,1.25,2.25,3.65];
-const rails=!needsLines?[]:geometry.railPaths.map(p=>platePath(p,false));
-const colors=['#f2c8b9','#ffedb2','#d9e6ce','#f6d5b9','#e5d1ce'];
-const tints=[1,0,1,3,1,2,3,0,2,0,2,1,0,1,3,0,1,3,1,0,0,0,0,2,1,2,0,0,1,2,1,2,1,3,2,4];
-const shade=Object.fromEntries(outlines.map(([n],i)=>[n,colors[tints[i]]]));
+let land,frontier,adjacent,outlines,lakes,water,rails,shade;
+function tracePlate(){
+ land=platePath(geometry.coast);
+ frontier=platePath(geometry.india);
+ adjacent=needsLines?platePath(geometry.countries,false):null;
+ outlines=Object.entries(geometry.states).map(([name,p])=>[name,platePath(p)]);
+ lakes=platePath(geometry.lakePath);
+ water=needsLines?geometry.rivers.map(p=>platePath(p,false)):[];
+ rails=needsLines?geometry.railPaths.map(p=>platePath(p,false)):[];
+ const colors=['#f2c8b9','#ffedb2','#d9e6ce','#f6d5b9','#e5d1ce'];
+ const tints=[1,0,1,3,1,2,3,0,2,0,2,1,0,1,3,0,1,3,1,0,0,0,0,2,1,2,0,0,1,2,1,2,1,3,2,4];
+ shade=Object.fromEntries(outlines.map(([n],i)=>[n,colors[tints[i]]]))
+}
+// The page waits for the index. Workers and offline tools can start now.
+if(typeof window==='undefined')tracePlate();
 
+// A block as wide as the wash can only tint itself and its eight
+// neighbours. Join adjacent blocks into runs along each scan line so
+// the distance passes can skip blank paper without seams at the joins.
+function washRuns(alpha,W,H,reach,distance){
+ const size=Math.ceil(reach),columns=Math.ceil(W/size)+2;
+ const used=new Uint8Array((Math.ceil(H/size)+2)*columns);
+ distance.fill(999);
+ for(let y=0,j=0;y<H;y++){
+  const row=(1+Math.floor(y/size))*columns+1;
+  for(let x=0;x<W;x++,j++){
+   if(alpha[j*4+3]<=72)continue;
+   distance[j]=0;
+   const block=row+Math.floor(x/size);
+   for(let i=block-columns;i<=block+columns;i+=columns)used[i-1]=used[i]=used[i+1]=1
+  }
+ }
+ const runs=[];
+ for(let y=0;y<H;y++){
+  let i=(1+Math.floor(y/size))*columns+1;
+  for(let x=0;x<W;){
+   if(!used[i]){i++;x+=size;continue}
+   const a=x;
+   while(x<W&&used[i]){i++;x+=size}
+   // Only interior columns have neighbours on both sides.
+   runs.push({left:y*W+a,right:y*W+Math.min(W,x),
+              start:y*W+Math.max(1,a),end:y*W+Math.min(W-1,x)})
+  }
+ }
+ return runs
+}
 // Washes are indexed by distance on the projected plate. The same two
 // continuous gradients are sampled at all resolutions and camera positions.
 function washField(x,y,width,height,rate,layers){
@@ -68,17 +105,22 @@ function washField(x,y,width,height,rate,layers){
   for(const path of paths)ctx.stroke(path);
   const alpha=ctx.getImageData(0,0,W,H).data;
   // Distance to the nearest inked pixel, including diagonal neighbours.
-  for(let i=0;i<distance.length;i++)distance[i]=alpha[i*4+3]>72?0:999;
-  for(let j=W+1;j<distance.length-1;j++){
-   if(j%W===0||j%W===W-1)continue;
-   distance[j]=Math.min(distance[j],1+Math.min(distance[j-1],distance[j-W]),Math.SQRT2+Math.min(distance[j-W-1],distance[j-W+1]))
-  }
-  for(let j=distance.length-W-2;j>0;j--){
-   if(j%W===0||j%W===W-1)continue;
-   distance[j]=Math.min(distance[j],1+Math.min(distance[j+1],distance[j+W]),Math.SQRT2+Math.min(distance[j+W+1],distance[j+W-1]))
-  }
   const sigma=radius*rate;
-  for(let i=0;i<distance.length;i++){
+  const runs=washRuns(alpha,W,H,3.5*sigma,distance);
+  for(const {start,end} of runs){
+   if(start<W)continue;
+   for(let j=start;j<end;j++){
+    distance[j]=Math.min(distance[j],1+Math.min(distance[j-1],distance[j-W]),Math.SQRT2+Math.min(distance[j-W-1],distance[j-W+1]))
+   }
+  }
+  for(let i=runs.length-1;i>=0;i--){
+   const {start,end}=runs[i];
+   if(start>=distance.length-W)continue;
+   for(let j=end-1;j>=start;j--){
+    distance[j]=Math.min(distance[j],1+Math.min(distance[j+1],distance[j+W]),Math.SQRT2+Math.min(distance[j+W+1],distance[j+W-1]))
+   }
+  }
+  for(const {left,right} of runs)for(let i=left;i<right;i++){
    const d=distance[i]/sigma;if(d>3.5)continue;
    const a=opacity*Math.exp(-d*d/2),j=i*4;
    const b=rgba[j+3]/255*(1-a),s=a+b;

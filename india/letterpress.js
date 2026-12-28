@@ -77,33 +77,10 @@ function mapBlocks(){
 }
 // The village face and its metrics are constant across camera and filter changes.
 const localWidths=new Map();
-// Give selected pilgrimage towns the type and priority of larger towns.
-// Match nearby coordinates as well as names to disambiguate namesakes.
-const pilgrimageTowns=new Set();
-if(typeof localTowns!=='undefined'){
- const centres=new Map([
-  ['Pushkar',[74.55,26.49]],['Nathdwara',[73.82,24.94]],['Osian',[72.91,26.73]],
-  ['Palitana',[71.82,21.53]],['Dwarka',[68.97,22.24]],['Pandharpur',[75.33,17.68]],
-  ['Haridwar',[78.16,29.95]],['Rishikesh',[78.29,30.11]],['Kedarnath',[79.07,30.72]],
-  ['Vrindavan',[77.70,27.58]],['Bodh Gaya',[84.99,24.70]],['Rajgir',[85.42,25.03]],
-  ['Kushinagar',[83.89,26.74]],['Sanchi',[77.58,23.50]],['Rameswaram',[79.31,9.29]],
-  ['Sringeri',[75.25,13.42]],['Gokarna',[74.32,14.55]],['Srirangam',[78.70,10.86]]
- ]);
- for(const place of localTowns){
-  const near=centres.get(withoutAccents(place[0]));
-  if(near&&Math.abs(place[1]-near[0])<.02&&Math.abs(place[2]-near[1])<.02)pilgrimageTowns.add(place)
- }
-}
 // A new placement can reuse the previous sheet's engraved words. Keep at
 // most one generation, with a separate bound for village labels below.
 const previousType=new Map();
 
-// Keep the projected points of named reaches before the pen releases
-// its source paths. Only their placement on the sheet changes on resize.
-const waterways=(()=>{
- const reaches=water.flatMap(path=>segments.get(path));
- return geometry.riverCaptions.map(([name,indices])=>[name,indices.map(i=>reaches[i].points)])
-})();
 function channelPoints(branch){
  return Array.from({length:branch.length/2},(_,i)=>planProjected(branch[2*i]/1000,branch[2*i+1]/1000))
 }
@@ -119,11 +96,17 @@ function nameLines(path,starts=0){
   return {points:projected,first:Array.isArray(starts)?starts[i]:starts}
  })
 }
-const nameEdges=borderIndex([land,lakes,frontier].flatMap(path=>nameLines(path)));
-const nameStrokes=[
- ...water.flatMap((path,i)=>nameLines(path,i===3?geometry.fineRiverStarts:0)),
- ...rails.flatMap((path,i)=>nameLines(path,railStarts[i]))
-];
+let waterways,nameEdges,nameStrokes;
+function indexNames(){
+ // Keep the named reaches before the pen releases its source paths.
+ const reaches=water.flatMap(path=>segments.get(path));
+ waterways=geometry.riverCaptions.map(([name,indices])=>[name,indices.map(i=>reaches[i].points)]);
+ nameEdges=borderIndex([land,lakes,frontier].flatMap(path=>nameLines(path)));
+ nameStrokes=[
+  ...water.flatMap((path,i)=>nameLines(path,i===3?geometry.fineRiverStarts:0)),
+  ...rails.flatMap((path,i)=>nameLines(path,railStarts[i]))
+ ]
+}
 function networkIndex(){
  // Invert the pen's reveal scale, then express it in the same optical
  // units as the lettering. A narrow sheet reveals tributaries later.
@@ -536,7 +519,7 @@ function composeNames(inBatches=false,priority=null){
   }
   if(pick){pick.pin=m;add(pick,[pick.b],pick.t)}
  }
- for(const place of pilgrimageTowns)town(place,2,58);
+ for(const place of pilgrimageTowns.values())town(place,2,58);
  // Let physical features take space ahead of minor settlement names.
  // GeoNames anchors, with lettering aligned to the extent of each range.
  const reliefAt=Math.max(2.45,61/base);
@@ -611,9 +594,6 @@ function composeNames(inBatches=false,priority=null){
   // Keep the larger district towns distinct from the background villages.
   const cuts=[{fs:11.1,font:fontOf('town',11.1),dot:1.28,fill:'#3c3530'},
               {fs:10.25,font:fontOf('town',10.25),dot:.95,fill:'#605448'}];
-  for(const cut of cuts){
-   if(!localWidths.has(cut.font))localWidths.set(cut.font,new Float32Array(localTowns.length));
-  }
   const maxScale=base*nameFade.lastStart;
   // Admit lower-ranked places more slowly than the visible area grows.
   // Keep the spacing independent of pans and the direction of zoom.
@@ -677,10 +657,13 @@ function composeNames(inBatches=false,priority=null){
    }
   }
   function* fitVillages(){
+   for(const cut of cuts){
+    if(!localWidths.has(cut.font))localWidths.set(cut.font,new Float32Array(localTowns.length));
+   }
    const from=placed.length;
    for(let i=0;i<localTowns.length;i++){
     if(i&&i%128===0)yield;
-    if(pilgrimageTowns.has(localTowns[i]))continue;
+    if(pilgrimageTowns.has(i))continue;
     const required=Math.sqrt(initial*initial+perName*i*Math.pow(1+i/1800,.18));
     if(required>=maxScale)break;
     const first=Math.max(1.9,required/base);
@@ -708,7 +691,7 @@ function composeNames(inBatches=false,priority=null){
    // Reproject the villages that were on the page during a close-up
    // resize. Keep this temporary lettering out of the new priority order.
    const prior=level>1.9?words.filter(item=>item.minor&&item.bitmap&&item.t<=level/ratio):[];
-   if(!prior.length)job.next();
+   if(!prior.length&&localTowns.length)job.next();
    const sheet=placed.slice();
    for(const item of prior){
     const [,lon,lat]=item.anchor,[x,y]=planPoint(lon,lat);
@@ -729,7 +712,7 @@ function composeNames(inBatches=false,priority=null){
     words=placed.sort((a,b)=>a.t-b.t);
     if(level>1.9)queueDraw()
    }
-   setTimeout(batch,0);
+   townsReady.then(()=>{if(words===sheet)setTimeout(batch,0)});
    c.restore();
    return sheet
   }
@@ -750,7 +733,8 @@ function warmLettering(plan){
   const end=performance.now()+3;
   while(i<plan.length&&time.timeRemaining()>1&&performance.now()<end){
    const word=plan[i++];
-   if(!word.bitmap&&word.t<4&&word.x>-80&&word.x<w+80&&word.y>-80&&word.y<h+80)inkWord(word)
+   if(word.t>=4)return;
+   if(!word.bitmap&&word.x>-80&&word.x<w+80&&word.y>-80&&word.y<h+80)inkWord(word)
   }
   if(i<plan.length)requestIdleCallback(batch)
  }

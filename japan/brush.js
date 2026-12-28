@@ -31,7 +31,11 @@ function paperGrain(){
  }
  return c.createPattern(paper.canvas,'repeat')
 }
-const grain=paperGrain();
+// Let the index paint before making the paper. A cached map or an
+// immediately opened building guide may need it before the timer runs.
+let grain;
+function paperPattern(){return grain??=paperGrain()}
+firstPage.then(paperPattern);
 // The pigment creeps past the edge of the ink. Retrace the oval with
 // fresh pressure and slightly different centres for every pass.
 function oval(ctx,rx,ry,colour,rand,small=false){
@@ -168,12 +172,18 @@ function stamp(site,size,art){
   mask.rect(-bw,-bh,bw*2,bh*2);
   mask.addPath(arches,new DOMMatrix().translate(-art/2,-height/2).scale(art/site.drawing[2]))
  }
- const label=print(cw,ch,pen=>{
-  pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
-  oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));
-  write(pen,site.jp,size,site.num)
- });
- return site.impression={key,building,label}
+ // Many miniatures never have room for a caption on a regional map.
+ // Keep the random sequence after printing the building for the first
+ // frame in which its lettering is visible.
+ let label;
+ function caption(){
+  return label??=print(cw,ch,pen=>{
+   pen.fillStyle='#fff4daea';pen.beginPath();pen.ellipse(0,0,wide*.49,tall*.49,0,0,7);pen.fill();
+   oval(pen,wide/2,tall/2,washes[site.faith],brush(site.num*74));
+   write(pen,site.jp,size,site.num)
+  })
+ }
+ return site.impression={key,building,caption}
 }
 function dotStamp(site){
  if(!site.dot){

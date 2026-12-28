@@ -7,7 +7,9 @@ const assets=new Map();
 for(const [volume,{mapData,fonts,entries=50}] of Object.entries({series:{},...volumes})){
  const series=volume==='series',path=series?'':volume+'/';
  const root='public/'+path,read=f=>fs.readFileSync(root+f,'utf8');
- const html=read('index.html'),url='https://monumental.vtjeng.com/'+path;
+ const page=read('index.html'),url='https://monumental.vtjeng.com/'+path;
+ // A selector or a reader template can contain a literal src or href.
+ const html=page.replace(/<(script|style)>[\s\S]*?<\/\1>/g,'');
  const tags=Object.fromEntries([...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]+)"/g)].map(m=>m.slice(1,3)));
  assert(html.includes('rel="canonical" href="'+url+'"'),volume+' canonical URL');
  if(!series)assert.match(tags['og:title'],/^Monumental /);
@@ -36,6 +38,13 @@ for(const [volume,{mapData,fonts,entries=50}] of Object.entries({series:{},...vo
  for(const [,path] of html.matchAll(/(?:href|src)="([^"?#]+)/g))if(!path.includes('://'))assert(fs.existsSync(root+path),root+path);
  if(series)continue;
  assert(mapData&&html.includes('src="'+mapData+'"'),volume+' needs a map data script for the delayed-load test');
+ // Search and reading must be executable before the large survey script.
+ const scripts=[...html.matchAll(/<script defer src="([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(scripts[0],mapData);
+ assert(page.includes('<style>')&&!links.some(([,r])=>r==='stylesheet'));
+ const reader=[...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+ assert(reader.includes('/* reader.js */'));
+ new Function(reader);
  assert(Array.isArray(fonts)&&fonts.length,volume+' needs opening map fonts');
  const hashes=new Function(read('monuments.js')+'\n'+read('share.js').split('const notice=')[0]+';return [...entriesByHash.keys()]')();
  assert.equal(hashes.length,entries,volume+' needs '+entries+' distinct monument links');
@@ -48,6 +57,16 @@ for(const [volume,{mapData,fonts,entries=50}] of Object.entries({series:{},...vo
  console.log(volume,'monument links, metadata, icons and local assets passed')
 }
 const read=f=>fs.readFileSync('public/india/'+f,'utf8');
+// Fetching villages separately must preserve the ranking used for
+// density, the promoted towns and every road on the opening plate.
+const districts=new Function(fs.readFileSync('india/districts.js','utf8')+
+ '\nreturn {roadLines,localTowns}')();
+const staged=new Function(read('districts.js')+'\nreturn {roadLines,pilgrimageTowns,unpackPlaces}')();
+const towns=staged.unpackPlaces(JSON.parse(read('villages.json')));
+assert.deepEqual(staged.roadLines,districts.roadLines);
+assert.deepEqual(towns,districts.localTowns);
+assert.equal(staged.pilgrimageTowns.size,18);
+for(const [i,place] of staged.pilgrimageTowns)assert.deepEqual(place,towns[i]);
 const count=new Function('Path2D',read('slopes.js')+read('relief.js')+';return cutRelief().length')(class {moveTo(){} quadraticCurveTo(){} closePath(){}});
 assert(count>100 && count<1024);
 const readme=fs.readFileSync('README.md','utf8');

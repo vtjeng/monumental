@@ -1,5 +1,8 @@
 'use strict';
 const list=$('#list'),panel=$('#panel'),index=$('#index'),entry=$('#entry'),tip=$('#tip'),search=$('#search');
+// If the map data is cached, give the index a chance to paint before
+// starting the most expensive drawing work.
+const firstPage=new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 let tradition='all',lastFocus=null,scrollTopBefore=0,rowOffset=null;
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>';
 const formLabel=s=>s.num+'. '+s.name+', '+s.town+', '+faiths[s.faith];

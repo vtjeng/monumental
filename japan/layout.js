@@ -12,12 +12,13 @@ function passClearance(lines){
  for(const line of lines){
   for(let i=2;i<line.length;i+=2){
    const x=line[i-2]*east,y=line[i-1],u=line[i]*east,v=line[i+1];
-   const segment={x,y,u,v};
+   // Store consecutive endpoints in each cell. A separate object per
+   // segment is expensive on a sheet with hundreds of thousands of bends.
    for(let a=cell(Math.min(x,u));a<=cell(Math.max(x,u));a++){
     for(let b=cell(Math.min(y,v));b<=cell(Math.max(y,v));b++){
      const key=a*1024+b;
-     if(!cells.has(key))cells.set(key,[]);
-     cells.get(key).push(segment)
+     const near=cells.get(key);
+     if(near)near.push(x,y,u,v);else cells.set(key,[x,y,u,v])
     }
    }
   }
@@ -31,8 +32,8 @@ function passClearance(lines){
   for(let a=left;a<=right;a++)for(let b=bottom;b<=upper;b++){
    const near=cells.get(a*1024+b);
    if(!near)continue;
-   for(const s of near){
-    const l=s.x-x,r=s.u-x,t=s.y-lat,d=s.v-lat;
+   for(let i=0;i<near.length;i+=4){
+    const l=near[i]-x,r=near[i+2]-x,t=near[i+1]-lat,d=near[i+3]-lat;
     // A segment clears a rectangle along either coordinate axis or
     // along its own normal. Take the earliest of those three scales.
     const dx=Math.max(Math.min(l,r)/eastward,-Math.max(l,r)/west);
@@ -51,7 +52,8 @@ function passClearance(lines){
  }
 }
 const clearRoads=passClearance(geography.roads);
-const clearPasses=passClearance([...geography.roads,...geography.rivers]);
+const clearRivers=passClearance(geography.rivers);
+function clearPasses(...args){return Math.max(clearRoads(...args),clearRivers(...args))}
 const clearLakes=passClearance(geography.lakes);
 const clearCoast=passClearance(geography.shores);
 function clearBanks(...args){return Math.max(clearCoast(...args),clearLakes(...args))}
@@ -287,12 +289,13 @@ function nameScale(scale){
 }
 // Keep a whole ridge off the sheet until its crest and trees are clear
 // of the inscriptions, even ones that will appear later in the zoom.
-function ridgeInk(k,{start,extent}){
+function ridgeInk(k,ridge){
+ const {start}=ridge;
  const alpha=reveal(k/reliefScale(k),start,.32);
  if(!alpha)return 0;
  // A ridge is never scaled larger than the names. Half the starting
  // scale precedes its first possible appearance in name coordinates.
- const clear=plan.clearFrom(extent,start/2);
+ const clear=plan.clearFrom(profileOf(ridge).extent,start/2);
  return alpha*reveal(k/nameScale(k),clear,.32)
 }
 

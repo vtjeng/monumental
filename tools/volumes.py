@@ -192,7 +192,7 @@ def check_search(page,volume):
         queries={'Konark Sun Temple':6,'Cave 26':17,'Eḷḷora':1,'महाराष्ट्र':1}
         city='Kolkata'
         # Accents survive on the map and in search results. Matching ignores them.
-        assert page.evaluate("[...pilgrimageTowns].some(([name])=>name==='Vrindāvan')")
+        assert page.evaluate("[...pilgrimageTowns.values()].some(([name])=>name==='Vrindāvan')")
         for query, label in [('Kawar Lake', 'Kawar Lake'), ('Bad Reserved Forest', 'Bād Reserved Forest')]:
             field.fill(query)
             assert page.get_by_role('button',name=f'Show {label} on map').is_visible()
@@ -514,6 +514,15 @@ def check_gestures(browser,url):
         touch('Move',x)
         frames.append(sample())
     touch('End')
+    # A zoomed impression may follow the fingers. At rest the original
+    # scale and centre must govern both the coastline and the lettering.
+    p.wait_for_function('!panTimer && !scheduled && !motion')
+    assert p.evaluate("""()=>{
+        if(!coastPrint)return true;
+        const {image,width,height,left,top,s}=coastPrint;
+        const [x,y]=project(sheet,left,top);
+        return s===sheet.s && exactCopy(image,x,y,width,height,devicePixelRatio)
+    }""")
     p.close()
     assert pinch['z']>3*start['z'] and frames[-1]['x']<pinch['x']
     shifts=[drift(offset,start['offsets'][num]) for frame in frames
@@ -602,6 +611,18 @@ def check_minimap(page,mobile):
     toggle.click()
     check(not mobile)
 
+def check_pin_tip(p,rank):
+    pin=p.locator(f'.pin[data-rank="{rank}"]')
+    # The empty space between the roof and the name can hold a group
+    # count. Hover each mark itself and require the tip to clear both.
+    for layer in (0,1):
+        r=pin.locator('canvas').nth(layer).bounding_box()
+        p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2)
+        assert p.evaluate("rank=>hover===sites[rank-1] && tip.classList.contains('visible')",rank)
+        t=p.locator('#tip').bounding_box()
+        assert t['y']+t['height'] <= pin.bounding_box()['y']
+        p.mouse.move(0,0)
+
 def check_zoom(browser,url):
     samples=[]
     gallery=[]
@@ -618,15 +639,7 @@ def check_zoom(browser,url):
                 p.add_script_tag(path='tools/zoom_sweep.js')
                 if volume=='japan':
                     if width==1360:
-                        # Kiyomizu-dera's drawing and oval share one hover target.
-                        pin=p.locator('.pin[data-rank="1"]')
-                        for layer in (0,1):
-                            r=pin.locator('canvas').nth(layer).bounding_box()
-                            p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2)
-                            assert p.evaluate("hover===sites[0] && tip.classList.contains('visible')")
-                            t=p.locator('#tip').bounding_box()
-                            assert t['y']+t['height'] <= pin.bounding_box()['y']
-                        p.mouse.move(0,0)
+                        check_pin_tip(p,1)
                     print(volume,width,'terrain and inscriptions',p.evaluate(Path('tools/japan_motion.js').read_text()))
                     continue
                 # Measure real pixels before installing the draw-call recorders.
@@ -724,11 +737,7 @@ def check_centred_site(p):
     p.locator('.row').nth(1).click()
     p.locator('#centre').click()
     p.wait_for_selector('#map[data-painted]')
-    pin=p.locator('.pin[data-rank="2"]')
-    pin.hover()
-    p.wait_for_selector('#tip.visible')
-    tip=p.locator('#tip').bounding_box()
-    assert tip['y']+tip['height']<=pin.bounding_box()['y']
+    check_pin_tip(p,2)
     p.locator('#back').click()
     p.wait_for_url('**/japan/')
 

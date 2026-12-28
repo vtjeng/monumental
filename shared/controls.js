@@ -64,9 +64,10 @@ $('#home').onclick=()=>restore();
 function zoomStatus(z,max,target=''){
  const status=$('#zoomLevel'),label=(z>=10?Math.round(z):+z.toFixed(1))+'×';
  if(status.textContent!==label)status.textContent=label;
- status.setAttribute('aria-label',(target?target+' zoom':'Zoom')+' '+label);
- $('#plus').disabled=z>=max;
- $('#minus').disabled=z<=1
+ const name=(target?target+' zoom':'Zoom')+' '+label;
+ if(status.getAttribute('aria-label')!==name)status.setAttribute('aria-label',name);
+ $('#plus').toggleAttribute('disabled',z>=max);
+ $('#minus').toggleAttribute('disabled',z<=1)
 }
 for(const btn of document.querySelectorAll('.zoom button,#region')){
  const hint=()=>{hideTip();btn.classList.add('hint')};

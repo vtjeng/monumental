@@ -171,18 +171,18 @@ function showCounts(stops){
    continue
   }
   if(!stop?.ink){
-   n.button.hidden=true;
+   if(!n.button.hidden)n.button.hidden=true;
    continue
   }
   const {group,ink}=stop,button=n.button??=groupButton(n);
   n.retiring=false;
-  button.hidden=false;
+  if(button.hidden)button.hidden=false;
   moveCount(button,stop.x,stop.y);
   if(!same&&countsMoving&&!reduceMotion.matches)fadeCount(n,ink);
   else{
    if(!same){n.fade?.cancel();n.fade=null}
    button.style.opacity=ink;
-   button.inert=!!n.fade
+   button.toggleAttribute('inert',!!n.fade)
   }
   const count=stop.members.length;
   n.offset=stop.offset;
@@ -297,7 +297,7 @@ regionToggle.onclick=()=>{
 function drawRegion(controls){
  const enabled=regionPreference??String(!plan.small);
  if(regionToggle.ariaPressed!==enabled)regionToggle.ariaPressed=enabled;
- if(enabled!=='true'){region.hidden=true;return}
+ if(enabled!=='true'){if(!region.hidden)region.hidden=true;return}
  // Anchor to the upper right. Only the map dimensions and fixed controls
  // determine the footprint, even while the camera is moving.
  const [toolbar,zoom]=controls;
@@ -305,7 +305,7 @@ function drawRegion(controls){
  const height=Math.round((width-8)*h/w)+8;
  const left=w-width-10;
  const top=left>toolbar.x+toolbar.dx+6?10:Math.ceil(toolbar.y+toolbar.dy+8);
- if(top+height+6>zoom.y-zoom.dy){region.hidden=true;return}
+ if(top+height+6>zoom.y-zoom.dy){if(!region.hidden)region.hidden=true;return}
  // Keep the inset steady in transit. Once the map settles, give a site
  // in this corner its tap target instead of moving the inset elsewhere.
  const moving=!!(flight||panTimer)&&!reduceMotion.matches;
@@ -324,13 +324,13 @@ function drawRegion(controls){
   const x=(u-w/2)*ratio,y=(v-h/2)*ratio;
   if(inside(w/2+x,h/2+y))points.push({x,y})
  }
- region.hidden=!moving&&!points.length;
- if(region.hidden)return;
+ if(region.toggleAttribute('hidden',!moving&&!points.length))return;
  controls.push({x:left+width/2,y:top+height/2,dx:width/2,dy:height/2});
  region.style.left=left+'px';region.style.top=top+'px';
  region.style.width=width+'px';region.style.height=height+'px';
  drawDistrict(scale,points);
- region.setAttribute('aria-label',points.length?'Zoom out for '+groupSize(points.length):'Zoom out');
+ const label=points.length?'Zoom out for '+groupSize(points.length):'Zoom out';
+ if(region.getAttribute('aria-label')!==label)region.setAttribute('aria-label',label);
  region.onclick=event=>{
   if(event.detail&&dragged)return;
   region.classList.remove('hint');

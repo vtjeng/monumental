@@ -50,21 +50,31 @@ for(const site of sites){
 }
 const data=new Function(read('geography.js')+'\nreturn geography')();
 // The browser expands the staged coordinate deltas before planning labels.
-const staged=new Function(fs.readFileSync('public/japan/geography.js','utf8')+'\nreturn geography')();
+const {geography:staged,completeLandscape,aroundKyoto}=new Function(read('relief.js')+'\n'+
+ fs.readFileSync('public/japan/geography.js','utf8')+'\nreturn {geography,completeLandscape,aroundKyoto}')();
+const opening={ridges:staged.ridges,villages:staged.villages};
+completeLandscape(JSON.parse(fs.readFileSync('public/japan/districts.json','utf8')));
+for(const key of ['ridges','villages']){
+ assert(opening[key].length&&opening[key].length<staged[key].length);
+ assert.deepEqual(opening[key],staged[key].filter(({lon,lat})=>aroundKyoto(lon,lat)))
+}
 for(const key of ['shores','lakes','rivers','roads'])assert.deepEqual(staged[key],data[key],key);
 // A site can be omitted when no scale clears its neighbours. The remaining
 // positions must keep the survey order, which determines the order of ink.
 for(const key of ['peaks','ridges','villages']){
- const village=key==='villages',fields=village?2:3;
  let i=0;
  assert(staged[key].length>0);
- for(const row of staged[key]){
+ for(const {lon,lat,value,start,clearance,local,drawing} of staged[key]){
+  const row=[lon,lat,value];
   while(i<data[key].length&&!data[key][i].every((v,j)=>row[j]===v))i++;
   assert(i<data[key].length,key+' out of order');
   i++;
-  assert.equal(row.length,fields+2);
-  assert(Number.isSafeInteger(row[fields])&&row[fields]>0);
-  assert(Number.isSafeInteger(row[fields+1])&&row[fields+1]>=(village?0:1));
+  assert(start>0&&Math.round(start*1000)/1000===start);
+  if(key==='villages')assert(Number.isSafeInteger(drawing)&&drawing>=0);
+  else{
+   assert.equal(local,key==='ridges');
+   assert(clearance>0&&Math.round(clearance*1000)/1000===clearance)
+  }
  }
 }
 // Use the production winding rule, including islands inside lakes.

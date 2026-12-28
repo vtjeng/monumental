@@ -1,7 +1,14 @@
 'use strict';
 const east=.82; // longitude scale at the latitude of Kyoto
 const maxScale=115000;
-const villageCount=20;
+const villageCount=20,villageStart=550,ridgeStart=620;
+// Include room to pan beyond the opening district. The build and the
+// map use the same boundary to decide when the rest of the survey matters.
+const kyotoView=[135.792,34.975,.228,.191];
+function aroundKyoto(lon,lat,rx=0,ry=0){
+ const [x,y,width,height]=kyotoView;
+ return Math.abs(lon-x)+rx<width*1.5&&Math.abs(lat-y)+ry<height*1.5
+}
 function brush(seed){
  return ()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 }

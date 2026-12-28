@@ -8,25 +8,26 @@ function partition(rows){
   if(!cells.has(key))cells.set(key,[]);
   cells.get(key).push(row)
  }
- return function* nearby(){
+ return function* nearby(margin=0){
   const {lon,lat,scale}=camera;
-  const dx=(w/2+120)/scale/east,dy=(h/2+120)/scale;
+  const dx=(w/2+120+margin)/scale/east,dy=(h/2+120+margin)/scale;
   for(let i=Math.floor(lon-dx);i<=lon+dx;i++)for(let j=Math.floor(lat-dy);j<=lat+dy;j++){
    const cell=cells.get(i*100+j);
    if(cell)yield*cell
   }
  }
 }
-function terrainRidge([lon,lat,value,start,clearance],local){
- const ridge=ridgeProfile(lon,lat,value,local);
- ridge.start=start/1000;ridge.clearance=clearance/1000;
- return ridge
+// The build has already checked every ridge. Reconstruct the skyline
+// only once it is large enough and near enough to appear on screen.
+function profileOf(ridge){
+ const {lon,lat,value,local}=ridge;
+ return ridge.profile??=ridgeProfile(lon,lat,value,local)
 }
-const terrain={
- relief:geography.peaks.map(row=>terrainRidge(row,false)).concat(geography.ridges.map(row=>terrainRidge(row,true))),
- settlements:geography.villages.map(([lon,lat,start,drawing])=>({lon,lat,start:start/1000,drawing}))
-};
-const ridges=partition(terrain.relief),hamlets=partition(terrain.settlements);
+function indexTerrain(){
+ const relief=geography.peaks.concat(geography.ridges),settlements=geography.villages;
+ return {relief,settlements,ridges:partition(relief),hamlets:partition(settlements)}
+}
+let terrain=indexTerrain();
 // The southern inlet of Chikubu would cut through Hōgon-ji. Stretch
 // the surveyed outline around its fixed anchor, leaving room for the
 // stairs on the east and the oval on the west. Cap the extra width at
@@ -71,8 +72,7 @@ function inside(x,y,pad=0){return x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad}
 // Clip closed rings to a small apron before filling or stroking them.
 // Keep the intersections with each edge so an island surrounding the
 // entire viewport still fills it, without introducing a visible outline.
-const apron=24;
-function clipRing(ring){
+function clipRing(ring,apron){
  for(const [axis,edge,sign] of [[0,-apron,1],[0,w+apron,-1],[1,-apron,1],[1,h+apron,-1]]){
   if(!ring.length)break;
   const next=[];
@@ -90,14 +90,14 @@ function clipRing(ring){
  }
  return ring
 }
-function pathOf(lines,minSize,closed=false,river=lines===rivers){
+function pathOf(lines,minSize,closed=false,river=lines===rivers,margin=0){
  const path=new Path2D(),k=camera.scale;
  // Add a slow sweep of the brush beneath the fine grain of a road.
  // Use map coordinates so the two strokes of a junction meet, and
  // retrace exactly the same bends when panning or reversing a zoom.
  const sweep=closed||river?0:Math.min(3,k*.0003)*reveal(k,600,1);
  const dashed=river&&k>1100;
- const pad=12;
+ const pad=12+margin,apron=24+margin;
  const dx=(w/2+pad)/k/east,dy=(h/2+pad)/k;
  const west=camera.lon-dx,eastEdge=camera.lon+dx,north=camera.lat+dy,south=camera.lat-dy;
  for(const line of lines){
@@ -121,8 +121,21 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
    else if(first)path.moveTo(x,y);
    else path.lineTo(x,y)
   }
+  // Keep the start of a dashed river to preserve the dash phase.
+  // Trim the unseen tail before subdividing long stretches into
+  // thousands of small brush marks.
+  let end=line.length;
+  if(dashed){
+   while(end>=4){
+    const i=end-2;
+    if(!(line[i]<west&&line[i-2]<west||line[i]>eastEdge&&line[i-2]>eastEdge||
+         line[i+1]>north&&line[i-1]>north||line[i+1]<south&&line[i-1]<south))break;
+    end-=2
+   }
+   if(end<4)continue
+  }
   let u,v;
-  for(let i=0;i<line.length;i+=2){
+  for(let i=0;i<end;i+=2){
    let [x,y]=project(line[i],line[i+1]);
    if(extra){
     const dx=(line[i]-hogon.lon)*east*1000;
@@ -160,7 +173,7 @@ function pathOf(lines,minSize,closed=false,river=lines===rivers){
    u=x;v=y
   }
   if(ring){
-   const points=clipRing(ring);
+   const points=clipRing(ring,apron);
    if(!points.length)continue;
    path.moveTo(...points[0]);
    for(let i=1;i<points.length;i++)path.lineTo(...points[i])
@@ -174,59 +187,131 @@ function stroke(path,colour,width,pen=c){
 }
 function riverWidth(k){return Math.min(11,Math.sqrt(k/320)+.3)}
 function roadWidth(k){return Math.max(.68,Math.min(6,Math.sqrt(k/285)))}
-function drawRidges(k,pen){
- for(const ridge of ridges()){
-  const {lon,lat,size,height,seed,clearance}=ridge;
+function drawRidges(k,pen,margin=0){
+ const z=k/reliefScale(k);
+ for(const ridge of terrain.ridges(margin)){
+  if(z<=ridge.start)continue;
+  const {lon,lat,clearance}=ridge;
   const [x,y]=project(lon,lat);
-  if(!inside(x,y,100))continue;
+  if(!inside(x,y,100+margin))continue;
   const alpha=ridgeInk(k,ridge);
   if(!alpha)continue;
+  const {size,height,seed}=profileOf(ridge);
   pen.globalAlpha=.88*alpha;
   hill(x,y,size,height,seed,ridgeScale(k,clearance),pen)
  }
 }
-function landscape(stamps){
+function drawSurvey(gates,paper,pen,margin=0){
+ const width=w+2*margin,height=h+2*margin;
  const k=camera.scale;
- const land=pathOf(shores,1,true),water=pathOf(lakes,1,true);
+ const land=pathOf(shores,1,true,false,margin),water=pathOf(lakes,1,true,false,margin);
  const detailInk=reveal(k,80,.6);
- c.lineCap=c.lineJoin='round';
- c.fillStyle='#c5d5d3';c.fillRect(0,0,w,h);
- c.fillStyle='#fff9ea';c.fill(land,'evenodd');
- c.fillStyle='#b3cacc';c.fill(water,'evenodd');
+ paper.lineCap=paper.lineJoin='round';
+ paper.fillStyle='#c5d5d3';paper.fillRect(-margin,-margin,width,height);
+ paper.fillStyle='#fff9ea';paper.fill(land,'evenodd');
+ paper.fillStyle='#b3cacc';paper.fill(water,'evenodd');
  for(const line of [land,water]){
   if(detailInk){
-   c.globalAlpha=detailInk;stroke(line,'#4d766b28',5);c.globalAlpha=1
+   paper.globalAlpha=detailInk;stroke(line,'#4d766b28',5,paper);paper.globalAlpha=1
   }
-  stroke(line,'#475546a0',1.15);
-  stroke(line,'#38311fc0',.52)
+  stroke(line,'#475546a0',1.15,paper);
+  stroke(line,'#38311fc0',.52,paper)
  }
  const dry=new Path2D(water);
- dry.rect(0,0,w,h);
+ dry.rect(-margin,-margin,width,height);
+ pen.lineCap=pen.lineJoin='round';
+ pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
+ drawRidges(k,pen,margin);
+ drawVillages(k,pen,margin);
+ pen.globalAlpha=1;
+ drawRoutes(k,detailInk,pen,gates,margin);
+ pen.restore();
+ // Canvas hit tests use backing pixels, including the extra margin.
+ const matrix=paper.getTransform();
+ return (x,y)=>{
+  const u=x*matrix.a+matrix.e,v=y*matrix.d+matrix.f;
+  return paper.isPointInPath(land,u,v,'evenodd')&&!paper.isPointInPath(water,u,v,'evenodd')
+ }
+}
+// Keep the watercolour and the pen strokes separate. The frame still
+// needs its own cut-outs for buildings, lettering and small cartouches.
+let survey;
+function regionalSurvey(moving,gates){
+ const k=camera.scale,dpr=c.getTransform().a;
+ if(survey?.plan===plan&&survey.w===w&&survey.h===h){
+  const {anchor,width,height,paper,pen,onLand}=survey;
+  const zoom=k/anchor.scale;
+  const [x,y]=project(anchor.lon,anchor.lat);
+  const left=x-width*zoom/2,top=y-height*zoom/2;
+  // A gate cuts through the ink before roads are drawn. Only a pan
+  // with the same silhouettes and ink strengths can reuse those holes.
+  const matches=survey.gates.length===gates.length&&gates.every(({outline,opacity},i)=>
+   outline===survey.gates[i].outline&&maskInk(opacity)===maskInk(survey.gates[i].opacity));
+  const usable=moving?zoom>=.81&&zoom<=1.24&&(!gates.length||zoom===1):
+   zoom===1&&exactCopy(paper.canvas,left,top,width,height,dpr);
+  if(matches&&usable&&left<=0&&top<=0&&left+width*zoom>=w&&top+height*zoom>=h){
+   c.drawImage(paper.canvas,left,top,width*zoom,height*zoom);
+   mapInk.drawImage(pen.canvas,left,top,width*zoom,height*zoom);
+   return (u,v)=>onLand((u-x)/zoom+w/2,(v-y)/zoom+h/2)
+  }
+ }
+ // A long flight can reuse the departure view but will quickly
+ // outpace a new sheet. Draw only what fits in the frame.
+ if(flight&&!flight.step){
+  survey=null;
+  return drawSurvey(gates,c,mapInk)
+ }
+ // Leave a quarter sheet for the first drag. Replenish a narrower
+ // border in motion. A zoom in needs only the centre of the sheet.
+ let pad=Math.ceil(Math.max(w,h)/4);
+ if(moving)pad=flight&&flight.to.scale>=k?0:Math.ceil(Math.min(w,h)*.17);
+ const width=w+2*pad,height=h+2*pad;
+ const ratio=Math.min(dpr,Math.sqrt(2400000/(width*height)));
+ if(!moving&&(ratio!==dpr||!Number.isInteger(dpr))){
+  survey=null;
+  return drawSurvey(gates,c,mapInk)
+ }
+ function layer(){
+  const ctx=surface(Math.ceil(width*ratio),Math.ceil(height*ratio));
+  ctx.scale(ctx.canvas.width/width,ctx.canvas.height/height);
+  ctx.translate(pad,pad);
+  return ctx
+ }
+ const paper=layer(),pen=layer();
+ const onLand=drawSurvey(gates,paper,pen,pad);
+ survey={anchor:{...camera},plan,w,h,width,height,paper,pen,onLand,gates};
+ c.drawImage(paper.canvas,-pad,-pad,width,height);
+ mapInk.drawImage(pen.canvas,-pad,-pad,width,height);
+ return onLand
+}
+function landscape(stamps){
  const pen=mapInk;
  if(pen.canvas.width!==canvas.width||pen.canvas.height!==canvas.height){
   pen.canvas.width=canvas.width;pen.canvas.height=canvas.height
  }
- pen.setTransform(c.getTransform());
+ const matrix=c.getTransform();
+ pen.setTransform(matrix);
+ // Resizing the backing store resets the join. A cached survey skips
+ // the strokes that would normally round it before cutting out the pins.
+ pen.lineJoin=pen.lineCap='round';
  pen.clearRect(0,0,w,h);
- pen.lineCap=pen.lineJoin='round';
- pen.save();pen.clip(land,'evenodd');pen.clip(dry,'evenodd');
- drawRidges(k,pen);
- drawVillages(k,pen);
- pen.globalAlpha=1;
- drawRoutes(k,detailInk,pen,stamps);
- pen.restore();
+ // At close range a road can pass through a gate. There is no
+ // benefit to drawing a wider sheet for those gates during a zoom.
+ const moving=!!(flight||panTimer);
+ const gates=stamps.filter(stamp=>stamp.crossing);
+ const buffer=(!gates.length||panTimer&&pointers.size<2)&&!reduceMotion.matches&&
+  frame.hasAttribute('data-ready')&&!frame.hasAttribute('data-resizing');
+ if(!buffer)survey=null;
+ const onLand=buffer?regionalSurvey(moving,gates):drawSurvey(gates,c,pen);
  for(const stamp of stamps)reservePaper(stamp);
- // Canvas hit tests take backing pixels even on a scaled sheet.
- const ratio=c.getTransform().a;
- return (x,y)=>c.isPointInPath(land,x*ratio,y*ratio,'evenodd')&&
-  !c.isPointInPath(water,x*ratio,y*ratio,'evenodd')
+ return onLand
 }
-function drawVillages(k,pen){
- if(k<=550)return;
- for(const {lon,lat,drawing,start} of hamlets()){
-  const [x,y]=project(lon,lat);
-  if(!inside(x,y,40))continue;
+function drawVillages(k,pen,margin=0){
+ if(k<=villageStart)return;
+ for(const {lon,lat,drawing,start} of terrain.hamlets(margin)){
   if(k<=start)continue;
+  const [x,y]=project(lon,lat);
+  if(!inside(x,y,40+margin))continue;
   const clear=plan.clearFrom(box(lon,lat,32,22),start/2);
   pen.globalAlpha=reveal(k,start,.25)*reveal(k/nameScale(k),clear,.25);
   if(pen.globalAlpha)scene(pen,4+drawing,x,y,40*Math.min(1.2,.46+k/12600))
@@ -257,18 +342,18 @@ const riverStarts=geography.riverStarts.map(start=>
 const drainage=network(rivers,riverStarts);
 const highways=network(roads,geography.roadStarts);
 function routeFade(k,start){return reveal(k,start,.6)}
-function routePaths(groups,k){
+function routePaths(groups,k,margin=0){
  const solid=[],paths=[];
  for(const [start,lines] of groups){
   const alpha=routeFade(k,start);
   if(!alpha)break;
   if(alpha===1)solid.push(...lines);
-  else paths.push({path:pathOf(lines,0,false,groups===drainage),alpha})
+  else paths.push({path:pathOf(lines,0,false,groups===drainage,margin),alpha})
  }
- if(solid.length)paths.unshift({path:pathOf(solid,0,false,groups===drainage),alpha:1});
+ if(solid.length)paths.unshift({path:pathOf(solid,0,false,groups===drainage,margin),alpha:1});
  return paths
 }
-function drawRoutes(k,detailInk,pen,stamps){
+function drawRoutes(k,detailInk,pen,gates,margin){
  function trace(paths,colour,width,weight=1){
   if(!weight)return;
   for(const {path,alpha} of paths){
@@ -277,7 +362,7 @@ function drawRoutes(k,detailInk,pen,stamps){
   }
  }
  pen.save();
- const streams=routePaths(drainage,k);
+ const streams=routePaths(drainage,k,margin);
  const breadth=riverWidth(k);
  const ink=Math.min(1,.55+k/500);
  trace(streams,'#3247416b',breadth+1.2,ink*detailInk);
@@ -290,10 +375,8 @@ function drawRoutes(k,detailInk,pen,stamps){
  }
  // Clear terrain and water beneath a crossing before laying the road
  // over them. The road can then show through open bays in the gate.
- for(const stamp of stamps){
-  if(stamp.crossing)reservePaper(stamp,true)
- }
- const ways=routePaths(highways,k);
+ for(const gate of gates)reservePaper(gate,true,pen);
+ const ways=routePaths(highways,k,margin);
  const width=roadWidth(k);
  trace(ways,'#c181391f',width*1.8);
  trace(ways,'#9353279c',width+Math.min(1.4,k/700));
@@ -306,12 +389,12 @@ dotOutline.ellipse(0,0,7,9,0,0,2*Math.PI);
 // A grazing road keeps the soft edge that hides slivers above roofs.
 // A crossing gets the same narrow strip of paper as a cartouche.
 const rim=1.25,buildingMargin=5;
-function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask,arches},beforeRoads=false){
- const pen=mapInk;
+function maskInk(opacity){return smooth(opacity/.14)}
+function reservePaper({outline,x,y,scale,opacity,pad,building,crossing=0,edge,mask,arches},beforeRoads=false,pen=mapInk){
  pen.save();pen.translate(x,y);pen.scale(scale,scale);
  pen.globalCompositeOperation='destination-out';
  if(arches)pen.clip(arches,'evenodd');
- const ink=smooth(opacity/.14);
+ const ink=maskInk(opacity);
  pen.strokeStyle='#000';
  if(crossing&&!beforeRoads){
   pen.save();
@@ -387,7 +470,7 @@ function markSites(controls){
   let offset=0,dy=0;
   if(point)stamps.push({outline:dotOutline,x,y,scale:dotScale,opacity:point,pad:3});
   if(opacity){
-   const {building,label}=stamp(s,size,art);
+   const imprint=stamp(s,size,art),{building}=imprint;
    // The button and its lettering follow the map scale. Only the
    // drawing grows from a miniature as new space opens around it.
    building.canvas.style.width=bw*factor+'px';
@@ -406,13 +489,14 @@ function markSites(controls){
    const Y=y+pin.dy*growth;
    const visible=caption*edgeInk(X,Y,cw/2*growth,ch/2*growth,controls);
    if(visible){
+    const label=imprint.caption();
     offset=side*cw/2*growth;
     dy=pin.dy;
     stamps.push({outline:label.outline,x:X,y:Y,scale:growth,opacity:opacity*visible,pad:rim});
     if(el.lastChild!==label.canvas)el.append(label.canvas);
     el.style.flexDirection=side>0?'row':'row-reverse';
     label.canvas.style.opacity=visible
-   }else if(el.lastChild===label.canvas)label.canvas.remove();
+   }else if(el.lastChild!==building.canvas)el.lastChild.remove();
    // Centre the button on the oval. Asymmetric margins hold the
    // drawing at its surveyed position and keep both targets clickable.
    building.canvas.style.marginBlock=Math.max(0,-2*dy)+'px '+Math.max(0,2*dy)+'px'
@@ -425,15 +509,16 @@ function markSites(controls){
   el.style.opacity=opacity||point;
   // Keep painting the fade without making blank paper clickable.
   // Count the dot too, even when the building is only just appearing.
-  el.inert=opacity+point<.25;
+  el.toggleAttribute('inert',opacity+point<.25);
   const rx=opacity?bw*factor*growth/2:11,ry=opacity?bh*factor*growth/2:11;
   if(many)Object.assign(stop,{side,rx,ry});
   artwork.push({x,y,dx:rx,dy:ry});
   if(offset)artwork.push({x:x+side*(rx+Math.abs(offset)),y:y+pin.dy*growth,dx:Math.abs(offset),dy:ch*growth/2})
-  shown.add(s);el.hidden=false;
+  shown.add(s);
+  if(el.hidden)el.hidden=false;
   markers.push({s,X:x,Y:y})
  }
- for(const site of sites)if(!shown.has(site))site.button.hidden=true;
+ for(const site of sites)if(!site.button.hidden&&!shown.has(site))site.button.hidden=true;
  const onLand=landscape(stamps);
  const occupied=artwork.slice();
  for(const stop of stops.values()){
@@ -485,6 +570,7 @@ function markSites(controls){
  const obstacles=controls.concat([...stops.values()]);
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
+  if(z<=start)continue;
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;
   if(!inside(x,y))continue;
   const alpha=reveal(z,start)*edgeInk(x,y,size*.65*growth,name.length*size*.5*growth,obstacles);
@@ -503,6 +589,8 @@ function markSites(controls){
  c.restore()
 }
 function paint(){
+ const moving=flight||panTimer||frame.hasAttribute('data-resizing');
+ sizePaper(c,w,h,2,moving,flight&&!flight.step);
  const used=[];
  const rect=frame.getBoundingClientRect();
  for(const ctrl of [$('#views'),$('.zoom')]){
@@ -510,10 +598,34 @@ function paint(){
   used.push({x:box.left-rect.left+box.width/2,y:box.top-rect.top+box.height/2,dx:box.width/2+3,dy:box.height/2+3})
  }
  planSheet();drawRegion(used);markSites(used);
- c.save();c.globalCompositeOperation='multiply';c.fillStyle=grain;c.fillRect(0,0,w,h);c.restore();
- frame.dataset.painted=''
+ c.save();c.globalCompositeOperation='multiply';c.fillStyle=paperPattern();c.fillRect(0,0,w,h);c.restore();
+ frame.toggleAttribute('data-painted',!moving&&!missingDistricts());
+ panDrawn()
 }
-Promise.all([document.fonts.load('24px Brush'),artworkReady]).then(()=>{
+// Leave enough space for a ridge just outside the frame. The national
+// sheet shows peaks only, so it never waits for the local detail.
+let localOnly=true;
+function missingDistricts(){
+ if(!localOnly||!camera)return false;
+ const {lon,lat,scale}=camera;
+ if(scale<=villageStart&&scale/reliefScale(scale)<=ridgeStart)return false;
+ return !aroundKyoto(lon,lat,(w/2+120)/(scale*east),(h/2+120)/scale)
+}
+// Give the opening drawings the full connection. For a link or restored
+// camera elsewhere, request the rest of the survey straight away.
+const openingDistrict=!returning?.view&&!openingHash&&(view==='kyoto'||view==='all');
+const districtsReady=(openingDistrict?artworkReady:Promise.resolve()).then(async()=>{
+ const response=await fetch('districts.json');
+ if(!response.ok)throw Error('District data unavailable ('+response.status+')');
+ completeLandscape(await response.json());
+ terrain=indexTerrain();
+ survey=null
+}).catch(console.error).finally(()=>{
+ const repaint=missingDistricts();
+ localOnly=false;
+ if(repaint)draw()
+});
+Promise.all([document.fonts.load('24px Brush'),artworkReady,!openingDistrict&&districtsReady]).then(()=>{
  measure();
  frame.dataset.ready='';offerPlace();
  document.documentElement.classList.remove('loading');

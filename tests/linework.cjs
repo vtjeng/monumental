@@ -4,6 +4,27 @@ const read=name=>fs.readFileSync('india/'+name+'.js','utf8');
 const src=['geometry','monuments','terrain','map'].map(read).join('\n')+
  '\n'+read('atlas').split('function findPlace(')[0];
 function check(){
+ // A stroke on a block boundary can tint the next block diagonally.
+ // The last row and column are partial blocks. A blank layer after an
+ // inked one must discard the old distances and have nothing to tint.
+ const W=43,H=31,reach=4.5,mask=new Uint8Array(W*H*4),field=new Float32Array(W*H);
+ const ink=[[0,0],[9,9],[25,12],[W-1,H-1]];
+ for(const [x,y] of ink)mask[(y*W+x)*4+3]=255;
+ const covered=new Set();
+ for(const {left,right} of washRuns(mask,W,H,reach,field)){
+  assert.equal(Math.floor(left/W),Math.floor((right-1)/W));
+  for(let i=left;i<right;i++){
+   assert(!covered.has(i));
+   covered.add(i)
+  }
+ }
+ assert(covered.size<W*H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(ink.some(([u,v])=>Math.hypot(u-x,v-y)<=reach))assert(covered.has(y*W+x));
+ }
+ mask.fill(0);
+ assert.deepEqual(washRuns(mask,W,H,reach,field),[]);
+ assert(field.every(d=>d>reach));
  // Inspect the actual projected reaches before penPaths divides them
  // into drawing chunks. Every shared end, including changes of river
  // name or width, must receive ink in the same frame.

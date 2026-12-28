@@ -1,7 +1,39 @@
 // Both volumes must wait out future collisions, even during a clear spell.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const {reservations,reveal,labelFade}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
- ';return {reservations,reveal,labelFade}')();
+const {reservations,reveal,labelFade,borderIndex,borderContacts,lastContact,exactCopy}=new Function(fs.readFileSync('shared/zoom.js','utf8')+
+ ';return {reservations,reveal,labelFade,borderIndex,borderContacts,lastContact,exactCopy}')();
+
+// Half a CSS pixel is an exact translation at double density. A quarter
+// would blur the paper, as would a reduced-resolution preview.
+const image={width:800,height:600};
+assert(exactCopy(image,-5.5+1e-10,-1,400,300,2));
+assert(!exactCopy(image,-5.25,-1,400,300,2));
+assert(!exactCopy(image,-5,-1.25,400,300,2));
+assert(!exactCopy(image,-5,-1,800,600,2));
+
+// A tilted label has a halo too. At 45° its 1.5px margin extends
+// just over two pixels beyond the projected letters on each axis.
+const tilted={angle:Math.PI/4,width:6,height:2,a:4*Math.SQRT2+2,b:4*Math.SQRT2+2};
+for(const side of [-1,1]){
+ const anchor={x:0,y:0,dx:side*10,dy:0};
+ const shore=borderIndex([{points:[side*1.77,-1,side*1.77,1]}]);
+ assert(lastContact(anchor,tilted,10,100,shore)>10);
+ // As the chart opens out, the inner edge approaches its anchor.
+ const bank=borderIndex([{points:[side*.1,-1,side*.1,1]}]);
+ assert.equal(lastContact(anchor,tilted,10,100,bank),100);
+}
+// A fixed word 10 px right of its anchor meets the more distant line
+// first. A search for any contact may stop there. Fitting the word must
+// wait for the nearer line to clear too, in either survey order.
+const word={width:1,height:1,angle:0,margin:0},anchor={x:0,y:0,dx:10,dy:0};
+for(const order of [[.1,.2],[.2,.1]]){
+ const grid=borderIndex(order.map(x=>({points:[x,-1,x,1]})));
+ assert.equal(borderContacts(anchor,word,30,140,grid).length,4);
+ assert.equal(borderContacts(anchor,word,30,140,grid,0,'any').length,2);
+ assert.equal(lastContact(anchor,word,30,140,grid),110);
+ assert.equal(lastContact(anchor,word,30,100,grid),100);
+ assert.equal(lastContact(anchor,word,120,140,grid),0);
+}
 const {reserve,clearFrom}=reservations(1,24);
 const box=(x,dx)=>({x,y:0,dx,dy:0,rx:1,ry:1});
 // The moving box crosses the first at scales 2–6 and the second at

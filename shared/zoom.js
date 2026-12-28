@@ -8,6 +8,30 @@ function reveal(scale,start,width=.18,end=Infinity){
  return end===Infinity?opacity:opacity*(1-smooth((scale/(end*.8)-1)/.25))
 }
 
+// A settled map can reuse an impression after a pure pan if every
+// source pixel lands on a device pixel. Allow for projection round-off.
+function exactCopy(image,x,y,width,height,dpr){
+ return image.width===width*dpr&&image.height===height*dpr&&
+  Math.abs(x*dpr-Math.round(x*dpr))<1e-7&&Math.abs(y*dpr-Math.round(y*dpr))<1e-7
+}
+
+// Limit the cost of compositing several large sheets on dense screens.
+// Keep at least one pixel per CSS pixel in motion and restore the normal
+// backing store on the final frame. The projection stays in CSS pixels.
+function sizePaper(ctx,width,height,limit,moving,travel=false){
+ let dpr=Math.min(limit,devicePixelRatio||1);
+ const area=width*height;
+ if(moving&&area*dpr*dpr>2400000){
+  // A long trip can cross the entire country in a handful of frames.
+  const preview=travel?1:Math.max(1,Math.sqrt(1500000/area));
+  dpr=Math.min(dpr,preview)
+ }
+ const W=Math.round(width*dpr),H=Math.round(height*dpr);
+ if(ctx.canvas.width!==W)ctx.canvas.width=W;
+ if(ctx.canvas.height!==H)ctx.canvas.height=H;
+ ctx.setTransform(dpr,0,0,dpr,0,0)
+}
+
 // Leave room for the last name to finish fading. Reservations still
 // extend to the camera limit so later collisions remain visible to the planner.
 function labelFade(limit,width=.18){
@@ -115,12 +139,15 @@ function borderIndex(lines){
 let borderPass=0;
 // A fixed word can cross several islands with clear water in between.
 // Keep the individual scale intervals so a later fit may start in a gap.
-function borderContacts(b,word,start,end,grid,margin=word.margin??1.5){
+function borderContacts(b,word,start,end,grid,margin=word.margin??1.5,mode='all'){
  const id=++borderPass;
  const {x,y,dx,dy}=b,cos=Math.cos(word.angle),sin=Math.sin(word.angle);
  const cx=dx*cos+dy*sin,cy=dy*cos-dx*sin,a=word.width+margin,h=word.height+margin;
- const rx=(Math.abs(dx)+word.a)/start,ry=(Math.abs(dy)+word.b)/start;
- const left=x-rx,right=x+rx,top=y-ry,bottom=y+ry;
+ // Sweep the rotated box, including its halo, towards the anchor.
+ // A word east of its dot never reaches the same distance west.
+ const rx=Math.abs(cos)*a+Math.abs(sin)*h,ry=Math.abs(sin)*a+Math.abs(cos)*h;
+ const left=x+Math.min(0,dx-rx)/start,right=x+Math.max(0,dx+rx)/start;
+ const top=y+Math.min(0,dy-ry)/start,bottom=y+Math.max(0,dy+ry)/start;
  // The chart expands around the anchor while the lettering holds its size.
  // Intersect scale intervals on both axes of the word and the segment
  // normal. A tilted strait occupies a much narrower strip than its box.
@@ -139,7 +166,7 @@ function borderContacts(b,word,start,end,grid,margin=word.margin??1.5){
   const runs=grid.get(i*1024+j);
   if(!runs)continue;
   for(const run of runs){
-   if(run.visit===id||run.r<left||run.l>right||run.t>bottom||run.b<top)continue;
+   if(run.visit===id||run.start>=end||run.r<left||run.l>right||run.t>bottom||run.b<top)continue;
    run.visit=id;
    const {p,k,end:stop,stride}=run;
    let u=(p[k]-x)*cos+(p[k+1]-y)*sin,v=(p[k+1]-y)*cos-(p[k]-x)*sin;
@@ -150,6 +177,13 @@ function borderContacts(b,word,start,end,grid,margin=word.margin??1.5){
        overlaps(Math.min(v,t),Math.max(v,t),cy-h,cy+h)){
      const nx=t-v,ny=u-r,d=u*nx+v*ny,m=cx*nx+cy*ny,pad=Math.abs(nx)*a+Math.abs(ny)*h;
      if(overlaps(d,d,m-pad,m+pad)){
+      // A tie-break only needs one hit. For the last collision, ignore
+      // scales already ruled out and stop if the line never clears.
+      if(mode==='any')return [lo,hi];
+      if(mode==='last'){
+       if(hi===end)return [lo,hi];
+       start=hi
+      }
       // Adjacent segments usually meet the word over overlapping scales.
       const n=contacts.length;
       if(n&&lo<=contacts[n-1]&&hi>=contacts[n-2]){
@@ -165,8 +199,5 @@ function borderContacts(b,word,start,end,grid,margin=word.margin??1.5){
  return contacts
 }
 function lastContact(b,word,start,end,grid){
- const hits=borderContacts(b,word,start,end,grid);
- let last=0;
- for(let i=1;i<hits.length;i+=2)last=Math.max(last,hits[i]);
- return last
+ return borderContacts(b,word,start,end,grid,undefined,'last').at(-1)??0
 }
