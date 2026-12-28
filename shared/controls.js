@@ -68,7 +68,7 @@ function zoomStatus(z,max,target=''){
  $('#plus').disabled=z>=max;
  $('#minus').disabled=z<=1
 }
-for(const btn of document.querySelectorAll('.zoom button')){
+for(const btn of document.querySelectorAll('.zoom button,#region')){
  const hint=()=>{hideTip();btn.classList.add('hint')};
  const clear=()=>btn.classList.remove('hint');
  btn.addEventListener('focus',()=>{if(btn.matches(':focus-visible'))hint()});

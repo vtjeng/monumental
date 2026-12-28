@@ -775,12 +775,12 @@ def check(browser,url):
                 shortcuts=p.locator('#views button[data-view]:visible')
                 assert shortcuts.count()==4
                 # The inset counts only the matching sites outside the frame.
-                extra=int(p.locator('#region b').inner_text())
-                assert extra>0
-                assert p.locator('#region span').text_content()==f'+{extra}箇所'
+                assert not p.locator('#region').inner_text()
+                label=p.locator('#region').get_attribute('aria-label')
                 p.locator('#region').press('Enter')
                 p.wait_for_selector('#map[data-painted]')
-                assert int(p.locator('#siteCount b').inner_text())==local+extra
+                extra=int(p.locator('#siteCount b').inner_text())-local
+                assert extra>0 and label==f'Zoom out for {extra} more sites'
                 assert shortcuts.count()==4
                 p.locator('[data-view=kyoto]').click()
                 p.wait_for_selector('#map[data-painted]')

@@ -294,29 +294,26 @@ function placeCount(stop,controls,occupied,onLand){
 
 // Keep a district in sight even when the main map shows one compound.
 // Only offer the inset when it adds sites and leaves the drawing clear.
-const region=$('#region'),extraCount=$('#region b'),inset=$('#region canvas').getContext('2d');
+const region=$('#region'),inset=$('#region canvas').getContext('2d');
 function drawRegion(obstacles,artwork){
  // One more map on each side. At street scale keep roughly 18 km
  // across, enough to see the neighbouring districts of Kyoto.
  const scale=Math.max(base,Math.min(camera.scale/3,Math.max(w,h)/.16));
  const ratio=scale/camera.scale;
  const points=[];
- let extra=0;
  for(const site of within){
   const [u,v]=project(site.lon,site.lat);
+  if(inside(u,v))continue;
   const x=(u-w/2)*ratio,y=(v-h/2)*ratio;
-  if(!inside(w/2+x,h/2+y))continue;
-  const local=inside(u,v);
-  if(!local)extra++;
-  points.push({x,y,local})
+  if(inside(w/2+x,h/2+y))points.push({x,y})
  }
- if(!extra)return;
+ if(!points.length)return;
  const size=Math.min(120,Math.max(84,Math.floor(Math.min(w,h)*.245)));
- const dx=(size+8)/2,left=dx+10,right=w-left;
  const occupied=obstacles.concat(artwork);
- // On a crowded sheet the tally alone still opens the wider view.
- const mapHeight=Math.round(size*h/w);
- for(const height of [mapHeight+28,32]){
+ // Try a smaller inset on a crowded sheet. Allow 8px for its border and padding.
+ for(const width of [size,72]){
+  const height=Math.round(width*h/w)+8;
+  const dx=(width+8)/2,left=dx+10,right=w-left;
   const dy=height/2,top=obstacles[0].y+obstacles[0].dy+dy+8,bottom=h-dy-10;
   // Try the corners first. In Kyoto there can be a clear margin
   // between the two lakeside temples even when every corner is occupied.
@@ -328,13 +325,14 @@ function drawRegion(obstacles,artwork){
   obstacles.push({x,y,dx,dy});
   region.style.left=x-dx+'px';region.style.top=y-dy+'px';
   region.style.width=2*dx+'px';region.style.height=height+'px';
-  inset.canvas.hidden=height===32;
-  if(!inset.canvas.hidden)drawDistrict(scale,points);
-  extraCount.textContent='+'+extra;
-  region.setAttribute('aria-label','Zoom out to include '+groupSize(extra)+' nearby');
+  drawDistrict(scale,points);
+  region.classList.toggle('right',x===right);
+  region.classList.toggle('top',y<h/2);
+  region.setAttribute('aria-label','Zoom out for '+groupSize(points.length));
   region.hidden=false;
   region.onclick=event=>{
    if(event.detail&&dragged)return;
+   region.classList.remove('hint');
    frame.focus({preventScroll:true});
    travel({...camera,scale})
   };
@@ -348,26 +346,30 @@ function drawDistrict(scale,points){
  if(pen.canvas.height!==height)pen.canvas.height=height;
  pen.setTransform(k*east,0,0,-k,pen.canvas.width/2,height/2);
  pen.fillStyle='#b3cacc';pen.fillRect(-lon,-lat,2*lon,2*lat);
- for(const lines of [shores,lakes,rivers]){
+ // Keep the main rivers for orientation, without the tributaries.
+ for(const lines of [shores,lakes,insetRivers]){
   pen.beginPath();
   for(const line of lines){
    const [l,t,r,b]=bounds.get(line);
-   if(Math.max(t-b,r-l)*k<5||l>camera.lon+lon||r<camera.lon-lon||
+   if((lines!==insetRivers&&Math.max(t-b,r-l)*k<5)||l>camera.lon+lon||r<camera.lon-lon||
       b>camera.lat+lat||t<camera.lat-lat)continue;
    pen.moveTo(line[0]-camera.lon,line[1]-camera.lat);
    for(let i=2;i<line.length;i+=2)pen.lineTo(line[i]-camera.lon,line[i+1]-camera.lat)
   }
-  if(lines!==rivers){
+  if(lines!==insetRivers){
    pen.fillStyle=lines===shores?'#faedcd':'#b3cacc';pen.fill('evenodd')
   }
-  pen.lineWidth=1.5/k;pen.strokeStyle='#759080';pen.stroke()
+  pen.lineWidth=1.5/k;pen.strokeStyle=lines===insetRivers?'#91aba9':'#759080';pen.stroke()
  }
  pen.setTransform(ratio,0,0,ratio,pen.canvas.width/2,height/2);
  const width=w*scale/camera.scale,depth=h*scale/camera.scale;
- pen.lineWidth=2.5/ratio;pen.strokeStyle='#a0341b';
+ pen.fillStyle='#fff9ea55';pen.fillRect(-width/2,-depth/2,width,depth);
+ pen.lineWidth=2.5/ratio;pen.strokeStyle='#503722';
  pen.strokeRect(-width/2,-depth/2,width,depth);
- for(const {x,y,local} of points){
-  pen.beginPath();pen.arc(x,y,4.5/ratio,0,2*Math.PI);
-  pen.fillStyle=local?'#a0341b':'#503722';pen.fill()
+ // A separate translucent impression for each site lets dense areas darken.
+ pen.fillStyle='#b22d19a6';
+ for(const {x,y} of points){
+  pen.beginPath();pen.arc(x,y,5.5/ratio,0,2*Math.PI);
+  pen.fill()
  }
 }
