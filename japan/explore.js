@@ -285,9 +285,21 @@ function placeCount(stop,controls,occupied,onLand){
 }
 
 // Keep a district in sight even when the main map shows one compound.
-// Only offer the inset when it adds sites and leaves the drawing clear.
 const region=$('#region'),inset=$('#region canvas').getContext('2d');
+const regionToggle=$('#toggleRegion'),regionKey='atlas.japan.minimap';
+let regionPreference;
+try{regionPreference=localStorage.getItem(regionKey)}catch{}
+regionToggle.onclick=()=>{
+ regionPreference=regionToggle.ariaPressed==='true'?'false':'true';
+ try{localStorage.setItem(regionKey,regionPreference)}catch{}
+ draw()
+};
+// Only offer the inset when it adds sites and leaves the drawing clear.
 function drawRegion(obstacles,artwork){
+ const enabled=regionPreference??String(!plan.small);
+ if(regionToggle.ariaPressed!==enabled)regionToggle.ariaPressed=enabled;
+ region.hidden=true;
+ if(flight||enabled!=='true')return;
  // One more map on each side. At street scale keep roughly 18 km
  // across, enough to see the neighbouring districts of Kyoto.
  const scale=Math.max(base,Math.min(camera.scale/3,Math.max(w,h)/.16));

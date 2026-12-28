@@ -475,8 +475,7 @@ function markSites(controls){
  c.restore()
  syncLocation();
  const obstacles=controls.concat([...stops.values()]);
- region.hidden=true;
- if(!flight)drawRegion(obstacles,artwork);
+ drawRegion(obstacles,artwork);
  c.save();c.globalCompositeOperation='multiply';
  for(const {lon,lat,name,size,start,major,dx,dy} of plan.names){
   const [u,v]=project(lon,lat),x=u+dx*growth,y=v+dy*growth;

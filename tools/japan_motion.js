@@ -341,7 +341,6 @@ async()=>{
  for(const name of ['kyoto','nara']){
   camera=destination(name);
   paint();
-  if(name==='kyoto'&&(region.hidden||inset.canvas.hidden))throw Error('Missing Kyoto inset');
   const reachable=new Set(within.filter(pinAvailable));
   for(const [node,group] of groupPlan()){
    const button=node.button;

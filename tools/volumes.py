@@ -586,6 +586,22 @@ img{display:block;max-width:100%;margin-top:10px}strong{font-size:19px}
 What can you discover beyond the towns?</p>'''
     Path('test-results/map-review.html').write_text('\n'.join([header,*gallery]))
 
+def check_minimap(page,mobile):
+    toggle=page.get_by_role('button',name='Minimap',exact=True)
+    region=page.locator('#region')
+    def check(enabled):
+        page.wait_for_selector('#map[data-painted]')
+        assert toggle.get_attribute('aria-pressed')==str(enabled).lower()
+        assert region.is_visible()==enabled
+    check(not mobile)
+    if mobile:toggle.tap()
+    else:toggle.press('Space')
+    check(mobile)
+    page.reload()
+    check(mobile)
+    toggle.click()
+    check(not mobile)
+
 def check_zoom(browser,url):
     samples=[]
     gallery=[]
@@ -598,6 +614,7 @@ def check_zoom(browser,url):
             try:
                 p.goto(url+volume+'/')
                 p.wait_for_selector('#map[data-painted]')
+                if volume=='japan':check_minimap(p,width<500)
                 p.add_script_tag(path='tools/zoom_sweep.js')
                 if volume=='japan':
                     if width==1360:

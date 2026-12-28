@@ -19,7 +19,7 @@ body .folio{letter-spacing:.035em;font-size:6.45cqw}
 #views{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;height:auto;margin:0;border:1px solid #725433;background:#faf1ddee}
 #views button{padding:3px 13px;font:23px/1.35 Brush,serif;letter-spacing:.05em;white-space:nowrap;min-height:36px}
 #views button+button{border-left:1px solid #ab936d}
-#views button[aria-pressed=true]{color:#fff7e7;background:#843a28}
+#views button[aria-pressed=true],#toggleRegion[aria-pressed=true]{color:#fff7e7;background:#843a28}
 #map .zoom{right:13px;bottom:13px;background:#fbf0d9e6}
 #zoomLevel{font-size:11px}
 .dates strong{font:26px Brush,serif}
